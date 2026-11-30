@@ -153,6 +153,7 @@ export const complete = (turns: Turn[]) => turns.filter((turn) => turn.end !== u
 /** Every tool a channel agent or session can call, for rules about calling them correctly. */
 export const channelTools = new Set(
   `read_channel set_agent_status react_to_channel_message share_channel_artifact finish_agent_turn
+  read_channel_thread
   send_channel_message create_channel_members update_channel_member remove_channel_member update_member
   update_channel edit_channel_tasks set_routine delete_routine remove_channel_artifact message_channel_lead
   list_channels create_channel post_channel_message wait_for_channel_agents

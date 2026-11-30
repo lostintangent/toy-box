@@ -389,6 +389,7 @@ describe("Session-owned configuration lifetime", () => {
       initialConfiguration.tools?.filter((tool) => tool.alwaysLoad).map((tool) => tool.name),
     ).toEqual([
       "read_channel",
+      "read_channel_thread",
       "set_agent_status",
       "react_to_channel_message",
       "share_channel_artifact",
