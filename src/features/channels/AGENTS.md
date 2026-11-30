@@ -585,7 +585,8 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   optional divider precedes a row, labeling a new day, where unread messages begin, or both at once.
   `SystemMessageGroup` defines each kind's icon and presentation together; grouping and the durable
   message model stay separate.
-  The web thread panel lands at the latest reply after its thread data loads.
+  The web thread panel lands at the latest reply after its data loads, follows new replies while
+  the reader is at the end, and keeps its close control clear of the host's pane actions.
   A pane-local view shows all messages or only the user's own, the agent messages that never
   collapse, and those the user bookmarked, so revealing a bookmark never changes the view. Rows form
   from the shown messages, so runs and dividers follow what the reader sees, and read state stays

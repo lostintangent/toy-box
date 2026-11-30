@@ -17,6 +17,7 @@ import { useSavedDraft } from "@workspace/hooks/useSavedDraft";
 import { Composer, ComposerSendButton } from "@/shared/composers/Composer";
 import { useComposerDraft } from "@/shared/composers/useComposerDraft";
 import { TranscriptSkeleton } from "@/shared/messages/TranscriptSkeleton";
+import { usePaneActionsAvailable } from "@/shared/panes/PaneSlots";
 import { Button } from "@/shared/ui/button";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Checklist } from "@/shared/ui/checklist";
@@ -52,9 +53,12 @@ export function ChannelThreadPanel({
   const channelId = state.channel.id;
   const summary = state.threads.find((thread) => thread.rootSequence === rootSequence);
   const { data, refetch, isError } = useQuery(channelQueries.thread(channelId, rootSequence));
+  const paneActionsAvailable = usePaneActionsAvailable();
   const scrollRef = useRef<HTMLElement>(null);
   const hasLandedRef = useRef(false);
+  const wasAtBottomRef = useRef(true);
   const latestSequence = summary?.latestSequence;
+  const latestSequenceRef = useRef(latestSequence);
   // Each new reply advances the summary, so the thread refetches to include it.
   useEffect(() => {
     if (latestSequence !== undefined) void refetch();
@@ -65,13 +69,20 @@ export function ChannelThreadPanel({
     if (
       data === undefined ||
       !scrollElement ||
-      hasLandedRef.current ||
       (!isError && latestSequence !== undefined && data.thread.latestSequence < latestSequence)
     ) {
       return;
     }
+    const latestLoadedSequence = data.thread.latestSequence;
+    if (
+      !hasLandedRef.current ||
+      (latestSequenceRef.current !== latestLoadedSequence && wasAtBottomRef.current)
+    ) {
+      scrollElement.scrollTop = scrollElement.scrollHeight;
+      wasAtBottomRef.current = true;
+    }
     hasLandedRef.current = true;
-    scrollElement.scrollTop = scrollElement.scrollHeight;
+    latestSequenceRef.current = latestLoadedSequence;
   }, [data, isError, latestSequence]);
 
   const { mutate: markRead } = useMutation(channelMutations.markThreadRead());
@@ -100,7 +111,11 @@ export function ChannelThreadPanel({
   return (
     <ChannelPaneProvider value={{ ...pane, inThread: true }}>
       <div className="flex h-full min-h-0 flex-col border-l bg-background">
-        <div className="flex items-center gap-2 border-b px-3 py-3">
+        <div
+          className={`flex items-center gap-2 border-b px-3 py-3 ${
+            paneActionsAvailable ? "pr-[calc(0.75rem+var(--toybox-pane-actions-inset,5rem))]" : ""
+          }`}
+        >
           <h2 className="font-semibold text-foreground">Thread</h2>
           {root?.isGoalRoot && <GoalTag />}
           <Button
@@ -115,7 +130,15 @@ export function ChannelThreadPanel({
             <X aria-hidden />
           </Button>
         </div>
-        <ScrollableFade ref={scrollRef} axis="vertical" rootClassName="min-h-0 flex-1 bg-panel">
+        <ScrollableFade
+          ref={scrollRef}
+          axis="vertical"
+          rootClassName="min-h-0 flex-1 bg-panel"
+          onScroll={(event) => {
+            const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
+            wasAtBottomRef.current = scrollHeight - clientHeight - scrollTop <= 80;
+          }}
+        >
           <div className="@container space-y-5 px-4 py-4">
             {rows.length === 0 ? (
               isError ? (
