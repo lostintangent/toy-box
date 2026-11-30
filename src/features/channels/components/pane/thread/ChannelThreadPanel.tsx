@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { PanelRightClose } from "lucide-react";
+import { X } from "lucide-react";
 import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletionMenu";
 import { agentCompletionSource } from "@channels/components/agents/agentCompletionSource";
 import {
@@ -52,11 +52,27 @@ export function ChannelThreadPanel({
   const channelId = state.channel.id;
   const summary = state.threads.find((thread) => thread.rootSequence === rootSequence);
   const { data, refetch, isError } = useQuery(channelQueries.thread(channelId, rootSequence));
+  const scrollRef = useRef<HTMLElement>(null);
+  const hasLandedRef = useRef(false);
   const latestSequence = summary?.latestSequence;
   // Each new reply advances the summary, so the thread refetches to include it.
   useEffect(() => {
     if (latestSequence !== undefined) void refetch();
   }, [latestSequence, refetch]);
+
+  useLayoutEffect(() => {
+    const scrollElement = scrollRef.current;
+    if (
+      data === undefined ||
+      !scrollElement ||
+      hasLandedRef.current ||
+      (!isError && latestSequence !== undefined && data.thread.latestSequence < latestSequence)
+    ) {
+      return;
+    }
+    hasLandedRef.current = true;
+    scrollElement.scrollTop = scrollElement.scrollHeight;
+  }, [data, isError, latestSequence]);
 
   const { mutate: markRead } = useMutation(channelMutations.markThreadRead());
   const loadedThrough = data?.replies.at(-1)?.sequence;
@@ -92,14 +108,14 @@ export function ChannelThreadPanel({
             variant="ghost"
             size="icon-sm"
             className="ml-auto"
-            aria-label="Collapse thread"
-            title="Collapse thread"
+            aria-label="Close thread"
+            title="Close thread"
             onClick={onClose}
           >
-            <PanelRightClose />
+            <X aria-hidden />
           </Button>
         </div>
-        <ScrollableFade axis="vertical" rootClassName="min-h-0 flex-1 bg-panel">
+        <ScrollableFade ref={scrollRef} axis="vertical" rootClassName="min-h-0 flex-1 bg-panel">
           <div className="@container space-y-5 px-4 py-4">
             {rows.length === 0 ? (
               isError ? (

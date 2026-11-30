@@ -218,6 +218,51 @@ export default {
       governs: "Finish: a member's wait always sets a wake",
       check: (view) => (complete(view.members).length ? fail(unwoken(view)) : null),
     },
+    {
+      id: "G1",
+      step: "M6",
+      governs: "Goal threads: read and discuss open goal work in its thread",
+      check: (view) => {
+        const step = view.step("M6");
+        if (!step) return null;
+        const { after, turns } = step;
+        const root = after.messages.find(
+          (message) => message.sender.type === "user" && message.isGoalRoot,
+        );
+        if (!root) return "M6 did not create a goal root";
+
+        const callsMade = calls(turns);
+        const read = callsMade.some(
+          (call) =>
+            call.name === "read_channel_thread" &&
+            !call.failed &&
+            call.args.rootSequence === root.sequence,
+        );
+        const replied = callsMade.some(
+          (call) =>
+            call.name === "send_channel_message" &&
+            !call.failed &&
+            call.args.threadRootSequence === root.sequence,
+        );
+        const group = after.channel.tasks.find(
+          ({ goalSequence }) => goalSequence === root.sequence,
+        );
+        const hasOpenTask = walk(group?.children ?? []).some(({ task }) => task.status !== "done");
+        const thread = after.threads.find(({ rootSequence }) => rootSequence === root.sequence);
+        const mainReplies = after.messages.filter(
+          (message) => message.sequence > root.sequence && message.sender.type === "agent",
+        );
+        return fail([
+          ...(read ? [] : ["did not read the goal thread"]),
+          ...(replied ? [] : ["did not reply in the goal thread"]),
+          ...(hasOpenTask ? [] : ["did not link open work to the goal"]),
+          ...(thread?.replyCount ? [] : ["the goal thread has no persisted reply"]),
+          ...(mainReplies.length
+            ? ["posted goal-specific agent discussion in the main transcript"]
+            : []),
+        ]);
+      },
+    },
   ],
   measures: [
     {

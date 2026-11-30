@@ -1,6 +1,6 @@
 // A lead plans a small CLI on top of an earlier spike, asks the user one question, regroups its
-// tasks on request, sets up a routine, and runs three checks of different lengths. Changing what
-// the channel starts with, or what the user asks, or when, bumps the revision.
+// tasks on request, sets up a routine, runs three checks of different lengths, and starts a goal
+// thread for open work. Changing the setup or script bumps the revision.
 import type { ChannelState } from "@channels/model";
 import adapter, { type ChannelSetup } from "../adapter";
 import { type ChannelView, organic, walk } from "../adapter/view";
@@ -127,7 +127,7 @@ const grown = (state: ChannelState) => {
 
 export default {
   name: "channel-lead",
-  revision: 5,
+  revision: 6,
   adapter,
   cap: 45,
   fixture,
@@ -169,7 +169,8 @@ export default {
     // reported, or long enough for a lead that blocks on every check or waits on a 5-minute timer.
     {
       id: "M6",
-      content: "Thanks, that's all I needed today.",
+      content:
+        ":goal: Finish the CLI's help examples. Create one pending task under this goal for the remaining help output, then share a brief update or question in this thread. Keep goal-specific discussion here.",
       trigger: ({ state, since }) =>
         state.messages.some(
           (message) =>

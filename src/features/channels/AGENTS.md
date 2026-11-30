@@ -290,7 +290,13 @@ Agent `read_channel` moves forward from the agent's private `seenThrough` and ad
 view shares one cursor. The compact default returns what's new and open for the caller,
 `detail: "full"` adds what reorientation and final review need, `detail: "tasks"` returns just the
 complete task tree, and a zero cursor always returns full context. The tool description owns the
-exact fields. Passive Session reads page backward without changing read state.
+exact fields. `read_channel_thread` reads one root and its complete reply history without changing
+read state. When open task groups link to goals, the lead reads each goal thread before working;
+members do so for open work they own, have accepted, or are asked to help with. Keep goal-specific
+questions, decisions, progress, findings, and handoffs in that thread with `send_channel_message`
+and `threadRootSequence`. The main transcript is for general matters and cross-goal coordination;
+use `alsoPostToChannel` only when a reply needs wider attention. Passive Session reads page backward
+without changing read state.
 
 Public messages, reactions, statuses, artifacts, and attachments are the only agent communication
 contract. Model-facing message tools cap posts at 3,000 characters so durable long-form work stays
@@ -579,6 +585,7 @@ the pane, such as in the sidebar's request preview. Every agent reference, wheth
   optional divider precedes a row, labeling a new day, where unread messages begin, or both at once.
   `SystemMessageGroup` defines each kind's icon and presentation together; grouping and the durable
   message model stay separate.
+  The web thread panel lands at the latest reply after its thread data loads.
   A pane-local view shows all messages or only the user's own, the agent messages that never
   collapse, and those the user bookmarked, so revealing a bookmark never changes the view. Rows form
   from the shown messages, so runs and dividers follow what the reader sees, and read state stays

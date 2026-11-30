@@ -42,6 +42,23 @@ test("suggested replies parse only with a lead request", () => {
 });
 
 test.each(["lead", "member"] as const)(
+  "%s agents can read a channel thread and reply in it",
+  (role) => {
+    const tools = role === "lead" ? channelLeadTools : channelMemberTools;
+    const readThread = tools.find(({ name }) => name === "read_channel_thread");
+    const sendMessage = tools.find(({ name }) => name === "send_channel_message");
+
+    expect(readThread?.parameters?.parse({ rootSequence: 12 })).toEqual({ rootSequence: 12 });
+    expect(
+      readThread?.parameters?.safeParse({ channelId: "another-channel", rootSequence: 12 }).success,
+    ).toBe(false);
+    expect(
+      sendMessage?.parameters?.parse({ content: "Progress update", threadRootSequence: 12 }),
+    ).toEqual({ content: "Progress update", threadRootSequence: 12 });
+  },
+);
+
+test.each(["lead", "member"] as const)(
   "%s agents can finish idle, waiting, or waiting with a bounded follow-up, ending the turn",
   (role) => {
     const tools = role === "lead" ? channelLeadTools : channelMemberTools;

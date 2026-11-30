@@ -10,6 +10,7 @@ import {
   channelRepliesSchema,
   channelReactionKindSchema,
   channelThreadReplyShape,
+  channelThreadIdentitySchema,
   alsoPostRequiresThread,
   createChannelMemberInputSchema,
   createChannelInputSchema,
@@ -25,6 +26,7 @@ import {
   setChannelRoutineInputSchema,
   updateChannelInputSchema,
   type Channel,
+  type ChannelConversationMessage,
   type ChannelMessageSender,
   type ChannelAgent,
   type ChannelArtifact,
@@ -167,12 +169,38 @@ type ChannelRead = Awaited<ReturnType<typeof import(".").readChannel>>;
 
 const readChannelForAgentTool = defineTool("read_channel", {
   description:
-    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. With no read cursor, always returns full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. Repeat while hasMore is true. Attachments are absolute paths.",
+    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. With no read cursor, always returns full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. For an open goal task, read its complete thread with read_channel_thread using the task group's goalSequence. Repeat while hasMore is true. Attachments are absolute paths.",
   parameters: z.object({ detail: channelReadDetailSchema.optional() }),
   handler: async ({ detail = "compact" }, { sessionId }) => {
     const { readChannelUnread } = await import("@channels/server");
     const result = await readChannelUnread(sessionId);
     return channelReadForTool(result, result.isInitialRead ? "full" : detail, sessionId);
+  },
+});
+
+const readChannelThreadTool = defineTool("read_channel_thread", {
+  description:
+    "Reads a top-level message and every reply in its thread without changing read state. Use the goalSequence from an open task group's top-level task to read that goal's full discussion before working on it.",
+  parameters: channelThreadIdentitySchema.pick({ rootSequence: true }),
+  handler: async ({ rootSequence }, { sessionId }) => {
+    const { getChannelThread, readChannel, requireChannelAgent } = await import("@channels/server");
+    const { channelId } = await requireChannelAgent(sessionId);
+    const [thread, channel] = await Promise.all([
+      getChannelThread(channelId, rootSequence),
+      readChannel(channelId),
+    ]);
+    if (!thread) throw new Error("Thread not found in this channel.");
+    const handle = actorHandles([channel.lead, ...channel.members]);
+    const replies = thread.replies.map((message) => {
+      if (isChannelSystemMessage(message)) {
+        throw new Error("A thread cannot contain a system message.");
+      }
+      return channelConversationMessageForTool(message, channelId, handle, sessionId);
+    });
+    return {
+      root: channelConversationMessageForTool(thread.root, channelId, handle, sessionId),
+      replies,
+    };
   },
 });
 
@@ -492,6 +520,30 @@ function channelReadForTool(
   };
 }
 
+function channelConversationMessageForTool(
+  message: ChannelConversationMessage,
+  channelId: string,
+  handle: ActorHandle,
+  agentId?: string,
+) {
+  const sender = agentId ? handle(message.sender) : message.sender;
+  const { id, ...rest } = message;
+  return {
+    ...rest,
+    sender,
+    ...(agentId &&
+      rest.reactions && {
+        reactions: rest.reactions.map(({ agentId, reaction }) => ({
+          agent: handle({ type: "agent", agentId }),
+          reaction,
+        })),
+      }),
+    ...(rest.attachments && {
+      attachments: rest.attachments.map(({ name }) => channelAttachmentPath(channelId, id, name)),
+    }),
+  };
+}
+
 function channelReadContextForTool(
   result: ChannelRead,
   detail: ChannelReadDetail,
@@ -630,6 +682,7 @@ function createdChannelMembers(members: { id: string; name: string }[]) {
 
 const commonChannelAgentTools = [
   readChannelForAgentTool,
+  readChannelThreadTool,
   setChannelStatusTool,
   reactToChannelMessageTool,
   shareChannelArtifactFromAgentTool,

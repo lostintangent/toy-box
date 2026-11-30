@@ -525,6 +525,76 @@ test("Sessions identify agents by agentId, while channel agents see only handles
   expect(JSON.stringify(read)).not.toContain(`"${channelId}"`);
 });
 
+test("channel agents can read an open goal's full thread without exposing the user's read cursor", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Goal work", ...CHANNEL_DEFAULTS });
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  const { member } = await channels.createMember(channelAgent(channel.id, "helper", "Helper"));
+  const root = await postChannelMessage(
+    { id: "goal-root", channelId: channel.id, content: ":goal: Improve the help examples" },
+    { type: "user" },
+  );
+  await postChannelMessage(
+    {
+      id: "goal-reply",
+      channelId: channel.id,
+      content: "Use one canonical example for each command.",
+      threadRootSequence: root.sequence,
+    },
+    { type: "agent", agentId: channel.id },
+  );
+  await editChannelTasks(channel.id, {
+    operations: [
+      {
+        type: "add",
+        task: {
+          id: "help-goal",
+          title: "Improve the help examples",
+          status: "in_progress",
+          goalSequence: root.sequence,
+          children: [
+            { id: "help-copy", title: "Write the remaining help output", status: "pending" },
+          ],
+        },
+      },
+    ],
+  });
+
+  const cursorBefore = (await channels.getAgent(channel.id))?.seenThrough;
+  const thread = await invokeTool(
+    "read_channel_thread",
+    { rootSequence: root.sequence },
+    channel.id,
+    true,
+  );
+  expect(thread).toMatchObject({
+    root: {
+      sequence: root.sequence,
+      content: "Improve the help examples",
+      isGoalRoot: true,
+      sender: "@user",
+    },
+    replies: [
+      {
+        content: "Use one canonical example for each command.",
+        sender: "@lead",
+        threadRootSequence: root.sequence,
+      },
+    ],
+  });
+  expect(thread).not.toHaveProperty("thread");
+  expect(
+    await invokeTool("read_channel_thread", { rootSequence: root.sequence }, member.id, true),
+  ).toMatchObject({
+    root: { sender: "@user" },
+    replies: [{ sender: "@lead", threadRootSequence: root.sequence }],
+  });
+  expect((await channels.getAgent(channel.id))?.seenThrough).toBe(cursorBefore);
+  expect(
+    (await invokeTool("read_channel", { detail: "full" }, channel.id, true)).channel.tasks,
+  ).toMatchObject([{ id: "help-goal", goalSequence: root.sequence }]);
+});
+
 test("a Session can seed and passively read Channel context", async () => {
   const channels = await openChannels();
   const directory = await mkdtemp(join(tmpdir(), "toy-box-channel-session-"));
