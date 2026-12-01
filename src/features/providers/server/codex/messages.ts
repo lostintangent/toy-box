@@ -1,18 +1,12 @@
 import type { SessionEvent, SessionMessage, SessionSkill } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
-import {
-  decodeSystemMessage,
-  encodeSystemMessage,
-  systemMessagePrompt,
-} from "@sessions/model/systemMessages";
+import { decodeSystemMessage, encodeSystemMessage } from "@sessions/model/systemMessages";
 import type { Thread, ThreadItem, UserInput } from "./protocol";
 
 /** Images use native image inputs; display spans preserve structured system messages. */
 export function encodeInput(message: SessionMessage, skills: readonly SessionSkill[]): UserInput[] {
   if (message.role === "system")
-    return [
-      displayText(systemMessagePrompt(message.content), encodeSystemMessage(message.content)),
-    ];
+    return [displayText(message.prompt, encodeSystemMessage(message.content))];
 
   const input: UserInput[] = [{ type: "text", text: message.content, text_elements: [] }];
   const skillName = message.content.match(/^\/([^\s]+)(?:\s|$)/)?.[1];

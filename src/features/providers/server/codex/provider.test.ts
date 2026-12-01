@@ -6,7 +6,8 @@ import { z } from "zod";
 import type { SessionConfiguration, SessionConnection } from "@providers/server/provider";
 import * as transport from "./protocol/transport";
 import { codexProvider, toSubscription } from "./provider";
-import type { GetAccountRateLimitsResponse, RateLimitSnapshot } from "./protocol";
+import { itemTimestamp } from "./projector";
+import type { GetAccountRateLimitsResponse, RateLimitSnapshot, Thread, Turn } from "./protocol";
 
 const rateLimits: RateLimitSnapshot = {
   limitId: "codex",
@@ -64,35 +65,34 @@ test("an account without a plan has no subscription", () => {
   expect(toSubscription(response(null, { ...rateLimits, planType: null }))).toBeUndefined();
 });
 
-test("catalog metadata retains the native repository display fields", async () => {
+function mockCodexRpc(reply: (method: string) => unknown) {
+  const written: { method: string; params: Record<string, unknown> }[] = [];
   const rpc = new transport.CodexTransport((line) => {
-    const { id } = JSON.parse(line);
+    const req = JSON.parse(line);
+    written.push(req);
     queueMicrotask(() =>
-      rpc.receive(
-        JSON.stringify({
-          id,
-          result: {
-            data: [
-              {
-                id: "native",
-                createdAt: 0,
-                updatedAt: 1,
-                name: "Repository session",
-                cwd: "/repo",
-                gitInfo: { sha: null, branch: "main", originUrl: "git@github.com:owner/repo.git" },
-              },
-            ],
-            nextCursor: null,
-          },
-        }) + "\n",
-      ),
+      rpc.receive(JSON.stringify({ id: req.id, result: reply(req.method) }) + "\n"),
     );
   });
   const start = spyOn(transport, "startCodexClient").mockResolvedValue(rpc);
-  onTestFinished(() => {
-    start.mockRestore();
-    void rpc.close();
-  });
+  onTestFinished(() => (start.mockRestore(), void rpc.close()));
+  return written;
+}
+
+test("catalog metadata retains the native repository display fields", async () => {
+  mockCodexRpc(() => ({
+    data: [
+      {
+        id: "native",
+        createdAt: 0,
+        updatedAt: 1,
+        name: "Repository session",
+        cwd: "/repo",
+        gitInfo: { sha: null, branch: "main", originUrl: "git@github.com:owner/repo.git" },
+      },
+    ],
+    nextCursor: null,
+  }));
 
   expect(await codexProvider.listSessions()).toEqual([
     {
@@ -284,17 +284,7 @@ test("resumed threads apply the current workspace, model, and session skills", a
 });
 
 test("a snapshot captured in its last write's second stays current until a later write", async () => {
-  const rpc = new transport.CodexTransport((line) => {
-    const { id } = JSON.parse(line);
-    queueMicrotask(() =>
-      rpc.receive(JSON.stringify({ id, result: { thread: { updatedAt: 100 } } }) + "\n"),
-    );
-  });
-  spyOn(transport, "startCodexClient").mockResolvedValue(rpc);
-  onTestFinished(() => {
-    mock.restore();
-    void rpc.close();
-  });
+  mockCodexRpc(() => ({ thread: { updatedAt: 100 } }));
   expect(await codexProvider.isHistoryCurrent("native", 100_000)).toBe(true);
   expect(await codexProvider.isHistoryCurrent("native", 100_999)).toBe(true);
   expect(await codexProvider.isHistoryCurrent("native", 99_999)).toBe(false);
@@ -324,4 +314,57 @@ test("deleting a thread that is already gone resolves, and other failures propag
   await codexProvider.delete("native");
   expect(threads.size).toBe(0);
   await expect(codexProvider.delete("locked")).rejects.toThrow("Permission denied");
+});
+
+test("rename updates names over RPC without resuming and preserves explicit titles on auto", async () => {
+  let name: string | null = "Owner title";
+  const written = mockCodexRpc((m) =>
+    m === "thread/read" ? { thread: { id: "native", name } } : {},
+  );
+  expect(await codexProvider.rename("native", "Inferred", true)).toBe(false);
+  expect(await codexProvider.rename("native", "Explicit")).toBe(true);
+  name = null;
+  expect(await codexProvider.rename("native", "Auto", true)).toBe(true);
+  expect(written.map((r) => r.method)).toEqual([
+    "thread/read",
+    "thread/name/set",
+    "thread/read",
+    "thread/name/set",
+  ]);
+});
+
+test("rewind validates before loading an unloaded thread and reverts loaded threads directly", async () => {
+  const user = { type: "userMessage", id: "u1", content: [] };
+  const turn = {
+    id: "turn-1",
+    startedAt: 100,
+    items: [user, { ...user, id: "s" }],
+  } as unknown as Turn;
+  let status: Thread["status"] = { type: "notLoaded" };
+  const written = mockCodexRpc((m) =>
+    m === "thread/read"
+      ? { thread: { id: "native", status, turns: [] } }
+      : m === "thread/turns/list"
+        ? { data: [turn], nextCursor: null }
+        : {},
+  );
+  const methods = () => written.splice(0).map((r) => r.method);
+  await expect(codexProvider.rewind("native", itemTimestamp(turn, 1))).rejects.toThrow(
+    "start of a turn",
+  );
+  expect(methods()).toEqual(["thread/read", "thread/turns/list"]);
+
+  await codexProvider.rewind("native", itemTimestamp(turn, 0));
+  expect(written[3]!.params).toEqual({ threadId: "native", beforeTurnId: turn.id });
+  expect(methods()).toEqual([
+    "thread/read",
+    "thread/turns/list",
+    "thread/resume",
+    "thread/revert",
+    "thread/unsubscribe",
+  ]);
+
+  status = { type: "idle" };
+  await codexProvider.rewind("native", itemTimestamp(turn, 0));
+  expect(methods()).toEqual(["thread/read", "thread/turns/list", "thread/revert"]);
 });

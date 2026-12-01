@@ -47,22 +47,33 @@ test("matching sessions remain reachable beyond fifty newer sessions from anothe
 });
 
 test("all pinned sessions stay visible outside the fifty matching recent results", () => {
-  const pins = [session("codex:old-pin", "codex", 0), session("other-pin", "copilot", 0)];
-  const recent = Array.from({ length: 250 }, (_, i) => session(`recent-${i}`, "copilot", i + 1));
-  const visible = filterSessionList(
-    [...pins, ...recent],
-    {
-      ...filters,
-      query: "copilot",
-      hiddenProviders: ["codex"],
-      showExternalSessions: false,
-    },
-    pins.map(({ id }) => id),
+  const pins = [session("codex:old-pin", "codex", 0), session("other-pin", "copilot", 0)].map(
+    (pin) => ({ ...pin, group: "pinned" as const }),
   );
+  const recent = Array.from({ length: 250 }, (_, i) => session(`recent-${i}`, "copilot", i + 1));
+  const visible = filterSessionList([...pins, ...recent], {
+    ...filters,
+    query: "copilot",
+    hiddenProviders: ["codex"],
+    showExternalSessions: false,
+  });
 
   expect(visible).toHaveLength(52);
   expect(visible.slice(0, 50)).toEqual(recent.slice(-50).reverse());
   expect(visible.slice(-2)).toEqual(pins);
+});
+
+test("archived sessions are filtered but kept outside the fifty", () => {
+  const archived = [
+    session("archived-copilot", "copilot", 0),
+    session("archived-codex", "codex", 0),
+  ].map((archived) => ({ ...archived, group: "archived" as const }));
+  const recent = Array.from({ length: 60 }, (_, i) => session(`recent-${i}`, "copilot", i + 1));
+  const newest = recent.slice(-50).reverse();
+
+  expect(
+    filterSessionList([...archived, ...recent], { ...filters, hiddenProviders: ["codex"] }),
+  ).toEqual([...newest, archived[0]]);
 });
 
 test("text search finds older matches throughout the retained history before clipping", () => {

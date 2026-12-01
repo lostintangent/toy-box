@@ -169,6 +169,7 @@ export function createCodexProjector(threadId: string) {
         timestamp ??
           itemTimestamp(turn?.id === turnId ? turn : { id: turnId, startedAt: null }, index),
       );
+      // thread/revert rewinds whole turns, so only a turn's first input is a rewind boundary.
       const rewindable = !turnsWithInput.has(turnId);
       turnsWithInput.add(turnId);
       return [
@@ -215,10 +216,6 @@ export function codexHistoryEvents(thread: Thread): RpcNotification[] {
       method: "turn/completed" as const,
       params: { threadId: thread.id, turn },
     })),
-    {
-      method: "thread/name/updated",
-      params: { threadId: thread.id, threadName: thread.name ?? undefined },
-    },
   ];
 }
 

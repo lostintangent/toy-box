@@ -5,7 +5,7 @@ import { computeFileDiffStats, getToolCallFileDiffs } from "@sessions/model/file
 import { modelConfiguration, modelCatalogKey, modelConfigurationKey } from "@providers/model";
 import { createClaudeProjector } from "./projector";
 import { asLiveStream } from "./history";
-import { toModelInfo } from "./models";
+import { toModel } from "./models";
 
 const native = (value: unknown) => value as SDKMessage;
 const assistant = (content: unknown[], id = "reply", parent_tool_use_id: string | null = null) =>
@@ -33,7 +33,7 @@ const replay = (messages: SDKMessage[]) =>
 
 test("catalog, startup, and history agree on the model and its reasoning options", () => {
   const catalog = [
-    toModelInfo({
+    toModel({
       value: "opus[1m]",
       resolvedModel: "claude-opus-5-5[1m]",
       displayName: "Opus 5.5",

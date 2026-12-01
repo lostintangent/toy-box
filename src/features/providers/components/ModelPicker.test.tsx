@@ -26,15 +26,11 @@ function renderPicker(selectedModel: PickerModel, value: ModelConfiguration) {
   );
 }
 
-function renderOptionsPicker(
-  selectedModel: PickerModel,
-  value: ModelConfiguration,
-  onValueChange: (value: ModelConfiguration) => void = () => {},
-) {
+function renderOptionsPicker(selectedModel: PickerModel, value: ModelConfiguration) {
   const picker = ModelConfigurationPicker({
     models: [selectedModel],
     value,
-    onValueChange,
+    onValueChange: () => {},
   }) as ReactElement<{ children: ReactNode }>;
   const optionsPicker = Children.toArray(picker.props.children)[1];
   if (!isValidElement(optionsPicker) || typeof optionsPicker.type !== "function") {
@@ -81,39 +77,6 @@ describe("ModelConfigurationPicker", () => {
     expect(text).toContain("1M");
     expect(text).not.toMatch(/Default|Future Tier/);
   });
-
-  test("updates one option without dropping the other configuration", () => {
-    const selectedModel = model({
-      supportedReasoningEfforts: ["low", "high"],
-      defaultReasoningEffort: "high",
-      supportedContextTiers: CONTEXT_TIERS,
-    });
-    const value = {
-      provider: selectedModel.provider,
-      name: selectedModel.id,
-      reasoningEffort: "high",
-      contextTier: "future_tier",
-      futureOption: "preserved",
-    };
-    const changes: ModelConfiguration[] = [];
-    const optionChanges = collectOptionChanges(
-      renderOptionsPicker(selectedModel, value, (configuration) => changes.push(configuration)),
-    );
-
-    optionChanges[0]?.("low");
-    optionChanges[1]?.("default");
-
-    expect(changes).toEqual([
-      {
-        ...value,
-        reasoningEffort: "low",
-      },
-      {
-        ...value,
-        contextTier: "default",
-      },
-    ]);
-  });
 });
 
 function countElements(node: ReactNode, type: unknown): number {
@@ -132,22 +95,4 @@ function collectText(node: ReactNode): string {
   if (!isValidElement(node)) return "";
 
   return collectText((node as ReactElement<{ children?: ReactNode }>).props.children);
-}
-
-function collectOptionChanges(node: ReactNode): Array<(value: string) => void> {
-  if (Array.isArray(node)) {
-    return node.flatMap(collectOptionChanges);
-  }
-  if (!isValidElement(node)) return [];
-
-  const element = node as ReactElement<{
-    children?: ReactNode;
-    value?: string;
-    onValueChange?: (value: string) => void;
-  }>;
-  const control =
-    typeof element.props.value === "string" && element.props.onValueChange
-      ? [element.props.onValueChange]
-      : [];
-  return [...control, ...collectOptionChanges(element.props.children)];
 }

@@ -12,6 +12,7 @@ export function SidebarPanel({
   action,
   activity,
   emptyMessage,
+  count,
   children,
 }: {
   title: string;
@@ -21,9 +22,11 @@ export function SidebarPanel({
   /** What its items are doing; while collapsed, the most pressing replaces the action. */
   activity?: { waiting?: boolean; finished?: boolean; unread?: boolean; running?: boolean };
   emptyMessage?: string;
+  /** How many items it lists, when its entries also include section headings. */
+  count?: number;
   children: ReactNode;
 }) {
-  const count = Children.toArray(children).length;
+  const itemCount = count ?? Children.toArray(children).length;
   const status = isExpanded ? undefined : PANEL_STATUSES.find(({ kind }) => activity?.[kind]);
 
   return (
@@ -49,7 +52,7 @@ export function SidebarPanel({
             )}
           />
           <span className="section-heading">{title}</span>
-          <Badge variant="count">{count}</Badge>
+          <Badge variant="count">{itemCount}</Badge>
         </button>
 
         {status ? (

@@ -18,21 +18,6 @@ function post(init: RequestInit) {
   );
 }
 
-test("JSON submissions admit the prompt and attachments and return the task identity", async () => {
-  const dispatch = acceptTask();
-  const attachments = [{ mimeType: "image/png", base64: "AAEC" }];
-  const response = await post({
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: "Research this", attachments }),
-  });
-
-  expect(dispatch).toHaveBeenCalledWith({
-    message: { content: "Research this", attachments },
-  });
-  expect(response.status).toBe(202);
-  expect(await response.json()).toEqual(receipt);
-});
-
 test("multipart uploads use the explicit prompt and convert images into attachments", async () => {
   const dispatch = acceptTask();
   const body = new FormData();
@@ -65,27 +50,9 @@ test("transcription-only submissions admit text without attachments", async () =
   const dispatch = acceptTask();
   const body = new FormData();
   body.set("transcription", "Research this");
-  const response = await post({ body });
+  await post({ body });
 
   expect(dispatch).toHaveBeenCalledWith({
     message: { content: "Research this", attachments: undefined },
   });
-  expect(response.status).toBe(202);
-  expect(await response.json()).toEqual(receipt);
 });
-
-test.each([
-  { name: "malformed JSON", contentType: "application/json", body: "{" },
-  { name: "missing prompt", contentType: "application/json", body: "{}" },
-  { name: "unsupported content type", contentType: "text/plain", body: "Research this" },
-])(
-  "invalid submissions ($name) return 400 without admitting work",
-  async ({ contentType, body }) => {
-    const dispatch = acceptTask();
-    const response = await post({ headers: { "Content-Type": contentType }, body });
-
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: expect.any(String) });
-    expect(dispatch).not.toHaveBeenCalled();
-  },
-);

@@ -1,56 +1,72 @@
 # Terminal
 
-The terminal runtime lets a shell survive refreshes and short disconnects without losing the PTY or corrupting its visible scrollback. The shared [socket gateway](../../cli/AGENTS.md#socket-gateway) dispatches `/socket?service=terminal` to Terminal's hooks, and `server/runtime.ts` owns process, reconnect, and replay policy.
+Terminal lets a shell survive refreshes and short disconnects without losing its PTY or corrupting
+its scrollback. It is deliberately not a session: a terminal belongs to one tab's `clientId`,
+accepts one current socket, and replays what its screen shows rather than domain events, so terminal
+replay and session-event replay stay separate protocols with separate state machines.
 
-`model/protocol.ts` defines the validated client control plane shared by both sides. `client/` owns the input it holds while its socket reconnects, the xterm instance, and resize lifetime; `server/` owns the PTY, replay policy, WebSocket handler, and the `startup.ts` that closes live PTYs with the server; and `components/` mounts that capability into React. Workspace owns only whether the terminal is visible and where its shell is placed. Nitro's route adapter and the Vite development proxy remain in their application composition roots.
-
-The xterm-backed component and client runtime stay behind dynamic imports so opening Toy Box does not load the terminal bundle until the terminal is used.
+Terminal owns the PTY, its replay, and the xterm client. Workspace owns only whether the terminal is
+visible and where its shell is placed: its route lazy-loads `Terminal`, and its layouts mount
+`TerminalShell`. Both keep xterm behind dynamic imports, so opening Toy Box doesn't load the
+terminal bundle. The [socket gateway](../../cli/AGENTS.md#socket-gateway) admits each socket and
+hands `/socket?service=terminal` to Terminal.
 
 ## Protocol
 
-One WebSocket multiplexes a JSON control plane with a binary data plane. Lifecycle commands stay explicit while stdin and stdout avoid a protocol envelope on the hot path.
-The shared `/socket` gateway refuses browser pages from another origin before
-dispatching to Terminal. Native clients send no Origin and are admitted.
+One socket carries two planes. Binary messages are raw stdin and stdout, with no envelope on the hot
+path, and JSON messages carry lifecycle. `ready` with `resumed` says a replay follows, whether the
+socket attached to a running shell or caught up after falling behind, and without it the shell is
+new. A socket falls behind when its unsent output fills, and skips live output until its buffer
+empties, so a slow tab sees a fresh screen rather than a gap. `exit` follows the shell's last
+screen, even on a socket that is behind, and the server then closes with 1000. Bun drops a socket
+that reads nothing for 4 to 8 seconds after that close, so such a reader misses `exit` and
+reconnects into a new shell. Close code 4000 means another tab took the PTY, and the client stops
+reconnecting until its user types.
 
-Every browser tab creates a stable `clientId` in session storage. That ID owns zero or one PTY. A socket's URL names its tab's ID and, when known, the terminal's size, and the server reads the owner's configured shell as the socket upgrades. Connecting with the same ID resumes the existing PTY; the newest socket replaces any older connection without temporarily orphaning the process.
+Every resize gets an answer, a `resize` carrying the size the server's terminal took, at its place
+in the output and even on a socket that is behind, so a replay is at the size of the answer before
+it. A client resizes its terminal when the answer arrives, not when it asks, so output already in
+flight lays out at the size the shell wrote it, as Thrush's
+[protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md#resize) describes. A
+socket's URL names the size its `ready` and replay are drawn at, so that size needs no answer. The
+web client sends a `resize` only when its size differs from the last one the socket named, after
+any replay lands. Every `ready` clears xterm, just before the replay or at once for a new shell,
+which also drops keys held for the old one. A reconnect's replay takes the URL's size, and an
+in-band resync keeps xterm's grid.
 
-### Client control
+## Lifecycle
 
-| Message  | Meaning                                  |
-| -------- | ---------------------------------------- |
-| `resize` | Resize the active PTY                    |
-| `close`  | Explicitly terminate and release the PTY |
-
-### Server control
-
-| Message | Meaning                                                                                      |
-| ------- | -------------------------------------------------------------------------------------------- |
-| `ready` | The PTY is available; `resumed` distinguishes creation from reconnection and precedes replay |
-| `exit`  | The shell process exited and the client should close its terminal surface                    |
-
-Binary client messages are written directly to PTY stdin. The scrollback buffer parses PTY output before the runtime sends those bytes to the active socket. Backpressure protects the server by skipping a socket whose buffered output exceeds the configured limit.
-
-## PTY lifecycle
-
-Creation binds the configured shell, working directory, environment, dimensions, scrollback buffer, and socket to one `clientId`.
-
-A socket disconnect is not an explicit close. The server keeps the PTY for a 30-second orphan window so a refresh can reconnect. A client `close`, an expired orphan window, or process exit releases it. A shell that is attached but quiet stays alive, since Bun's socket pings close a vanished client's socket and start its orphan window. The runtime also caps concurrent PTYs to protect the single-user server process.
-
-Closing a PTY hangs up and signals its shell, and kills it if it's still running after 2 seconds. Server shutdown closes every PTY and waits for their shells to exit, so the server reaps them.
-
-The terminal identity and reconnect contract deliberately differ from agent sessions: a terminal belongs to one tab-scoped client ID, accepts one current socket, and replays terminal display state rather than domain events.
+A disconnect is not a close. It starts a 30-minute idle timeout, which output from the shell
+restarts, so returning to the tab resumes the same shell, even one left building or serving. Only an
+explicit `close`, the idle timeout, the shell exiting, room for a new shell, or server shutdown
+releases the PTY, and shutdown waits for the shells to exit. A quiet shell that is still attached
+lives on, since Bun's socket pings detach a client that vanished and start its timeout. The server
+runs at most ten shells, so a new one closes the detached shell idle longest, and is refused only
+when all ten are attached.
 
 ## Replay
 
-The scrollback buffer uses headless xterm with the same scrollback limit and Unicode version as the browser. After `ready`, a resuming socket receives the parsed screen and scrollback, including the alternate screen and its modes. Output still queued in xterm goes to the current socket as it is parsed, so the replay needs no separate queue.
+Each shell's screen lives in a [Thrush](https://github.com/lostintangent/thrush) terminal, its
+emulator built for WebAssembly, which follows the shell's output whether or not a socket shows it. A
+resuming socket receives its replay after `ready`, then live output. Thrush owns the replay's
+fidelity, including a sequence or character the output left unfinished, and its
+[protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md#replay) lists what a
+replay can't restore, such as a copy a program made while no socket showed it.
 
-**xterm workaround.** `@xterm/addon-serialize` 0.14.0 omits cursor visibility, SGR mouse encoding, and the active scroll margins. `ScrollbackBuffer` restores them from xterm 6's internal state and restores the cursor position after setting margins or origin mode. Recheck on xterm upgrades. Remove each restore when the serializer itself restores that state without moving the cursor.
+A browser that receives a shell's query, such as a cursor position request, answers it. When none
+does, because the tab is detached or behind, Thrush answers instead, and answers a color query with
+its own palette rather than the browser's theme. Only a query sent to a socket that closes before its
+browser reads it goes unanswered.
 
-A replay loses OSC 8 link targets, the cursor shape, a held line-drawing character set, and a scroll region set on the normal screen while a full-screen app runs. The browser answers queries it receives live, but terminal queries already parsed while disconnected are not replayed. If a sequence or UTF-8 character spans the parsed and unparsed output, the reconnecting browser can display stray characters. This does not change the buffer's parsed screen.
+Every terminal shares one WebAssembly heap, which stays at its high-water mark until the server
+restarts. The protocol clamps sizes to Thrush's 2–2,048 columns and 1–2,048 rows, so ten shells at
+the largest size stay well inside the heap's 4 GiB, which would end every shell if they outgrew it.
 
-## Invariants
-
-- Send `ready` before any replay so the client can initialize its terminal surface first.
-- Install a replacement socket before closing the previous one so delayed close events cannot start an orphan timer.
-- Treat disconnect and explicit close as different lifecycle events.
-- Keep terminal replay and session-event replay as separate protocols with separate state machines.
+Replay assumes Thrush and the browser's xterm emulate alike. Keep every `@xterm` package on builds
+of the same xterm.js commit, pinned exactly, since beta numbers differ per package. When you bump
+`@xterm/xterm` or change `client/emulator.json`, install `@xterm/headless` from that commit and our
+`@xterm/addon-unicode11` into a temporary directory. Then, in a Thrush checkout with a release build
+of `ThrushConformance`, run `bun install --cwd Fixtures/reference --frozen-lockfile` and
+`bun Fixtures/reference/conformance/replays.mjs --thrush <ThrushConformance> --reference <directory> --options <emulator.json>`.
+It should report only that xterm 6.1 swaps kitty keyboard flags on a redundant `CSI ? 1049 l` in two
+Codex captures, which is harmless.

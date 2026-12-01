@@ -37,6 +37,8 @@ export function startClaudeQuery(
 
 export async function closeClaudeQuery(native: Query): Promise<void> {
   queries.delete(native);
+  // Unlike close(), awaiting return() lets the CLI finish flushing native history, so a delete that
+  // follows finds it whole.
   await native.return();
 }
 

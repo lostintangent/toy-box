@@ -237,7 +237,7 @@ type AppWorkspace = {
     accepts: string[];
   }>;
   shares: AppShare[];
-  models: readonly ModelInfo[];
+  models: readonly Model[];
   defaultModel: ModelConfiguration | null;
   openSessionIds: string[];
   openFiles: WorkspaceFile[];
@@ -251,12 +251,13 @@ type AppWorkspace = {
 const sessions = useWorkspace((workspace) => workspace.sessions);
 ```
 
-`AppSession`, `Session`, `SessionContext`, `ModelInfo`, and `ModelConfiguration` are
+`AppSession`, `Session`, `SessionContext`, `Model`, and `ModelConfiguration` are
 exported by `@toy-box/sdk`. The session catalog fields pass
 through unchanged: `id`, optional `provider: { id, sessionId? }`, optional `title`,
 `createdAt` and `updatedAt` as `Date` values, optional `context` containing
-`directory`, `gitRoot`, `repository`, and `branch`, and, for a session in its own
-worktree, `worktree: { path, branch, baseBranch }`.
+`directory`, `gitRoot`, `repository`, and `branch`, for a session in its own
+worktree, `worktree: { path, branch, baseBranch }`, and optional `group`, which is
+`"pinned"` or `"archived"` once the user files the session there.
 No provider means the session has not started. The status type is shared with the
 workspace. Use `session.id` with session actions and controls,
 `session.context?.directory` for its directory, and a display fallback such as

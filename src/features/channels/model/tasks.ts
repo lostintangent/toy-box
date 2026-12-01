@@ -45,7 +45,7 @@ export const channelTaskSchema = z
 export type ChannelTask = z.output<typeof channelTaskSchema>;
 
 /** A task as tools write and read it: its owner is a handle, and its start time stays on the server. */
-export const channelTaskInputSchema = channelTaskSchema.omit({ startedAt: true }).extend({
+const channelTaskInputSchema = channelTaskSchema.omit({ startedAt: true }).extend({
   owner: z
     .string()
     .trim()

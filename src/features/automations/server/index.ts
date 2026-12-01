@@ -46,6 +46,7 @@ export async function deleteAutomation(automationId: string): Promise<boolean> {
   const database = new AutomationDatabase(await getStateDatabase());
   if (!(await database.get(automationId))) return false;
 
+  // Session first, so a failure can't leave its transcript orphaned as an ordinary session.
   await deleteSession(automationId);
   const deleted = await database.delete(automationId);
   if (deleted) broadcast({ type: "automation.deleted", automationId });

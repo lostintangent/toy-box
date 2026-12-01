@@ -12,9 +12,8 @@ import type {
   ReasoningEffort,
 } from "./protocol";
 import { CodexTransport, type RpcNotification, type RpcRequest } from "./protocol/transport";
-import { createCodexProjector, itemTimestamp, subagentThreadId } from "./projector";
+import { createCodexProjector, subagentThreadId } from "./projector";
 import { encodeInput } from "./messages";
-import { readThreadHistory } from "./history";
 
 /** One question in a native batch; Codex receives every answer in one response. */
 type PendingQuestion = {
@@ -30,7 +29,7 @@ type PendingQuestion = {
 export class CodexConnection implements SessionConnection {
   #listeners = new Set<(event: SessionEvent) => void>();
   #dispose: (() => void)[];
-  #project: ReturnType<typeof createCodexProjector>;
+  readonly #project: ReturnType<typeof createCodexProjector>;
   #model: ModelConfiguration;
   /** Running turns by thread: the root's and its direct subagents', which call Toy Box tools too. */
   #turns = new Map<string, Pick<Turn, "id"> & { controller: AbortController; terminal?: string }>();
@@ -124,7 +123,7 @@ export class CodexConnection implements SessionConnection {
         turnId: turn.id,
       });
     const subagents = await this.#loadedSubagents();
-    // Workaround (Codex CLI 0.170.0; listed in providers/AGENTS.md): an empty turn ID interrupts
+    // Workaround (Codex CLI 0.172.0; listed in providers/AGENTS.md): an empty turn ID interrupts
     // whatever a subagent is running, so Stop needs no subagent turn tracking. Replace with
     // thread/interrupt (openai/codex#40953).
     await Promise.all(
@@ -145,35 +144,6 @@ export class CodexConnection implements SessionConnection {
     for (const dispose of this.#dispose) dispose();
     this.#listeners.clear();
     await this.rpc.request("thread/unsubscribe", { threadId: this.nativeId });
-  }
-
-  async rename(name: string, automatic?: true): Promise<boolean> {
-    if (automatic) {
-      const { thread } = await this.rpc.request("thread/read", {
-        threadId: this.nativeId,
-      });
-      if (thread.name) return false;
-    }
-    await this.rpc.request("thread/name/set", { threadId: this.nativeId, name });
-    return true;
-  }
-
-  async rewind(timestamp: string): Promise<void> {
-    if (this.#turns.has(this.nativeId)) throw new Error("Stop the session before rewinding it.");
-    const thread = await readThreadHistory(this.rpc, this.nativeId);
-    const turn = thread.turns.find((turn) =>
-      turn.items.some(
-        (item, i) => item.type === "userMessage" && itemTimestamp(turn, i) === timestamp,
-      ),
-    );
-    if (!turn) throw new Error("That message is no longer available to rewind.");
-    const firstInput = turn.items.findIndex((item) => item.type === "userMessage");
-    if (itemTimestamp(turn, firstInput) !== timestamp)
-      throw new Error(
-        "Codex can rewind to the start of a turn. Choose the first message in this turn.",
-      );
-    await this.rpc.request("thread/revert", { threadId: thread.id, beforeTurnId: turn.id });
-    this.#project = createCodexProjector(this.nativeId);
   }
 
   #emit(event: SessionEvent): void {
@@ -224,6 +194,8 @@ export class CodexConnection implements SessionConnection {
       }
     }
     for (const event of this.#project(notification)) this.#emit(event);
+    // Codex has no terminal-tool flag, so a successful terminal tool ends its turn by interrupting
+    // it, only once Codex has recorded the result, or durable history loses it.
     if (method === "item/completed") {
       const { item, turnId } = params;
       const turn = this.#turns.get(threadId);

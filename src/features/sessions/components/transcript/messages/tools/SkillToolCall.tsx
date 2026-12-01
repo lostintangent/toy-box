@@ -3,7 +3,7 @@ import { machineFile } from "@files/model";
 import { useRevealFile } from "@files/useRevealFile";
 import { Button } from "@/shared/ui/button";
 import { ToolCallCard } from "./ToolCallCard";
-import type { ToolCallProps } from "./types";
+import type { ToolCallProps } from "./ToolCallMessage";
 
 export function SkillToolCall({ toolCall, ...props }: ToolCallProps) {
   const revealFile = useRevealFile();

@@ -82,7 +82,8 @@ export const createChannelMembersTool = defineTool("create_channel_members", {
   parameters: channelIdentitySchema.extend({ members: channelMemberCreationsSchema }),
   handler: async ({ channelId, members }) => {
     const { createChannelMembers } = await import("@channels/server");
-    return createdChannelMembers(await createChannelMembers(channelId, members));
+    const created = await createChannelMembers(channelId, members);
+    return { members: created.map(({ id, name }) => ({ agentId: id, mention: mention(name) })) };
   },
 });
 
@@ -382,7 +383,7 @@ const updateMemberTool = defineTool("update_member", {
 
 const updateChannelMemberTool = defineTool("update_channel_member", {
   description:
-    "Updates a member's name, role, or model from its next turn. A started member keeps its provider. Use list_models to resolve supported model options.",
+    "Updates a member's name, role, or model from its next turn. A member keeps its provider. Use list_models to resolve supported model options.",
   parameters: channelMemberUpdateSchema.safeExtend({ agent: agentReferenceSchema }),
   handler: async ({ agent, ...changes }, { sessionId }) => {
     const { resolveChannelMember, updateChannelMember } = await import("@channels/server");
@@ -403,9 +404,11 @@ const removeChannelMemberTool = defineTool("remove_channel_member", {
   },
 });
 
+const shareChannelArtifactDescription =
+  "Registers an existing standalone file once for the channel to review or evolve without copying it. Later file edits appear automatically, and sharing the same file and title again is a no-op. The path may be absolute or relative to your working directory.";
+
 const shareChannelArtifactFromSessionTool = defineTool("share_channel_artifact", {
-  description:
-    "Registers an existing standalone file once for the channel to review or evolve without copying it. Later file edits appear automatically, and sharing the same file and title again is a no-op. The path may be absolute or relative to your working directory.",
+  description: shareChannelArtifactDescription,
   parameters: channelIdentitySchema.extend(shareChannelArtifactInputSchema.shape),
   handler: async ({ path, ...input }, { directory }) => {
     const { shareChannelArtifact } = await import("@channels/server");
@@ -416,8 +419,7 @@ const shareChannelArtifactFromSessionTool = defineTool("share_channel_artifact",
 });
 
 const shareChannelArtifactFromAgentTool = defineTool("share_channel_artifact", {
-  description:
-    "Registers an existing standalone file once for the channel to review or evolve without copying it. Later file edits appear automatically, and sharing the same file and title again is a no-op. The path may be absolute or relative to your working directory.",
+  description: shareChannelArtifactDescription,
   parameters: shareChannelArtifactInputSchema,
   handler: async ({ path, title }, { sessionId, directory }) => {
     const { requireChannelAgent, shareChannelArtifact } = await import("@channels/server");
@@ -608,15 +610,6 @@ function channelForTool({
     ...(purpose ? { purpose } : {}),
     directory,
     model,
-  };
-}
-
-function createdChannelMembers(members: { id: string; name: string }[]) {
-  return {
-    members: members.map((member) => ({
-      agentId: member.id,
-      mention: `@${agentHandleFromName(member.name)}`,
-    })),
   };
 }
 

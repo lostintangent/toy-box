@@ -17,6 +17,7 @@ import { Route as ApiV1ModelsRouteImport } from './../providers/routes/v1/models
 import { Route as ApiServeScopeSplatRouteImport } from './../files/routes/serve/$scope/$'
 import { Route as ApiV1ChannelsDotindexRouteImport } from './../channels/routes/v1/channels.index'
 import { Route as ApiV1ChannelsChannelIdRouteImport } from './../channels/routes/v1/channels/$channelId'
+import { Route as ApiV1ProvidersDotindexRouteImport } from './../providers/routes/v1/providers.index'
 import { Route as ApiV1PushRegistrationIDRouteImport } from './../push/routes/v1/push/$registrationID'
 import { Route as ApiV1ScreensDotindexRouteImport } from './../screens/routes/v1/screens.index'
 import { Route as ApiV1ServerDotindexRouteImport } from './routes/api/v1/server.index'
@@ -26,6 +27,8 @@ import { Route as ApiV1ChannelsChannelIdDotleadMessagesRouteImport } from './../
 import { Route as ApiV1ChannelsChannelIdDotmembersRouteImport } from './../channels/routes/v1/channels/$channelId.members'
 import { Route as ApiV1ChannelsChannelIdDotmessagesRouteImport } from './../channels/routes/v1/channels/$channelId.messages'
 import { Route as ApiV1ChannelsChannelIdDotreadRouteImport } from './../channels/routes/v1/channels/$channelId.read'
+import { Route as ApiV1ProvidersProviderIdDotsubscriptionRouteImport } from './../providers/routes/v1/providers/$providerId.subscription'
+import { Route as ApiV1ProvidersProviderIdDotupdateRouteImport } from './../providers/routes/v1/providers/$providerId.update'
 import { Route as ApiV1ScreensScreenIdDotthumbnailRouteImport } from './../screens/routes/v1/screens/$screenId.thumbnail'
 import { Route as ApiV1ChannelsChannelIdDotartifactsDotartifactIdRouteImport } from './../channels/routes/v1/channels/$channelId.artifacts.$artifactId'
 import { Route as ApiV1ChannelsChannelIdDotbookmarksDotsequenceRouteImport } from './../channels/routes/v1/channels/$channelId.bookmarks.$sequence'
@@ -73,6 +76,11 @@ const ApiV1ChannelsDotindexRoute = ApiV1ChannelsDotindexRouteImport.update({
 const ApiV1ChannelsChannelIdRoute = ApiV1ChannelsChannelIdRouteImport.update({
   id: '/api/v1/channels/$channelId',
   path: '/api/v1/channels/$channelId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ProvidersDotindexRoute = ApiV1ProvidersDotindexRouteImport.update({
+  id: '/api/v1/providers/',
+  path: '/api/v1/providers/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1PushRegistrationIDRoute = ApiV1PushRegistrationIDRouteImport.update({
@@ -123,6 +131,18 @@ const ApiV1ChannelsChannelIdDotreadRoute =
     id: '/read',
     path: '/read',
     getParentRoute: () => ApiV1ChannelsChannelIdRoute,
+  } as any)
+const ApiV1ProvidersProviderIdDotsubscriptionRoute =
+  ApiV1ProvidersProviderIdDotsubscriptionRouteImport.update({
+    id: '/api/v1/providers/$providerId/subscription',
+    path: '/api/v1/providers/$providerId/subscription',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1ProvidersProviderIdDotupdateRoute =
+  ApiV1ProvidersProviderIdDotupdateRouteImport.update({
+    id: '/api/v1/providers/$providerId/update',
+    path: '/api/v1/providers/$providerId/update',
+    getParentRoute: () => rootRouteImport,
   } as any)
 const ApiV1ScreensScreenIdDotthumbnailRoute =
   ApiV1ScreensScreenIdDotthumbnailRouteImport.update({
@@ -185,12 +205,15 @@ export interface FileRoutesByFullPath {
   '/api/v1/server/restart': typeof ApiV1ServerDotrestartRoute
   '/api/v1/server/update': typeof ApiV1ServerDotupdateRoute
   '/api/v1/channels/': typeof ApiV1ChannelsDotindexRoute
+  '/api/v1/providers/': typeof ApiV1ProvidersDotindexRoute
   '/api/v1/screens/': typeof ApiV1ScreensDotindexRoute
   '/api/v1/server/': typeof ApiV1ServerDotindexRoute
   '/api/v1/channels/$channelId/lead-messages': typeof ApiV1ChannelsChannelIdDotleadMessagesRoute
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/providers/$providerId/subscription': typeof ApiV1ProvidersProviderIdDotsubscriptionRoute
+  '/api/v1/providers/$providerId/update': typeof ApiV1ProvidersProviderIdDotupdateRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -212,12 +235,15 @@ export interface FileRoutesByTo {
   '/api/v1/server/restart': typeof ApiV1ServerDotrestartRoute
   '/api/v1/server/update': typeof ApiV1ServerDotupdateRoute
   '/api/v1/channels': typeof ApiV1ChannelsDotindexRoute
+  '/api/v1/providers': typeof ApiV1ProvidersDotindexRoute
   '/api/v1/screens': typeof ApiV1ScreensDotindexRoute
   '/api/v1/server': typeof ApiV1ServerDotindexRoute
   '/api/v1/channels/$channelId/lead-messages': typeof ApiV1ChannelsChannelIdDotleadMessagesRoute
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/providers/$providerId/subscription': typeof ApiV1ProvidersProviderIdDotsubscriptionRoute
+  '/api/v1/providers/$providerId/update': typeof ApiV1ProvidersProviderIdDotupdateRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -240,12 +266,15 @@ export interface FileRoutesById {
   '/api/v1/server/restart': typeof ApiV1ServerDotrestartRoute
   '/api/v1/server/update': typeof ApiV1ServerDotupdateRoute
   '/api/v1/channels/': typeof ApiV1ChannelsDotindexRoute
+  '/api/v1/providers/': typeof ApiV1ProvidersDotindexRoute
   '/api/v1/screens/': typeof ApiV1ScreensDotindexRoute
   '/api/v1/server/': typeof ApiV1ServerDotindexRoute
   '/api/v1/channels/$channelId/lead-messages': typeof ApiV1ChannelsChannelIdDotleadMessagesRoute
   '/api/v1/channels/$channelId/members': typeof ApiV1ChannelsChannelIdDotmembersRouteWithChildren
   '/api/v1/channels/$channelId/messages': typeof ApiV1ChannelsChannelIdDotmessagesRoute
   '/api/v1/channels/$channelId/read': typeof ApiV1ChannelsChannelIdDotreadRoute
+  '/api/v1/providers/$providerId/subscription': typeof ApiV1ProvidersProviderIdDotsubscriptionRoute
+  '/api/v1/providers/$providerId/update': typeof ApiV1ProvidersProviderIdDotupdateRoute
   '/api/v1/screens/$screenId/thumbnail': typeof ApiV1ScreensScreenIdDotthumbnailRoute
   '/api/v1/channels/$channelId/artifacts/$artifactId': typeof ApiV1ChannelsChannelIdDotartifactsDotartifactIdRoute
   '/api/v1/channels/$channelId/bookmarks/$sequence': typeof ApiV1ChannelsChannelIdDotbookmarksDotsequenceRoute
@@ -269,12 +298,15 @@ export interface FileRouteTypes {
     | '/api/v1/server/restart'
     | '/api/v1/server/update'
     | '/api/v1/channels/'
+    | '/api/v1/providers/'
     | '/api/v1/screens/'
     | '/api/v1/server/'
     | '/api/v1/channels/$channelId/lead-messages'
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/providers/$providerId/subscription'
+    | '/api/v1/providers/$providerId/update'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -296,12 +328,15 @@ export interface FileRouteTypes {
     | '/api/v1/server/restart'
     | '/api/v1/server/update'
     | '/api/v1/channels'
+    | '/api/v1/providers'
     | '/api/v1/screens'
     | '/api/v1/server'
     | '/api/v1/channels/$channelId/lead-messages'
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/providers/$providerId/subscription'
+    | '/api/v1/providers/$providerId/update'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -323,12 +358,15 @@ export interface FileRouteTypes {
     | '/api/v1/server/restart'
     | '/api/v1/server/update'
     | '/api/v1/channels/'
+    | '/api/v1/providers/'
     | '/api/v1/screens/'
     | '/api/v1/server/'
     | '/api/v1/channels/$channelId/lead-messages'
     | '/api/v1/channels/$channelId/members'
     | '/api/v1/channels/$channelId/messages'
     | '/api/v1/channels/$channelId/read'
+    | '/api/v1/providers/$providerId/subscription'
+    | '/api/v1/providers/$providerId/update'
     | '/api/v1/screens/$screenId/thumbnail'
     | '/api/v1/channels/$channelId/artifacts/$artifactId'
     | '/api/v1/channels/$channelId/bookmarks/$sequence'
@@ -351,8 +389,11 @@ export interface RootRouteChildren {
   ApiV1ServerDotrestartRoute: typeof ApiV1ServerDotrestartRoute
   ApiV1ServerDotupdateRoute: typeof ApiV1ServerDotupdateRoute
   ApiV1ChannelsDotindexRoute: typeof ApiV1ChannelsDotindexRoute
+  ApiV1ProvidersDotindexRoute: typeof ApiV1ProvidersDotindexRoute
   ApiV1ScreensDotindexRoute: typeof ApiV1ScreensDotindexRoute
   ApiV1ServerDotindexRoute: typeof ApiV1ServerDotindexRoute
+  ApiV1ProvidersProviderIdDotsubscriptionRoute: typeof ApiV1ProvidersProviderIdDotsubscriptionRoute
+  ApiV1ProvidersProviderIdDotupdateRoute: typeof ApiV1ProvidersProviderIdDotupdateRoute
   ApiV1ScreensScreenIdDotthumbnailRoute: typeof ApiV1ScreensScreenIdDotthumbnailRoute
 }
 
@@ -412,6 +453,13 @@ declare module '@tanstack/react-router' {
       path: '/api/v1/channels/$channelId'
       fullPath: '/api/v1/channels/$channelId'
       preLoaderRoute: typeof ApiV1ChannelsChannelIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/providers/': {
+      id: '/api/v1/providers/'
+      path: '/api/v1/providers'
+      fullPath: '/api/v1/providers/'
+      preLoaderRoute: typeof ApiV1ProvidersDotindexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/push/$registrationID': {
@@ -476,6 +524,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/v1/channels/$channelId/read'
       preLoaderRoute: typeof ApiV1ChannelsChannelIdDotreadRouteImport
       parentRoute: typeof ApiV1ChannelsChannelIdRoute
+    }
+    '/api/v1/providers/$providerId/subscription': {
+      id: '/api/v1/providers/$providerId/subscription'
+      path: '/api/v1/providers/$providerId/subscription'
+      fullPath: '/api/v1/providers/$providerId/subscription'
+      preLoaderRoute: typeof ApiV1ProvidersProviderIdDotsubscriptionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/providers/$providerId/update': {
+      id: '/api/v1/providers/$providerId/update'
+      path: '/api/v1/providers/$providerId/update'
+      fullPath: '/api/v1/providers/$providerId/update'
+      preLoaderRoute: typeof ApiV1ProvidersProviderIdDotupdateRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/v1/screens/$screenId/thumbnail': {
       id: '/api/v1/screens/$screenId/thumbnail'
@@ -640,8 +702,13 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1ServerDotrestartRoute: ApiV1ServerDotrestartRoute,
   ApiV1ServerDotupdateRoute: ApiV1ServerDotupdateRoute,
   ApiV1ChannelsDotindexRoute: ApiV1ChannelsDotindexRoute,
+  ApiV1ProvidersDotindexRoute: ApiV1ProvidersDotindexRoute,
   ApiV1ScreensDotindexRoute: ApiV1ScreensDotindexRoute,
   ApiV1ServerDotindexRoute: ApiV1ServerDotindexRoute,
+  ApiV1ProvidersProviderIdDotsubscriptionRoute:
+    ApiV1ProvidersProviderIdDotsubscriptionRoute,
+  ApiV1ProvidersProviderIdDotupdateRoute:
+    ApiV1ProvidersProviderIdDotupdateRoute,
   ApiV1ScreensScreenIdDotthumbnailRoute: ApiV1ScreensScreenIdDotthumbnailRoute,
 }
 export const routeTree = rootRouteImport

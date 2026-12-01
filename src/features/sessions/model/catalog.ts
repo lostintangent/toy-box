@@ -1,9 +1,9 @@
 import type { WorkspaceEvent } from "@workspace/model/events";
-import type { Session, SessionOwnership, SessionsState, SessionUpdate } from ".";
+import type { Session, SessionOwnership, SessionCatalog, SessionUpdate } from ".";
 
 /** The catalog's transition function for every client. Sessions enter only through a
  *  role-classified upsert, and managed ownership can precede and outlive its backing session. */
-export function reduceSessionsState(state: SessionsState, event: WorkspaceEvent): SessionsState {
+export function reduceSessionCatalog(state: SessionCatalog, event: WorkspaceEvent): SessionCatalog {
   switch (event.type) {
     case "session.upserted":
       return upsertSession(state, event.session);
@@ -26,7 +26,7 @@ export function isSessionReplacement(session: Session | undefined, update: Sessi
   );
 }
 
-function removeSession(state: SessionsState, sessionId: string): SessionsState {
+function removeSession(state: SessionCatalog, sessionId: string): SessionCatalog {
   const removesOwnership = state.ownership[sessionId]?.type === "worker";
   if (!state.sessions.some((session) => session.id === sessionId) && !removesOwnership) {
     return state;
@@ -38,7 +38,7 @@ function removeSession(state: SessionsState, sessionId: string): SessionsState {
   };
 }
 
-function upsertSession(state: SessionsState, update: SessionUpdate): SessionsState {
+function upsertSession(state: SessionCatalog, update: SessionUpdate): SessionCatalog {
   let existing = state.sessions.find((session) => session.id === update.id);
   // Only a role-classified creation can admit a missing session.
   if (!existing && !update.sessionType) return state;
@@ -68,10 +68,10 @@ function upsertSession(state: SessionsState, update: SessionUpdate): SessionsSta
 }
 
 function setOwnership(
-  state: SessionsState,
+  state: SessionCatalog,
   sessionId: string,
   owner: SessionOwnership | undefined,
-): SessionsState {
+): SessionCatalog {
   const previous = state.ownership[sessionId];
   if (
     previous?.type === owner?.type &&
@@ -99,6 +99,7 @@ function mergeSession(existing: Session | undefined, update: SessionUpdate): Ses
     context: update.context ? { ...existing?.context, ...update.context } : existing?.context,
     artifactPath: update.artifactPath ?? existing?.artifactPath,
     worktree: update.worktree ?? existing?.worktree,
+    group: update.group === undefined ? existing?.group : update.group,
   };
 }
 

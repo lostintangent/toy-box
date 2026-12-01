@@ -13,7 +13,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { channelAgentMetadataSchema, type ChannelEvent } from "@channels/model";
+import {
+  channelAgentMetadataSchema,
+  type ChannelCatalogEntry,
+  type ChannelEvent,
+} from "@channels/model";
 import { machineFile, workspaceFileId } from "@files/model";
 import type { Worker } from "@workers/model";
 import { createFileServeUrl } from "@files/model/paths";
@@ -28,7 +32,7 @@ import { toolResultText, type Tool } from "@sessions/server/tools/definition";
 const realRuntime = { ...(await import("@sessions/server/runtime")) };
 const runtime = {
   createSession: mock<typeof realRuntime.createSession>(),
-  deliverSessionMessage: mock<typeof realRuntime.deliverSessionMessage>(),
+  deliverSystemMessage: mock<typeof realRuntime.deliverSystemMessage>(),
   deleteSession: mock<typeof realRuntime.deleteSession>(),
 };
 mock.module("@sessions/server/runtime", () => ({ ...realRuntime, ...runtime }));
@@ -39,7 +43,6 @@ afterAll(() => {
 const { detachManagedSession } = await import("@/server/managedSessions");
 const { RefusalError } = await import("@/shared/server/http");
 const { getWorker } = await import("@workers/server");
-const { setSessionProvider } = await import("@sessions/server/state/sessions");
 const { deleteSessionActivity, setSessionActivity } =
   await import("@sessions/server/state/activity");
 const workspaceEvents = await import("@workspace/server/events");
@@ -52,11 +55,12 @@ const {
   editChannel,
   editChannelTasks,
   finishChannelAgentTurn,
-  getChannelMemberProvider,
+  getChannelMember,
   markChannelRead,
   messageChannelLead,
   postChannelMessage,
   readChannel,
+  receiveChannelLeadMessage,
   removeChannelMember,
   runChannelRoutine,
   setChannelAgentStatus,
@@ -73,16 +77,24 @@ const { default: startChannels } = await import("./startup");
 const { stopWakeCommands } = await import("./wakeCommands");
 const { channelLeadTools, channelMemberTools, channelTools, createChannelMembersTool } =
   await import("./tools");
+const providers = await import("@providers/server");
 
 beforeEach(() => {
-  const started: Awaited<ReturnType<typeof realRuntime.deliverSessionMessage>> = {
+  const started: Awaited<ReturnType<typeof realRuntime.deliverSystemMessage>> = {
     disposition: "started",
     waitForCompletion: async () => ({ status: "completed" }),
   };
   runtime.createSession.mockReset().mockResolvedValue(started);
-  runtime.deliverSessionMessage.mockReset().mockResolvedValue(started);
+  runtime.deliverSystemMessage.mockReset().mockResolvedValue(started);
   runtime.deleteSession.mockReset().mockResolvedValue();
 });
+
+// A member created without a model takes the workspace default, read without starting providers.
+const modelChoices = spyOn(providers, "getModelChoices").mockResolvedValue({
+  models: [],
+  defaultModel: { provider: "copilot", name: "gpt-5.5" },
+});
+afterAll(() => modelChoices.mockRestore());
 
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -130,7 +142,7 @@ test("attention uses normal messages and upserts, and a user reply also wakes th
   const events: ChannelEvent[] = [];
   const unsubscribe = subscribeChannelEvents(channel.id, (event) => events.push(event));
   const broadcasts = spyOn(workspaceEvents, "broadcast").mockImplementation(() => {});
-  const deliver = runtime.deliverSessionMessage;
+  const deliver = runtime.deliverSystemMessage;
   onTestFinished(async () => {
     unsubscribe();
     releaseChannelEvents(channel.id);
@@ -258,7 +270,7 @@ test("an addressed post settles after its Agent wake is ready and a duplicate ne
   const wakeFinished = new Promise<void>((resolve) => {
     releaseWake = resolve;
   });
-  const deliver = runtime.deliverSessionMessage.mockImplementation(async () => {
+  const deliver = runtime.deliverSystemMessage.mockImplementation(async () => {
     announceWake();
     await wakeFinished;
     return {
@@ -365,9 +377,10 @@ test("a user's uploads become Channel files that clients resolve", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Uploads", ...CHANNEL_DEFAULTS });
   const upload = { mimeType: "image/png", base64: PNG_BASE64 };
+  const video = { mimeType: "video/quicktime", base64: "AAAA" };
   const post = (id: string, channelId = channel.id) =>
     postChannelMessage(
-      { id, channelId, content: "", attachments: [upload, upload] },
+      { id, channelId, content: "", attachments: [upload, upload, video] },
       { type: "user" },
     );
   await expect(post("../escape")).rejects.toThrow(RefusalError);
@@ -376,12 +389,13 @@ test("a user's uploads become Channel files that clients resolve", async () => {
 
   const message = await post("uploads");
   const stored = join(channelFolder(channel.id), "attachments", "uploads");
-  const paths = [join(stored, "image.png"), join(stored, "image-2.png")];
+  // A video keeps the extension its type is served by.
+  const paths = [join(stored, "image.png"), join(stored, "image-2.png"), join(stored, "video.mov")];
   expect(message.attachments).toEqual(
-    paths.map((path) => ({
+    paths.map((path, index) => ({
       name: basename(path),
       url: createFileServeUrl(machineFile(path)),
-      mimeType: "image/png",
+      mimeType: index < 2 ? "image/png" : "video/quicktime",
     })),
   );
 });
@@ -398,7 +412,7 @@ test("joining starts onboarding before any mention; later assignments use normal
     };
     return { disposition: "started", waitForCompletion: () => onboarding.promise };
   });
-  const deliver = runtime.deliverSessionMessage.mockResolvedValue({
+  const deliver = runtime.deliverSystemMessage.mockResolvedValue({
     disposition: "queued",
     waitForCompletion: () => onboarding.promise,
   });
@@ -446,7 +460,7 @@ test("a Channel lead edits and removes only its own members, by ID or mention", 
   );
 
   await createChannelMembers(channel.id, [{ name: "Designer" }]);
-  const model = { provider: "claude", name: "opus" };
+  const model = { provider: "copilot", name: "gpt-6" };
   const renamed = { agent: "@designer", name: "Art Director", model };
   expect(await invokeTool("update_channel_member", renamed, channel.id)).toEqual({
     agent: "@art-director",
@@ -541,7 +555,7 @@ test("a Session can seed and passively read Channel context", async () => {
     Bun.write(join(directory, "evidence.png"), Buffer.from(PNG_BASE64, "base64")),
     Bun.write(join(directory, "brief.md"), "# Brief"),
   ]);
-  const deliver = runtime.deliverSessionMessage;
+  const deliver = runtime.deliverSystemMessage;
 
   const message = await postChannelMessage(
     {
@@ -619,7 +633,9 @@ test("a Session can seed and passively read Channel context", async () => {
   expect(result.artifacts).toEqual([artifact]);
   expect((await channels.getChannel(channel.id))?.seenThrough).toBe(message.sequence);
   expect(deliver).toHaveBeenCalledWith(channel.id, {
-    systemMessage: { type: "channel_message", senderName: "the user" },
+    label: "Message from the user",
+    prompt: expect.stringContaining("Call `read_channel`"),
+    coalesceKey: "channel_message",
     immediate: true,
   });
   expect(await readChannel(channel.id, message.sequence + 1)).toMatchObject({
@@ -835,7 +851,7 @@ test("committed edits and reads replay to the durable view and only a new purpos
     }),
   );
 
-  const deliver = runtime.deliverSessionMessage;
+  const deliver = runtime.deliverSystemMessage;
 
   await editChannel({
     channelId: channel.id,
@@ -849,7 +865,9 @@ test("committed edits and reads replay to the durable view and only a new purpos
   expect(workspaceUpdates).toEqual(["Shipping"]);
   expect(channelEvents[0]).toMatchObject({ message: { content: { actor: { type: "user" } } } });
   expect(deliver).toHaveBeenCalledWith(channel.id, {
-    systemMessage: { type: "channel_message", senderName: "the user" },
+    label: "Message from the user",
+    prompt: expect.stringContaining("Call `read_channel`"),
+    coalesceKey: "channel_message",
     immediate: true,
   });
   expect(deliver).toHaveBeenCalledTimes(1);
@@ -897,6 +915,31 @@ test("committed edits and reads replay to the durable view and only a new purpos
   const projected = channelEvents.reduce(reduceChannelState, initial);
   expect(projected).toEqual((await getChannelSnapshot(channel.id))!);
   expect(deliver).toHaveBeenCalledTimes(1);
+});
+
+test("grouping updates only the catalog, without activity or a transcript change", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Pinned", ...CHANNEL_DEFAULTS });
+  const events: ChannelEvent[] = [];
+  const upserts: ChannelCatalogEntry[] = [];
+  onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  onTestFinished(
+    workspaceEvents.subscribeWorkspaceEvents((event) => {
+      if (event.type === "channel.upserted") upserts.push(event.channel);
+    }),
+  );
+
+  expect(await editChannel({ channelId: channel.id, group: "pinned" })).toMatchObject({
+    group: "pinned",
+    updatedAt: channel.updatedAt,
+    revision: channel.revision,
+  });
+  expect((await channels.listChannels()).channels[0]).toMatchObject({ group: "pinned" });
+  await editChannel({ channelId: channel.id, group: "archived" });
+  await editChannel({ channelId: channel.id, group: null });
+  expect(upserts.map(({ group }) => group)).toEqual(["pinned", "archived", null]);
+  expect(events).toEqual([]);
 });
 
 test("a lead directory assignment only saves metadata and publishes real changes", async () => {
@@ -989,48 +1032,17 @@ test("editing member metadata publishes a roster change only when something chan
   expect(rosterChanges).toBe(1);
 });
 
-test("member model overrides can be cleared but cannot change an established provider", async () => {
-  const channels = await openChannels();
-  const channel = await createStoredChannel(channels, { name: "Models", ...CHANNEL_DEFAULTS });
-  const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
-  onTestFinished(() => releaseChannelEvents(channel.id));
-  const model = { provider: "claude", name: "sonnet" };
-
-  // Before a session exists, an explicit override may select any provider.
-  expect(await updateChannelMember({ agentId: member.id, model })).toMatchObject({ model });
-  await setSessionProvider(member.id, { id: model.provider, sessionId: member.id });
-  await expect(
-    updateChannelMember({
-      agentId: member.id,
-      model: { provider: "copilot", name: "gpt-5.5" },
-    }),
-  ).rejects.toThrow("A member's provider cannot change without losing its session history.");
-  expect((await channels.getMember(member.id))?.model).toEqual(model);
-
-  const replacement = { ...model, name: "opus" };
-  expect(await updateChannelMember({ agentId: member.id, model: replacement })).toMatchObject({
-    model: replacement,
-  });
-  expect(await updateChannelMember({ agentId: member.id, model: null })).not.toHaveProperty(
-    "model",
-  );
-});
-
-test("a member's provider comes from its session, else its configured model", async () => {
+test("a member is reached only through its own Channel", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Models", ...CHANNEL_DEFAULTS });
   const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
   const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
   onTestFinished(() => releaseChannelEvents(channel.id));
 
-  expect(await getChannelMemberProvider(channel.id, member.id)).toBeNull();
-  await channels.updateMember(member.id, { model: { provider: "claude", name: "sonnet" } });
-  expect(await getChannelMemberProvider(channel.id, member.id)).toBe("claude");
-  await setSessionProvider(member.id, { id: "codex", sessionId: member.id });
-  expect(await getChannelMemberProvider(channel.id, member.id)).toBe("codex");
+  expect(await getChannelMember(channel.id, member.id)).toMatchObject({ id: member.id });
   // The lead is never a member, and a member belongs to only its own Channel.
-  expect(await getChannelMemberProvider(channel.id, channel.id)).toBeUndefined();
-  expect(await getChannelMemberProvider(other.id, member.id)).toBeUndefined();
+  expect(await getChannelMember(channel.id, channel.id)).toBeUndefined();
+  expect(await getChannelMember(other.id, member.id)).toBeUndefined();
 });
 
 test("a Channel Agent publishes focus and settles temporary turn state", async () => {
@@ -1134,7 +1146,7 @@ test("session completion and startup clear working status, preserving waits and 
 function spyOnDelivery() {
   const broadcasts = spyOn(workspaceEvents, "broadcast").mockImplementation(() => {});
   onTestFinished(() => broadcasts.mockRestore());
-  return runtime.deliverSessionMessage;
+  return runtime.deliverSystemMessage;
 }
 
 test("check-ins privately notify the assignee per task and publish the consumed snapshot once", async () => {
@@ -1165,12 +1177,11 @@ test("check-ins privately notify the assignee per task and publish the consumed 
       member.id,
       {
         immediate: true,
-        systemMessage: {
-          type: "channel_task_check_in",
-          taskId: id,
-          title: id,
-          checkInAt,
-        },
+        label: `Task check-in: ${id}`,
+        prompt: expect.stringContaining(
+          `${checkInAt} on task ${JSON.stringify(id)} (${JSON.stringify(id)})`,
+        ),
+        coalesceKey: `channel_task_check_in:${id}`,
       },
     ]),
   );
@@ -1207,7 +1218,9 @@ test.each(["lead", "member"] as const)(
       [
         agentId,
         {
-          systemMessage: { type: "channel_follow_up", waitingFor: "CI to finish" },
+          label: "Follow-up: CI to finish",
+          prompt: expect.stringContaining("waiting for CI to finish"),
+          coalesceKey: "channel_follow_up",
           immediate: true,
         },
       ],
@@ -1241,7 +1254,12 @@ test.each(["lead", "member"] as const)(
     expect(deliver.mock.calls).toEqual([
       [
         agentId,
-        { systemMessage: { type: "channel_message", senderName: "the user" }, immediate: true },
+        {
+          label: "Message from the user",
+          prompt: expect.stringContaining("Call `read_channel`"),
+          coalesceKey: "channel_message",
+          immediate: true,
+        },
       ],
     ]);
   },
@@ -1267,10 +1285,13 @@ async function wakeCommandMember() {
   const wake = (
     command: string,
     exitCode: number | null,
-  ): Parameters<typeof realRuntime.deliverSessionMessage> => [
+  ): Parameters<typeof realRuntime.deliverSystemMessage> => [
     member.id,
     {
-      systemMessage: { type: "channel_wake_command", command, exitCode, ...output },
+      label: `Wake command ${exitCode === null ? "stopped" : `exited ${exitCode}`}`,
+      prompt: expect.stringContaining(
+        `${JSON.stringify(command)} ${exitCode === null ? "stopped without an exit code" : `exited with code ${exitCode}`}`,
+      ),
       immediate: true,
     },
   ];
@@ -1323,10 +1344,18 @@ test("a wake command's exit wakes its owner once with its output, even after its
   expect(deliver.mock.calls).toEqual([
     [
       member.id,
-      { systemMessage: { type: "channel_message", senderName: "the user" }, immediate: true },
+      {
+        label: "Message from the user",
+        prompt: expect.stringContaining("Call `read_channel`"),
+        coalesceKey: "channel_message",
+        immediate: true,
+      },
     ],
     wake(command, 3),
   ]);
+  expect(deliver.mock.calls[1]?.[1]).toMatchObject({
+    prompt: expect.stringContaining(`${output.stdout}, and its stderr is in ${output.stderr}`),
+  });
   expect(await Bun.file(output.stdout).text()).toBe(`${cwd}\n`);
   expect(await Bun.file(output.stderr).text()).toBe("failed\n");
   expect(await record()).toBeUndefined();
@@ -1358,7 +1387,7 @@ test("removing a member kills its wake command without waking it", async () => {
   await removeChannelMember(member.id, { type: "user" });
   await waitFor(() => !processGroupExists(group));
 
-  expect(runtime.deliverSessionMessage).not.toHaveBeenCalled();
+  expect(runtime.deliverSystemMessage).not.toHaveBeenCalled();
 });
 
 test("a wake command dies with a server that dies without stopping it", async () => {
@@ -1432,7 +1461,11 @@ test("a due routine privately wakes its lead without adding to the transcript", 
     [
       channel.id,
       {
-        systemMessage: { type: "channel_routine", title: "CI", prompt: "Check CI" },
+        label: "Routine: CI",
+        prompt: expect.stringContaining(
+          `${JSON.stringify("CI")} is due: ${JSON.stringify("Check CI")}`,
+        ),
+        coalesceKey: "channel_routine:Check CI",
         immediate: true,
       },
     ],
@@ -1461,12 +1494,11 @@ test("a lead privately wakes another channel's lead and only a channel's lead", 
     [
       target.id,
       {
-        systemMessage: {
-          type: "channel_lead_message",
-          channelId: sender.id,
-          channelName: "Core",
-          content: "Which build?",
-        },
+        label: "Message from the lead of Core",
+        body: "Which build?",
+        prompt: expect.stringContaining(
+          `${JSON.stringify("Core")} (channelId ${JSON.stringify(sender.id)}) sent you a private message: ${JSON.stringify("Which build?")}`,
+        ),
         immediate: true,
       },
     ],
@@ -1505,6 +1537,31 @@ test("a lead's message to a channel this server doesn't hold goes once to its pe
   expect(deliver).not.toHaveBeenCalled();
 });
 
+test("a peer server's lead message wakes only a Channel's lead, naming its channel and server", async () => {
+  const channels = await openChannels();
+  const target = await createStoredChannel(channels, { name: "Core", ...CHANNEL_DEFAULTS });
+  const deliver = spyOnDelivery();
+  const message = { from: "apple", channelName: "Apple", server: "Studio", content: "Hi" };
+
+  await expect(
+    receiveChannelLeadMessage({ ...message, channelId: "user-session" }),
+  ).rejects.toThrow("Channel not found.");
+  await receiveChannelLeadMessage({ ...message, channelId: target.id });
+  expect(deliver.mock.calls).toEqual([
+    [
+      target.id,
+      {
+        label: "Message from the lead of Apple on Studio",
+        body: "Hi",
+        prompt: expect.stringContaining(
+          `${JSON.stringify("Apple")} (channelId ${JSON.stringify("apple")}) on ${JSON.stringify("Studio")},`,
+        ),
+        immediate: true,
+      },
+    ],
+  ]);
+});
+
 test("running a routine wakes its lead now and leaves its schedule alone", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Watch", ...CHANNEL_DEFAULTS });
@@ -1514,10 +1571,14 @@ test("running a routine wakes its lead now and leaves its schedule alone", async
     schedule: "0 * * * *",
     prompt: "Check CI",
   });
-  const wake: Parameters<typeof realRuntime.deliverSessionMessage> = [
+  const wake: Parameters<typeof realRuntime.deliverSystemMessage> = [
     channel.id,
     {
-      systemMessage: { type: "channel_routine", title: "CI", prompt: "Check CI" },
+      label: "Routine: CI",
+      prompt: expect.stringContaining(
+        `${JSON.stringify("CI")} is due: ${JSON.stringify("Check CI")}`,
+      ),
+      coalesceKey: "channel_routine:Check CI",
       immediate: true,
     },
   ];

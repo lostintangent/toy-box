@@ -1,4 +1,9 @@
-import { deleteSession, getSessionInfo, listSessions } from "@anthropic-ai/claude-agent-sdk";
+import {
+  deleteSession,
+  getSessionInfo,
+  listSessions,
+  renameSession,
+} from "@anthropic-ai/claude-agent-sdk";
 import type {
   Options,
   Query,
@@ -12,7 +17,7 @@ import { ClaudeConnection } from "./connection";
 import { claudeSkillPlugins, closeClaudeQuery, startClaudeQuery, stopClaude } from "./client";
 import { readClaudeHistory, readTranscriptDirectory } from "./history";
 import { createClaudeProjector } from "./projector";
-import { toModelInfo } from "./models";
+import { toModel } from "./models";
 
 export const claudeProvider: SessionProvider = {
   id: "claude",
@@ -24,9 +29,7 @@ export const claudeProvider: SessionProvider = {
   },
   async listModels() {
     return probeClaude(async (native) =>
-      (await native.supportedModels())
-        .filter((model) => model.value !== "default")
-        .map(toModelInfo),
+      (await native.supportedModels()).filter((model) => model.value !== "default").map(toModel),
     );
   },
   async readSubscription() {
@@ -81,9 +84,18 @@ export const claudeProvider: SessionProvider = {
     const info = await getSessionInfo(nativeId);
     return info !== undefined && info.lastModified < capturedAt;
   },
+  async rename(nativeId, name, automatic) {
+    // customTitle includes the CLI's generated titles, so an automatic rename never replaces one.
+    if (automatic && (await getSessionInfo(nativeId))?.customTitle) return false;
+    await renameSession(nativeId, name);
+    return true;
+  },
+  async rewind() {
+    throw new Error("Claude Agent does not support in-place conversation rewind.");
+  },
   async delete(nativeId) {
     await deleteSession(nativeId).catch((error: Error) => {
-      // Workaround (Claude Agent SDK 0.3.328; listed in providers/AGENTS.md): a missing history
+      // Workaround (Claude Agent SDK 0.3.333; listed in providers/AGENTS.md): a missing history
       // is reported only in the error's message. Remove once the SDK reports it with a code.
       if (error.message !== `Session ${nativeId} not found in any project directory`) throw error;
     });

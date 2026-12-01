@@ -77,7 +77,9 @@ export function createEditorStore(document: SvgDocument, readOnly: boolean) {
         return true;
       }
 
-      // Admit commands before they mutate the DOM; active gesture owners commit directly.
+      // Refuse commands during a gesture rather than queue them. Gesture owners and native text
+      // editing have already mutated the DOM, so they commit directly, since guarding completion
+      // would be too late.
       function edit(mutate: () => HistoryEntry | null): boolean {
         if (!canEditDocument(get())) return false;
         return commit(mutate());

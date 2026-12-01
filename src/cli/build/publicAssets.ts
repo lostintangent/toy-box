@@ -1,7 +1,8 @@
 import { unlink } from "node:fs/promises";
 import { join } from "node:path";
 
-/** Remove originals only when Nitro generated both browser encodings. */
+/** Shrinks the binary, which embeds every public asset, by removing originals that Nitro
+ *  compressed both ways. Clients must then accept gzip or Brotli for those assets. */
 export async function removeUncompressedAssets(publicDir: string): Promise<void> {
   const files = new Set(
     await Array.fromAsync(

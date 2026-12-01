@@ -8,7 +8,7 @@ import { Input } from "@/shared/ui/input";
 import { Textarea } from "@/shared/ui/textarea";
 import type * as AppSdk from "@apps/sdk";
 import { cn } from "@/shared/utils";
-import { SessionPreview, useSessionPreview } from "@sessions/components/SessionPreview";
+import { SessionPreview } from "@sessions/components/SessionPreview";
 import { useAppHost } from "../../host/context";
 
 export { FilePicker as AppFilePicker } from "@files/components/browser/FilePicker";
@@ -180,20 +180,9 @@ export function AppSessionPreview({
   children,
   ...props
 }: ComponentProps<typeof AppSdk.AppSessionPreview>) {
-  const { open, onMouseEnter, onMouseLeave } = useSessionPreview(disabled);
   return (
-    <SessionPreview
-      sessionId={sessionId}
-      open={open}
-      side={side}
-      align={align}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      nativeButton={false}
-    >
-      <span {...props} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
-        {children}
-      </span>
+    <SessionPreview sessionId={sessionId} disabled={disabled} side={side} align={align}>
+      <span {...props}>{children}</span>
     </SessionPreview>
   );
 }

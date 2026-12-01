@@ -8,8 +8,9 @@ import { previewUpdateSchema } from "@/shared/preview";
 import { z } from "zod";
 
 // How each Toy Box tool call projects, keyed by canonical tool name. Tools not
-// listed here are plain visible tool calls. Plain entries apply unconditionally;
-// function entries decide per call from the tool arguments.
+// listed here are plain visible tool calls, including `spawn_worker`, so a Worker
+// never opens a linked pane. Plain entries apply unconditionally; function entries
+// decide per call from the tool arguments.
 const TOOL_CALL_POLICIES: Record<string, ToolCallPolicyEntry | undefined> = {
   check_session_status: { kind: "omitted" },
   wait_for_sessions: { kind: "omitted" },

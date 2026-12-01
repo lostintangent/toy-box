@@ -1,6 +1,7 @@
 import { Children, isValidElement, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
+import { Badge } from "@/shared/ui/badge";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { cn } from "@/shared/utils";
 
@@ -59,5 +60,18 @@ export function SidebarList({
         </AnimatePresence>
       </ul>
     </MotionScrollableFade>
+  );
+}
+
+/** A heading between a list's sections, with the count of entities under it. */
+export function SidebarListHeading({ title, count }: { title: string; count: number }) {
+  return (
+    <div className="pt-3 pb-1">
+      <div className="flex items-center gap-2 px-2">
+        <span className="section-heading">{title}</span>
+        <Badge variant="count">{count}</Badge>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+    </div>
   );
 }

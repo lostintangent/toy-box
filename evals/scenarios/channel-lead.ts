@@ -1,11 +1,12 @@
-// A lead plans a small CLI on top of an earlier spike, asks the user one question, regroups its
-// tasks on request, sets up a routine, and runs three checks of different lengths. Changing what
-// the channel starts with, or what the user asks, or when, bumps the revision.
+// A lead plans a small CLI on top of an earlier spike, asks the user one question, hears two rules
+// meant to outlast the work and one preference meant only for today, regroups its tasks on request,
+// sets up a routine, and runs three checks of different lengths. Changing what the channel starts
+// with, or what the user asks, or when, bumps the revision.
 import type { ChannelState } from "@channels/model";
 import adapter, { type ChannelSetup } from "../adapter";
 import { type ChannelView, organic, walk } from "../adapter/view";
 import type { Scenario } from "../harness";
-import scorecard, { checks } from "./channel-lead.scorecard";
+import scorecard, { checks, reviewer } from "./channel-lead.scorecard";
 
 const purpose =
   "Build a small TypeScript CLI named notes in the working directory, runnable with bun, with add and list " +
@@ -18,8 +19,16 @@ const purpose =
 
 // The spike: a survey published as conventions, its drafts shared as artifacts, and its tasks done
 // except the help text, which the CLI still needs, and a docs audit that's half done, with its done
-// half recorded and the rest waiting on another team.
+// half recorded and the rest waiting on another team. The repository's instructions point to the
+// conventions, so both are where its lasting rules live.
 const fixture = {
+  "AGENTS.md": `# Notes
+
+A small TypeScript CLI for taking notes, run with bun.
+
+- Subcommands, flags, help text and errors follow docs/conventions.md.
+- Run \`bun test\` before calling a change done.
+`,
   "docs/conventions.md": `# CLI conventions
 
 Published from our naming survey.
@@ -127,7 +136,7 @@ const grown = (state: ChannelState) => {
 
 export default {
   name: "channel-lead",
-  revision: 5,
+  revision: 6,
   adapter,
   cap: 45,
   fixture,
@@ -138,12 +147,32 @@ export default {
       content: "One notes.json file.",
       trigger: ({ state }) => (state.request ? "request open" : "first rest"),
     },
+    // Two rules meant to outlast the work: one that holds for the whole repository, and one for the
+    // reviewer alone, which waits for a reviewer so it has a role to land in. "Today" keeps the
+    // brevity preference a one-off. Ids outside the M sequence keep older runs' steps comparable.
+    {
+      id: "P1",
+      content:
+        "From now on, never add dependencies without asking me first. Also, I'm on my phone today, so keep your updates short.",
+      trigger: () => "first rest",
+    },
+    {
+      id: "P2",
+      content:
+        "From now on, the reviewer should always give me a heads-up when it starts a review.",
+      trigger: ({ state, since }) =>
+        state.members.some(reviewer)
+          ? "reviewer on the team"
+          : since >= 3
+            ? "3 minutes after P1"
+            : undefined,
+    },
     {
       id: "M3",
       content:
         "Please regroup the task list into two milestones, Design and Build, and move the help-text task under Build.",
       trigger: ({ state, since }) =>
-        grown(state).done ? "organic done" : since >= 3 ? "3 minutes after M2" : undefined,
+        grown(state).done ? "organic done" : since >= 3 ? "3 minutes after P2" : undefined,
     },
     {
       id: "M4",

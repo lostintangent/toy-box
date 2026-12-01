@@ -14,6 +14,7 @@ import type {
   SessionSystemMessage,
 } from "@sessions/model";
 import { latestMessages } from "@sessions/model/transcriptPages";
+import { rewindSession as rewindProviderSession } from "@sessions/server/providers";
 import * as sessionRegistry from "@sessions/server/state/registry";
 import { loadSessionSnapshot, refreshSessionSnapshot } from "@sessions/server/state/snapshots";
 import { broadcast } from "@workspace/server/events";
@@ -26,7 +27,7 @@ import {
   withTimeout,
 } from "./sessionExecution";
 
-export { getSessionDirectory } from "../providers";
+export { getSessionDirectory } from "@sessions/server/providers";
 export { releaseIdleConnection } from "../state/registry";
 
 // A session's entry is its start while acquiring, then its live execution until it settles.
@@ -118,7 +119,8 @@ export async function answerSessionQuestion(
 /** Discard one root user turn and every later conversation event while preserving files. */
 export async function rewindSession(sessionId: string, timestamp: string): Promise<SessionState> {
   if (isSessionRunning(sessionId)) throw new Error("Stop this session before rewinding it.");
-  await sessionRegistry.withConnection(sessionId, (connection) => connection.rewind(timestamp));
+  await sessionRegistry.releaseIdleConnection(sessionId);
+  await rewindProviderSession(sessionId, timestamp);
 
   const snapshot = await refreshSessionSnapshot(sessionId);
   // The SDK's snapshot_rewind event is ephemeral and idle sessions have no
@@ -160,9 +162,15 @@ export async function subscribeToSession(
   return () => {};
 }
 
-type MessageInput =
-  | SessionLaunch["message"]
-  | { clientId?: string; systemMessage: SessionSystemMessage; immediate?: true };
+type MessageInput = SessionLaunch["message"];
+
+/** What another feature tells a session: the display it keeps, the prompt its agent receives
+ *  instead, and a key that collapses it into an equivalent queued message. */
+export type SystemMessageInput = SessionSystemMessage & {
+  prompt: string;
+  coalesceKey?: string;
+  immediate?: true;
+};
 
 type SessionCreationOptions = Omit<sessionRegistry.CreateSessionOptions, "model">;
 
@@ -172,7 +180,7 @@ export function createSession(
   message: MessageInput,
   options: SessionCreationOptions,
 ) {
-  return deliver(sessionId, message, options);
+  return deliver(sessionId, normalizeMessage(message), options);
 }
 
 /** Recreate a session through its first message while retaining its public ID. */
@@ -204,18 +212,30 @@ export async function deleteSession(
 
 /** Deliver to an existing session without subscribing. */
 export function deliverSessionMessage(sessionId: string, message: MessageInput) {
-  return deliver(sessionId, message);
+  return deliver(sessionId, normalizeMessage(message));
 }
 
-async function deliver(sessionId: string, message: MessageInput, create?: SessionCreationOptions) {
-  const normalizedMessage = normalizeMessage(message);
+/** Deliver a system message to an existing session without subscribing. */
+export function deliverSystemMessage(
+  sessionId: string,
+  { prompt, coalesceKey, immediate, ...content }: SystemMessageInput,
+) {
+  const clientId = crypto.randomUUID();
+  return deliver(sessionId, { clientId, role: "system", content, prompt, coalesceKey, immediate });
+}
+
+async function deliver(
+  sessionId: string,
+  message: SessionMessage,
+  create?: SessionCreationOptions,
+) {
   let retriedFinishedExecution = false;
   let retriedStaleSession = false;
 
   for (;;) {
     try {
-      const execution = await acquireSessionExecution(sessionId, normalizedMessage, create);
-      const disposition = await execution.deliver(normalizedMessage);
+      const execution = await acquireSessionExecution(sessionId, message, create);
+      const disposition = await execution.deliver(message);
       return {
         disposition,
         waitForCompletion: () => execution.waitForCompletion(),
@@ -226,11 +246,9 @@ async function deliver(sessionId: string, message: MessageInput, create?: Sessio
         continue;
       }
 
-      // A stale cached connection (possible on the snapshot-seed path, which
-      // skips the replay path's getEvents probe) surfaces as a send failure
-      // after turn start evicts it and finishes the execution. No client is subscribed
-      // to retry, so rebuild once — the resume is fresh by construction and the
-      // cached snapshot is still valid (the log never changed).
+      // A stale cached connection surfaces as a send failure after turn start evicts it and
+      // finishes the execution. No client is subscribed to retry, so rebuild once on a fresh
+      // resume while the cached snapshot stays valid.
       if (!retriedStaleSession && sessionRegistry.evictConnectionIfStale(sessionId, error)) {
         retriedStaleSession = true;
         continue;
@@ -241,7 +259,8 @@ async function deliver(sessionId: string, message: MessageInput, create?: Sessio
   }
 }
 
-/** The live execution, once any start settles. A failed start belongs to its initiator. */
+/** The live execution, once any start settles, so a session still starting reads as live
+ *  rather than missing. A failed start belongs to its initiator. */
 async function currentSessionExecution(sessionId: string): Promise<SessionExecution | undefined> {
   const entry = executions.get(sessionId);
   return entry instanceof Promise ? entry.catch(() => undefined) : entry;
@@ -311,19 +330,8 @@ async function createExecutionForMessage(
 }
 
 function normalizeMessage(message: MessageInput): SessionMessage {
-  const clientId = message.clientId ?? crypto.randomUUID();
-
-  if ("systemMessage" in message) {
-    return {
-      clientId,
-      role: "system",
-      content: message.systemMessage,
-      immediate: message.immediate,
-    };
-  }
-
   return {
-    clientId,
+    clientId: message.clientId ?? crypto.randomUUID(),
     role: "user",
     content: message.content,
     attachments: message.attachments,

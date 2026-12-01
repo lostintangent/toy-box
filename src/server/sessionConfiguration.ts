@@ -7,11 +7,8 @@ import { AUTOMATION_SESSION_INSTRUCTIONS, automationTools } from "@automations/s
 import { channelTools, createChannelMembersTool } from "@channels/server/tools";
 import { fileTools } from "@files/server/tools";
 import { INBOX_SESSION_INSTRUCTIONS, inboxTools } from "@inbox/server/tools";
-import { getModelChoices } from "@providers/server";
-import type { ModelConfiguration } from "@providers/model";
 import type { SessionType } from "@sessions/model";
 import { SESSION_HISTORY_DISCOVERY_INSTRUCTIONS } from "@sessions/server/instructions";
-import { readSession } from "@sessions/server/state/sessions";
 import {
   coordinationTools,
   HYPER_SESSION_INSTRUCTIONS,
@@ -87,7 +84,6 @@ export async function getSessionConfiguration(sessionId: string) {
   if (worker?.type === "channel") {
     const { getChannelAgentConfiguration } = await import("@channels/server/agent");
     const configuration = await getChannelAgentConfiguration(worker);
-    const model = configuration.model ?? (await getWorkspaceDefaultModel(sessionId));
     return {
       ...configuration,
       sessionType,
@@ -100,9 +96,8 @@ export async function getSessionConfiguration(sessionId: string) {
         ...modelTools,
         ...configuration.tools,
       ],
-      model,
       configurationKey: JSON.stringify([
-        model,
+        configuration.model,
         configuration.directory,
         configuration.additionalInstructions,
       ]),
@@ -143,12 +138,4 @@ function getSessionTools(
     ...(policy.settings ? settingsTools : []),
     ...(policy.inbox ? inboxTools : []),
   ];
-}
-
-/** Unconfigured members follow workspace defaults while retaining their existing provider. */
-async function getWorkspaceDefaultModel(
-  sessionId: string,
-): Promise<ModelConfiguration | undefined> {
-  const provider = (await readSession(sessionId))?.provider;
-  return (await getModelChoices(provider?.id)).defaultModel ?? undefined;
 }

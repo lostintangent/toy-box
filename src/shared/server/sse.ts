@@ -93,3 +93,10 @@ export function createSseResponse<T>(request: Request, start: SseStart<T>): Resp
     },
   });
 }
+
+/** Reads the revision a reconnecting stream resumes after, or none so it opens with a snapshot. */
+export function readCursor(request: Request): number | undefined {
+  // `Number("")` is 0, so a blank cursor must read as none rather than as the first revision.
+  const after = Number(new URL(request.url).searchParams.get("after")?.trim() || NaN);
+  return Number.isSafeInteger(after) && after >= 0 ? after : undefined;
+}

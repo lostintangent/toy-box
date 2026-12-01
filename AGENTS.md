@@ -1,5 +1,7 @@
 Toy Box is a full-stack binary built on the Bun runtime. It uses installed Codex, GitHub Copilot, and Claude Code CLIs through a shared Providers feature, TanStack Start and Nitro for the SSR web, RPC, SSE, and WebSocket server, React and TanStack Router/Query/Store for the client, and Tailwind and Base UI for its design system.
 
+This file applies our [Coding Agent Culture](https://gist.github.com/lostintangent/fe01cdf38ff1a370fcb08711a698ecfa) to Toy Box and wins where they differ. Read the culture first: it says how we work and what an instructions file is for, and this file holds only what is specific to Toy Box.
+
 ## Architecture
 
 Toy Box's central unit of work is a session that runs on the server and outlives any browser connection. A client can create one with its first prompt, attach to work already running, reconnect from a cursor, or reopen an idle session from history. Multiple clients can observe and control the same session; disconnecting ends only that client's observation.
@@ -31,13 +33,13 @@ Features broadcast workspace events, and sync applies them to every workspace ca
 
 ### Subsystem guides
 
-Each guide explains one capability end to end, including its callers in other folders. Read them in order for a first pass, or start with the one that owns your change.
+Read them in order for a first pass, or start with the one that owns your change.
 
 - [`src/features/sessions/AGENTS.md`](src/features/sessions/AGENTS.md): the foundational session model, runtime, registry, SDK projection, browser lifecycle, and presentation
 - [`src/features/providers/AGENTS.md`](src/features/providers/AGENTS.md): the native provider contract, catalogs, Copilot, Codex, and Claude implementations, and history projection
 - [`src/features/channels/AGENTS.md`](src/features/channels/AGENTS.md): durable shared message buses, membership cursors, delivery policy, artifacts, and channel presentation
 - [`src/features/push/AGENTS.md`](src/features/push/AGENTS.md): install registrations, opaque topic subscriptions, lazy publication, and APNs delivery
-- [`src/features/workspace/AGENTS.md`](src/features/workspace/AGENTS.md): TanStack application composition, aggregate workspace state, synchronization, pane identity, and layout
+- [`src/features/workspace/AGENTS.md`](src/features/workspace/AGENTS.md): TanStack application composition, the shared update plane, the server resource, pane identity, and layout
 - [`src/features/automations/AGENTS.md`](src/features/automations/AGENTS.md): dependable recurring work by scheduling ordinary managed sessions
 - [`src/features/inbox/AGENTS.md`](src/features/inbox/AGENTS.md): durable background results presented through ordinary managed sessions
 - [`src/features/workers/AGENTS.md`](src/features/workers/AGENTS.md): owner-scoped background work supervised as ordinary managed sessions

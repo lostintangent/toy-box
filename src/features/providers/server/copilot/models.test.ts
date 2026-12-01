@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { Model as ModelInfo } from "@microsoft/copilot-sdk";
-import { toModelInfo } from "./models";
+import type { Model as SdkModel } from "@microsoft/copilot-sdk";
+import { toModel } from "./models";
 
-function model(overrides: Partial<ModelInfo> = {}): ModelInfo {
+function model(overrides: Partial<SdkModel> = {}): SdkModel {
   return {
     id: "grok-4.6",
     name: "Grok 4.6",
@@ -28,7 +28,7 @@ describe("model catalog adapter", () => {
       },
     };
 
-    expect(toModelInfo(model({ billing }))).toEqual({
+    expect(toModel(model({ billing }))).toEqual({
       id: "grok-4.6",
       name: "Grok 4.6",
       provider: "copilot",
@@ -44,6 +44,6 @@ describe("model catalog adapter", () => {
   test("leaves models without long-context metadata tierless", () => {
     const billing = { tokenPrices: { maxPromptTokens: 272_000 } };
 
-    expect(toModelInfo(model({ billing })).supportedContextTiers).toBeUndefined();
+    expect(toModel(model({ billing })).supportedContextTiers).toBeUndefined();
   });
 });

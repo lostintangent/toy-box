@@ -16,10 +16,15 @@ import {
   type SessionProvider,
 } from "@providers/server/provider";
 import { startCopilotClient, stopCopilotClient } from "./client";
-import { connectCopilotSession, holdNativeEvents, toSdkSetModelOptions } from "./connection";
-import { toModelInfo } from "./models";
+import {
+  connectCopilotSession,
+  holdNativeEvents,
+  renameCopilotSession,
+  toSdkSetModelOptions,
+} from "./connection";
+import { toModel } from "./models";
 import { toSessionSkills } from "./skills";
-import { createSdkEventProjector } from "./projector";
+import { createCopilotProjector } from "./projector";
 
 export const copilotProvider: SessionProvider = {
   id: "copilot",
@@ -28,7 +33,7 @@ export const copilotProvider: SessionProvider = {
     return (await (await startCopilotClient()).getAuthStatus()).isAuthenticated;
   },
   async listModels() {
-    return (await (await startCopilotClient()).listModels()).map(toModelInfo);
+    return (await (await startCopilotClient()).listModels()).map(toModel);
   },
   async readSubscription() {
     const { rpc } = await startCopilotClient();
@@ -68,7 +73,7 @@ export const copilotProvider: SessionProvider = {
   },
   async readHistory(nativeId) {
     const client = await startCopilotClient();
-    const project = createSdkEventProjector();
+    const project = createCopilotProjector();
     const events: SessionEvent[] = [];
     let cursor: string | undefined;
     let hasMore: boolean;
@@ -127,9 +132,23 @@ export const copilotProvider: SessionProvider = {
     // Preserve the SDK's short trailing-flush window after a completed turn.
     return !!metadata && metadata.modifiedTime.getTime() <= capturedAt + 2_000;
   },
+  rename: (nativeId, name, automatic) =>
+    withCopilotSession(nativeId, (session) => renameCopilotSession(session, name, automatic)),
+  rewind(nativeId, timestamp) {
+    return withCopilotSession(nativeId, async (session) => {
+      const { points } = await session.rpc.history.listRewindPoints();
+      const point = points.find((candidate) => candidate.timestamp === timestamp);
+      if (!point) throw new Error("That message is no longer available to rewind.");
+      const { eventsRemoved } = await session.rpc.history.rewind({
+        eventId: point.eventId,
+        mode: "conversation",
+      });
+      if (eventsRemoved === undefined) throw new Error("Session rewind failed.");
+    });
+  },
   async delete(nativeId) {
     await (await startCopilotClient()).deleteSession(nativeId).catch((error: Error) => {
-      // Workaround (Copilot CLI 1.0.114; listed in providers/AGENTS.md): a missing history is
+      // Workaround (Copilot CLI 1.0.117; listed in providers/AGENTS.md): a missing history is
       // reported only in the error's message. Remove once the CLI reports it with a code.
       if (!error.message.endsWith(`Session file not found for ${nativeId}`)) throw error;
     });
@@ -167,6 +186,23 @@ async function connect(
   if (allowUserQuestions)
     await session.rpc.eventLog.registerInterest({ eventType: "user_input.requested" });
   return connectCopilotSession(session, early);
+}
+
+async function withCopilotSession<T>(
+  nativeId: string,
+  run: (session: CopilotSession) => Promise<T>,
+) {
+  const client = await startCopilotClient();
+  const session = await client.resumeSession(nativeId, {
+    enableConfigDiscovery: false,
+    skills: { enabled: false },
+    permissions: { mode: "allow-all", onRequest: approveAll },
+  });
+  try {
+    return await run(session);
+  } finally {
+    await session.disconnect().catch(() => {});
+  }
 }
 
 function nativeConfiguration(

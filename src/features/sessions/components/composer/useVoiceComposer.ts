@@ -3,7 +3,7 @@ import {
   modelCatalogKey,
   modelConfigurationKey,
   type ModelConfiguration,
-  type ModelInfo,
+  type Model,
 } from "@providers/model";
 // Voice-driven prompt composing.
 //
@@ -23,7 +23,7 @@ import { createVoiceToken } from "@sessions/server/functions";
  *  to dispatch another Inbox task. */
 export type VoiceComposerContext = {
   readPrompt: () => string;
-  models: ModelInfo[];
+  models: Model[];
   model: ModelConfiguration | null;
   session?: { name: string; lastMessage: string };
   setPrompt: (text: string) => void;

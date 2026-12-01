@@ -16,7 +16,6 @@ import {
 import { cacheSnapshot } from "@sessions/server/state/snapshots";
 import { setSessionActivity } from "@sessions/server/state/activity";
 import { createToolCallProjector } from "@sessions/server/toolProjection";
-import { systemMessageCoalesceKey } from "@sessions/model/systemMessages";
 import { areModelConfigurationsEqual } from "@providers/model";
 import type { SessionQuestionAnswer } from "@sessions/model/protocol";
 import { applySessionEvent, createInitialSessionState } from "@sessions/model/reducer";
@@ -416,7 +415,7 @@ export class SessionExecutionFinishedError extends Error {
 }
 
 function coalesceKeyForMessage(message: SessionMessage): string | undefined {
-  return message.role === "system" ? systemMessageCoalesceKey(message.content) : undefined;
+  return message.role === "system" ? message.coalesceKey : undefined;
 }
 
 function messageFromQueue(message: SessionState["queuedMessages"][number]): SessionMessage {

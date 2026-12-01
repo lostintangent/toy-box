@@ -8,10 +8,11 @@ export type RecentDirectory = {
   gitRoot?: string;
 };
 
-/** Returns unique working directories in most-recently-used order. */
+/** Returns unarchived sessions' unique working directories in most-recently-used order. */
 export function getRecentDirectories(sessions: Session[]): RecentDirectory[] {
   const directories = new Map<string, RecentDirectory>();
-  const recentSessions = [...sessions]
+  const recentSessions = sessions
+    .filter(({ group }) => group !== "archived")
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
     .slice(0, RECENT_SESSION_LIMIT);
 

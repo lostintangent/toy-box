@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import {
   createChannelInputSchema,
@@ -24,8 +24,7 @@ import {
 import { Input } from "@/shared/ui/input";
 import { Textarea } from "@/shared/ui/textarea";
 import { SessionLocationPicker } from "@sessions/components/location/SessionLocationPicker";
-import { getRecentDirectories } from "@sessions/model/recentDirectories";
-import { sessionQueries } from "@sessions/queries";
+import { useDirectorySelection } from "@sessions/components/location/useDirectorySelection";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 
 type ChannelDialogProps = {
@@ -41,17 +40,12 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
   const [initialChannel] = useState(channel);
   const [name, setName] = useState(initialChannel?.name ?? "");
   const [purpose, setPurpose] = useState(initialChannel?.purpose ?? "");
-  const [directory, setDirectory] = useState<string | null | undefined>();
+  const directorySelection = useDirectorySelection(!initialChannel);
   const [model, setModel] = useState<ModelConfiguration | undefined>(initialChannel?.model);
   const create = useMutation(channelMutations.create());
   const edit = useMutation(channelMutations.edit());
   const { isPending, error } = initialChannel ? edit : create;
   const { models, defaultModel } = useModels(initialChannel?.model.provider);
-  const { data: recentDirectory } = useQuery({
-    ...sessionQueries.state,
-    select: (state) => getRecentDirectories(state.sessions)[0]?.cwd,
-  });
-  const effectiveDirectory = directory === null ? undefined : (directory ?? recentDirectory);
   const effectiveModel = model ?? defaultModel;
   const nextName = name.trim();
   const nextPurpose = purpose.trim();
@@ -67,7 +61,7 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
     : createChannelInputSchema.safeParse({
         name: nextName,
         purpose: nextPurpose || undefined,
-        directory: effectiveDirectory,
+        directory: directorySelection.directory,
         model: effectiveModel,
       });
   const canSubmit = input.success && !isPending;
@@ -155,8 +149,8 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
             <span>Working directory</span>
             <div className="flex min-h-10 min-w-0 items-center rounded-md border px-2">
               <SessionLocationPicker
-                value={channel ? (channel.directory ?? null) : directory}
-                {...(initialChannel ? {} : { onValueChange: setDirectory })}
+                value={channel ? (channel.directory ?? null) : directorySelection.value}
+                {...(initialChannel ? {} : { onValueChange: directorySelection.onValueChange })}
                 className="min-w-0 flex-1 justify-start"
               />
             </div>

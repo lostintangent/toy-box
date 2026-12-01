@@ -55,7 +55,7 @@ type ProjectionState = {
 
 /** Create one stateful SDK → domain projector for a session. Tool lifecycle
  *  correlation stays private to the returned function. */
-export function createSdkEventProjector() {
+export function createCopilotProjector() {
   const state: ProjectionState = {
     toolCallPolicies: new Map(),
     subagentParents: new Map(),
@@ -175,6 +175,8 @@ function projectSdkEvent(event: SdkSessionEvent, state: ProjectionState): Sessio
       // The CLI backs off and retries a failed root call, or ends the turn with session.error.
       return event.data.source === "top_level" ? [{ type: "status", status: "retrying" }] : [];
     case "assistant.idle":
+      // Background agents and attached shell commands can outlive the root's reply. Only
+      // session.idle ends the work.
       return event.agentId ? [] : [{ type: "status", status: "background" }];
     case "session.compaction_complete":
       return event.agentId ? [] : [{ type: "status", status: "thinking" }];

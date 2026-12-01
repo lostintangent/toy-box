@@ -1,10 +1,9 @@
 /** Holds explicitly pinned session snapshots ready to open. */
 
 import { useEffect } from "react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMediaQuery } from "@/shared/hooks/useMediaQuery";
 import { DESKTOP_VIEWPORT_QUERY } from "@/shared/hooks/useViewport";
-import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { sessionQueries } from "./queries";
 
 /** Retains a pinned session's cached snapshot. It never watches the session, so it
@@ -15,7 +14,10 @@ export function warmSessionSnapshotQuery(sessionId: string) {
 
 export function useWarmSessionSnapshots(): void {
   const queryClient = useQueryClient();
-  const pinnedSessionIds = useWorkspaceSelector((workspace) => workspace.settings.pinnedSessionIds);
+  const { data: pinnedSessionIds = [] } = useQuery({
+    ...sessionQueries.catalog,
+    select: ({ sessions }) => sessions.flatMap(({ id, group }) => (group === "pinned" ? [id] : [])),
+  });
   // The server fallback is false, so hydration cannot start desktop downloads on mobile.
   const isDesktop = useMediaQuery(DESKTOP_VIEWPORT_QUERY);
 

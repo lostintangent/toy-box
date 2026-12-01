@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { groupEntities, type EntitySection } from "@/shared/entityGroup";
 import type { Session } from "../../model";
-import { groupSessions, groupSessionsByTime } from "./sessionGrouping";
+import { groupSessionsByTime } from "./sessionGrouping";
 
-function createSession(id: string, updatedAt: Date): Session {
+function createSession(id: string, updatedAt: Date, group?: Session["group"]): Session {
   return {
     id,
     createdAt: updatedAt,
     updatedAt,
     title: id,
+    group,
   };
 }
 
@@ -15,52 +17,39 @@ function localDate(year: number, month: number, day: number, hour = 12): Date {
   return new Date(year, month - 1, day, hour, 0, 0, 0);
 }
 
-function summarizeGroups(groups: ReturnType<typeof groupSessionsByTime>) {
-  return groups.map((group) => ({
-    label: group.label,
-    sessions: group.sessions.map((session) => session.id),
-  }));
+function summarize(sections: EntitySection<Session>[]) {
+  return sections.map(({ title, entities }) => [title, entities.map(({ id }) => id)]);
 }
 
 describe("session time groups", () => {
-  test("returns no groups for an empty list", () => {
-    expect(groupSessionsByTime([], localDate(2026, 2, 20, 14))).toEqual([]);
-  });
-
-  test("keeps today's sessions together without a heading", () => {
+  test("splits sessions into periods, keeping an empty Today first", () => {
     const now = localDate(2026, 2, 20, 14);
 
     expect(
-      summarizeGroups(
+      summarize(
         groupSessionsByTime(
           [
-            createSession("s1", localDate(2026, 2, 20, 13)),
-            createSession("s2", localDate(2026, 2, 20, 9)),
+            createSession("yesterday-a", localDate(2026, 2, 19, 21)),
+            createSession("yesterday-b", localDate(2026, 2, 19, 9)),
+            createSession("this-week", localDate(2026, 2, 17, 12)),
           ],
           now,
         ),
       ),
-    ).toEqual([{ label: undefined, sessions: ["s1", "s2"] }]);
+    ).toEqual([
+      ["Today", []],
+      ["Yesterday", ["yesterday-a", "yesterday-b"]],
+      ["This Week", ["this-week"]],
+      ["This Month", []],
+      ["Older", []],
+    ]);
   });
 
-  test("keeps today's group identity when a newer session arrives", () => {
-    const now = localDate(2026, 2, 20, 14);
-    const earlier = createSession("earlier", localDate(2026, 2, 20, 9));
-    const before = groupSessionsByTime([earlier], now);
-    const after = groupSessionsByTime(
-      [createSession("newer", localDate(2026, 2, 20, 13)), earlier],
-      now,
-    );
-
-    expect(before[0]?.key).toBe("today");
-    expect(after[0]?.key).toBe(before[0]?.key);
-  });
-
-  test("groups older sessions under progressively broader headings", () => {
+  test("files older sessions under progressively broader periods", () => {
     const now = localDate(2026, 2, 20, 14);
 
     expect(
-      summarizeGroups(
+      summarize(
         groupSessionsByTime(
           [
             createSession("today", localDate(2026, 2, 20, 10)),
@@ -73,115 +62,63 @@ describe("session time groups", () => {
         ),
       ),
     ).toEqual([
-      { label: undefined, sessions: ["today"] },
-      { label: "Yesterday", sessions: ["yesterday"] },
-      { label: "This Week", sessions: ["this-week"] },
-      { label: "This Month", sessions: ["this-month"] },
-      { label: "Older", sessions: ["older"] },
-    ]);
-  });
-
-  test("creates one group per contiguous time segment", () => {
-    const now = localDate(2026, 2, 20, 14);
-
-    expect(
-      summarizeGroups(
-        groupSessionsByTime(
-          [
-            createSession("yesterday-a", localDate(2026, 2, 19, 21)),
-            createSession("yesterday-b", localDate(2026, 2, 19, 9)),
-            createSession("this-week-a", localDate(2026, 2, 18, 17)),
-            createSession("this-week-b", localDate(2026, 2, 17, 8)),
-          ],
-          now,
-        ),
-      ),
-    ).toEqual([
-      { label: "Yesterday", sessions: ["yesterday-a", "yesterday-b"] },
-      { label: "This Week", sessions: ["this-week-a", "this-week-b"] },
+      ["Today", ["today"]],
+      ["Yesterday", ["yesterday"]],
+      ["This Week", ["this-week"]],
+      ["This Month", ["this-month"]],
+      ["Older", ["older"]],
     ]);
   });
 
   test("uses calendar-month and rolling-seven-day boundaries", () => {
-    const lateMonth = localDate(2026, 2, 20, 14);
-    expect(
-      summarizeGroups(
-        groupSessionsByTime(
-          [
-            createSession("month", localDate(2026, 2, 1, 0)),
-            createSession("older", localDate(2026, 1, 31, 23)),
-          ],
-          lateMonth,
-        ),
-      ).map((group) => group.label),
-    ).toEqual(["This Month", "Older"]);
+    const filled = (sessions: Session[], now: Date) =>
+      groupSessionsByTime(sessions, now)
+        .filter(({ entities }) => entities.length > 0)
+        .map(({ title }) => title);
 
-    const earlyMonth = localDate(2026, 2, 6, 14);
     expect(
-      summarizeGroups(
-        groupSessionsByTime(
-          [
-            createSession("week", localDate(2026, 1, 31, 12)),
-            createSession("older", localDate(2026, 1, 29, 12)),
-          ],
-          earlyMonth,
-        ),
-      ).map((group) => group.label),
+      filled(
+        [
+          createSession("month", localDate(2026, 2, 1, 0)),
+          createSession("older", localDate(2026, 1, 31, 23)),
+        ],
+        localDate(2026, 2, 20, 14),
+      ),
+    ).toEqual(["This Month", "Older"]);
+    expect(
+      filled(
+        [
+          createSession("week", localDate(2026, 1, 31, 12)),
+          createSession("older", localDate(2026, 1, 29, 12)),
+        ],
+        localDate(2026, 2, 6, 14),
+      ),
     ).toEqual(["This Week", "Older"]);
   });
 });
 
-describe("pinned session group", () => {
-  test("places pinned sessions first in chronological order without duplicating them", () => {
-    const now = localDate(2026, 2, 20, 14);
-    const sessions = [
-      createSession("older", localDate(2026, 1, 28, 12)),
-      createSession("yesterday", localDate(2026, 2, 19, 18)),
-      createSession("today", localDate(2026, 2, 20, 10)),
-    ];
+describe("session list sections", () => {
+  const now = localDate(2026, 2, 20, 14);
+  const sections = (sessions: Session[]) =>
+    summarize(groupEntities(sessions, { groupRest: (rest) => groupSessionsByTime(rest, now) }));
 
-    expect(summarizeGroups(groupSessions(sessions, ["older", "today"], now))).toEqual([
-      { label: "Pinned", sessions: ["today", "older"] },
-      { label: "Yesterday", sessions: ["yesterday"] },
+  test("titles Today only under Pinned", () => {
+    const today = createSession("today", localDate(2026, 2, 20, 10));
+    const yesterday = createSession("yesterday", localDate(2026, 2, 19, 18));
+
+    expect(sections([today, yesterday])).toEqual([
+      [undefined, ["today"]],
+      ["Yesterday", ["yesterday"]],
+    ]);
+    expect(sections([{ ...yesterday, group: "pinned" }, today])).toEqual([
+      ["Pinned", ["yesterday"]],
+      ["Today", ["today"]],
     ]);
   });
 
-  test("labels today's unpinned sessions only when a pinned group is present", () => {
-    const now = localDate(2026, 2, 20, 14);
-    const sessions = [
-      createSession("today", localDate(2026, 2, 20, 10)),
-      createSession("older", localDate(2026, 1, 28, 12)),
-    ];
-
-    expect(summarizeGroups(groupSessions(sessions, ["older"], now))).toEqual([
-      { label: "Pinned", sessions: ["older"] },
-      { label: "Today", sessions: ["today"] },
-    ]);
-    expect(summarizeGroups(groupSessions(sessions, [], now))).toEqual([
-      { label: undefined, sessions: ["today"] },
-      { label: "Older", sessions: ["older"] },
-    ]);
-  });
-
-  test("ignores pinned IDs that are absent from the supplied sessions", () => {
-    const sessions = [createSession("today", localDate(2026, 2, 20, 10))];
-
-    expect(
-      summarizeGroups(groupSessions(sessions, ["missing"], localDate(2026, 2, 20, 14))),
-    ).toEqual([{ label: undefined, sessions: ["today"] }]);
-  });
-
-  test("sorts unpinned sessions chronologically before grouping them", () => {
-    const now = localDate(2026, 2, 20, 14);
-    const sessions = [
-      createSession("yesterday", localDate(2026, 2, 19, 18)),
-      createSession("today-earlier", localDate(2026, 2, 20, 9)),
-      createSession("today-later", localDate(2026, 2, 20, 13)),
-    ];
-
-    expect(summarizeGroups(groupSessions(sessions, [], now))).toEqual([
-      { label: undefined, sessions: ["today-later", "today-earlier"] },
-      { label: "Yesterday", sessions: ["yesterday"] },
+  test("keeps a leading Yesterday titled", () => {
+    expect(sections([createSession("yesterday", localDate(2026, 2, 19, 18))])).toEqual([
+      ["Yesterday", ["yesterday"]],
     ]);
   });
 });

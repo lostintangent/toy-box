@@ -6,10 +6,8 @@ import {
   type SessionConnection,
 } from "@providers/server/provider";
 import { ChannelDatabase } from "@channels/server/database";
-import { stopProviders } from "@providers/server";
-import * as cli from "@providers/server/cli";
-import { codexProvider } from "@providers/server/codex/provider";
-import { copilotProvider } from "@providers/server/copilot/provider";
+import { createChannelMember } from "@channels/server";
+import * as providers from "@providers/server";
 import { createAutomation } from "@automations/server";
 import { WorkerDatabase } from "@workers/server/database";
 import { openTestDatabase } from "@/server/testFixtures";
@@ -17,6 +15,7 @@ import * as sdk from "../providers";
 import * as registry from "../state/registry";
 import * as snapshots from "../state/snapshots";
 import { insertSession, readSession, setSessionProvider } from "../state/sessions";
+import * as sessionConfiguration from "@/server/sessionConfiguration";
 import { getSessionConfiguration } from "@/server/sessionConfiguration";
 import * as settings from "@workspace/server/state/settings";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
@@ -26,6 +25,7 @@ import {
   createSession,
   deleteSession,
   deliverSessionMessage,
+  deliverSystemMessage,
   getSessionSnapshot,
   isSessionRunning,
   recreateSession,
@@ -115,10 +115,8 @@ function makeSession(nativeId = "test") {
     setModel: async () => {},
     answerQuestion: async () => false,
     abort,
-    rename: async () => true,
     send,
     disconnect,
-    rewind: async () => {},
   };
   const finish = () => emit({ type: "end", reason: "idle" });
   return { session, send, abort, disconnect, finish };
@@ -315,55 +313,41 @@ describe("Session-owned configuration lifetime", () => {
     expect(worker).not.toContain("open_file");
   });
 
-  test.each(["copilot", "codex"] as const)(
-    "inherited Channel agent models preserve an existing %s provider when the workspace default changes",
-    async (providerId) => {
-      const { sessionId, db } = await setup("member");
-      await stopProviders();
-      onTestFinished(() => stopProviders());
-      spyOn(cli, "isInstalled").mockImplementation((id) => id === "copilot" || id === "codex");
-      for (const provider of [copilotProvider, codexProvider]) {
-        spyOn(provider, "isSignedIn").mockResolvedValue(true);
-        spyOn(provider, "listModels").mockResolvedValue([
-          { id: "new-default", name: "New default", provider: provider.id },
-          { id: "updated-model", name: "Updated model", provider: provider.id },
-        ]);
-      }
-      await new ChannelDatabase(db).updateMember(sessionId, { model: null });
-      const defaultModel = {
-        provider: providerId === "copilot" ? "codex" : "copilot",
-        name: "new-default",
-      };
+  test("a member created on the workspace default keeps it after the default changes", async () => {
+    const { db, create, resume, handles } = await setup();
+    const useDefault = (name: string) => {
+      const defaultModel = { provider: "copilot", name };
+      spyOn(providers, "getModelChoices").mockResolvedValue({ models: [], defaultModel });
       spyOn(settings, "getSettings").mockResolvedValue({ ...DEFAULT_SETTINGS, defaultModel });
-      expect(await getSessionConfiguration(sessionId)).toMatchObject({
-        model: defaultModel,
-      });
+    };
+    useDefault("model-a");
+    const channel = await createStoredChannel(new ChannelDatabase(db), {
+      name: "Defaults",
+      model: { provider: "copilot", name: "model-a" },
+    });
 
-      await setSessionProvider(sessionId, { id: providerId, sessionId: "existing-native-session" });
-      expect(await getSessionConfiguration(sessionId)).toMatchObject({
-        model: undefined,
-      });
+    const member = await createChannelMember({ channelId: channel.id, name: "Critic" });
+    onTestFinished(async () => {
+      await abortSession(member.id);
+      snapshots.evictCachedSnapshot(member.id);
+      deleteSessionActivity(member.id);
+      await deleteSessionFiles(member.id);
+    });
+    while (handles.length === 0) await Bun.sleep(1);
+    expect(member.model).toEqual({ provider: "copilot", name: "model-a" });
+    expect(create.mock.calls[0]![1].model).toEqual(member.model);
 
-      const sameProviderDefault = { provider: providerId, name: "updated-model" };
-      spyOn(settings, "getSettings").mockResolvedValue({
-        ...DEFAULT_SETTINGS,
-        defaultModel: sameProviderDefault,
-      });
-      expect(await getSessionConfiguration(sessionId)).toMatchObject({
-        model: sameProviderDefault,
-      });
-    },
-  );
+    handles[0]!.finish();
+    useDefault("model-b");
+    await deliverSessionMessage(member.id, { content: "Continue" });
+    expect(resume).not.toHaveBeenCalled();
+    expect(handles[0]!.disconnect).not.toHaveBeenCalled();
+    expect(handles[0]!.send).toHaveBeenCalledTimes(2);
+  });
 
   test("Channel agents refresh changed configuration only between executions", async () => {
     const { sessionId, db, create, resume, handles } = await setup("member");
-    const receipt = await createSession(
-      sessionId,
-      {
-        systemMessage: { type: "channel_message", senderName: "You" },
-      },
-      {},
-    );
+    const receipt = await createSession(sessionId, { content: "Call `read_channel`." }, {});
     expect(create).toHaveBeenCalledTimes(1);
     const initialConfiguration = create.mock.calls[0]![1];
     expect(String(initialConfiguration.additionalInstructions)).not.toContain(
@@ -411,12 +395,7 @@ describe("Session-owned configuration lifetime", () => {
       status: "completed",
     });
     await Promise.all([
-      deliverSessionMessage(sessionId, {
-        systemMessage: {
-          type: "file_edited",
-          file: { kind: "session", sessionId, path: "report.md" },
-        },
-      }),
+      deliverSystemMessage(sessionId, { label: "Edited report.md", prompt: "Review report.md." }),
       deliverSessionMessage(sessionId, { content: "Follow up", immediate: true }),
     ]);
     expect(resume).toHaveBeenCalledTimes(1);
@@ -493,7 +472,7 @@ describe("Session-owned configuration lifetime", () => {
     },
   );
 
-  test("bounded SDK operations do not refresh changed Channel agent configuration", async () => {
+  test("renaming a Channel agent reuses a connection rename when present and never refreshes config", async () => {
     const { sessionId, db, resume, handles } = await setup("member");
     await createSession(sessionId, { content: "Start" }, {});
     handles[0]!.finish();
@@ -501,9 +480,16 @@ describe("Session-owned configuration lifetime", () => {
       role: "Changed role",
       model: { provider: "copilot", name: "model-one" },
     });
+    const providerRename = spyOn(sdk, "renameSession").mockResolvedValue(true);
 
-    await registry.withConnection(sessionId, (connection) => connection.rename("Renamed"));
+    await registry.updateSession(sessionId, { title: "Via provider" });
+    expect(providerRename).toHaveBeenCalledWith(sessionId, "Via provider", undefined);
 
+    const connectionRename = mock(async () => true);
+    handles[0]!.session.rename = connectionRename;
+    await registry.updateSession(sessionId, { title: "Via open handle" });
+    expect(connectionRename).toHaveBeenCalledWith("Via open handle", undefined);
+    expect(providerRename).toHaveBeenCalledTimes(1);
     expect(resume).not.toHaveBeenCalled();
     expect(handles[0]!.disconnect).not.toHaveBeenCalled();
 
@@ -513,9 +499,8 @@ describe("Session-owned configuration lifetime", () => {
   });
 
   test("automatic titles publish only accepted changes without a native event echo", async () => {
-    const { sessionId, handles } = await setup();
-    await deliverSessionMessage(sessionId, { content: "First" });
-    const rename = spyOn(handles[0]!.session, "rename")
+    const { sessionId } = await setup();
+    const rename = spyOn(sdk, "renameSession")
       .mockResolvedValueOnce(true)
       .mockResolvedValueOnce(false);
     const titles: string[] = [];
@@ -528,7 +513,7 @@ describe("Session-owned configuration lifetime", () => {
 
     expect(await registry.updateSessionTitle(sessionId, "New focus")).toBe(true);
     expect(await registry.updateSessionTitle(sessionId, "Preserve the owner's title")).toBe(false);
-    expect(rename).toHaveBeenCalledWith("New focus", true);
+    expect(rename).toHaveBeenCalledWith(sessionId, "New focus", true);
     expect(titles).toEqual(["New focus"]);
   });
 
@@ -794,31 +779,32 @@ describe("Session-owned configuration lifetime", () => {
     expect(handles[0]!.send).toHaveBeenCalledTimes(2);
   });
 
-  test("short SDK operations restart idle connection retention", async () => {
-    const { sessionId, handles } = await setup();
+  test("idle release does not disconnect a cached connection while configuration is loading", async () => {
+    const { sessionId, resume, handles } = await setup("member");
+    await createSession(sessionId, { content: "Start" }, {});
+    handles[0]!.finish();
 
-    jest.useFakeTimers();
-    try {
-      await deliverSessionMessage(sessionId, { content: "First" });
-      handles[0]!.finish();
-      jest.advanceTimersByTime(29 * 60 * 1000);
+    const readConfig = sessionConfiguration.getSessionConfiguration;
+    const loading = Promise.withResolvers<Awaited<ReturnType<typeof readConfig>>>();
+    const entered = Promise.withResolvers<void>();
+    const configSpy = spyOn(sessionConfiguration, "getSessionConfiguration").mockImplementationOnce(
+      async (id) => {
+        const result = await readConfig(id);
+        entered.resolve();
+        await loading.promise;
+        return result;
+      },
+    );
+    const delivering = deliverSessionMessage(sessionId, { content: "Continue" });
+    await entered.promise;
+    await registry.releaseIdleConnection(sessionId);
+    expect(handles[0]!.disconnect).not.toHaveBeenCalled();
 
-      const pendingOperation = Promise.withResolvers<void>();
-      const operation = registry.withConnection(sessionId, () => pendingOperation.promise);
-      await Promise.resolve();
-      jest.advanceTimersByTime(2 * 60 * 1000);
-      expect(handles[0]!.disconnect).not.toHaveBeenCalled();
-
-      pendingOperation.resolve();
-      await operation;
-      jest.advanceTimersByTime(29 * 60 * 1000);
-      expect(handles[0]!.disconnect).not.toHaveBeenCalled();
-
-      jest.advanceTimersByTime(60 * 1000);
-      expect(handles[0]!.disconnect).toHaveBeenCalledTimes(1);
-    } finally {
-      jest.useRealTimers();
-    }
+    loading.resolve(await readConfig(sessionId));
+    await delivering;
+    configSpy.mockRestore();
+    expect(resume).not.toHaveBeenCalled();
+    expect(handles[0]!.send).toHaveBeenCalledTimes(2);
   });
 
   test("supervisors release completed connections without interrupting execution", async () => {

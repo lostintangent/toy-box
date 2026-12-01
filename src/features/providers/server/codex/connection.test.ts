@@ -13,7 +13,6 @@ import { CodexConnection } from "./connection";
 import { CodexTransport } from "./protocol/transport";
 import * as transport from "./protocol/transport";
 import { codexProvider } from "./provider";
-import { itemTimestamp } from "./projector";
 import type { Thread, ThreadItem, Turn, UserInput } from "./protocol";
 
 const turn: Turn = {
@@ -374,14 +373,6 @@ test("imported local images are restored while unavailable images retain their r
   ).toEqual(["image bytes"]);
   expect(message?.content).toContain("missing.png");
   expect(message?.content).toContain("file-uploaded");
-});
-
-test("automatic titles preserve names on imported Codex conversations", async () => {
-  const { connection, setThread, written } = setup();
-  setThread({ id: "native", name: "Owner title", turns: [] } as unknown as Thread);
-  expect(await connection.rename("Inferred title", true)).toBe(false);
-  expect(written.some(({ method }) => method === "thread/name/set")).toBe(false);
-  expect(await connection.rename("New explicit title")).toBe(true);
 });
 
 test("Codex starts and steers the same turn with public input identity and per-turn model options", async () => {
@@ -828,20 +819,4 @@ test("native tools reject calls outside the Toy Box namespace", async () => {
   expect(await callTool("external", "preview", {}, { namespace: "another_app" })).toMatchObject({
     error: { code: -32601 },
   });
-});
-
-test("rewind reverts a turn from its first input and rejects a steered boundary", async () => {
-  const { connection, setThread, written } = setup();
-  await connection.rewind(itemTimestamp(turn, 0));
-  expect(written).toContainEqual(
-    expect.objectContaining({
-      method: "thread/revert",
-      params: { threadId: "native", beforeTurnId: turn.id },
-    }),
-  );
-  setThread({
-    id: "native",
-    turns: [{ ...turn, items: [userItem, { ...userItem, id: "steer" }] }],
-  } as Thread);
-  await expect(connection.rewind(itemTimestamp(turn, 1))).rejects.toThrow("start of a turn");
 });

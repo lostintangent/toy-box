@@ -3,15 +3,10 @@ import { generateUUID } from "@/shared/utils";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { sessionMutations } from "./mutations";
 import { sessionQueries } from "./queries";
-import type { SessionsState } from "./model";
-
-function selectCatalog(state: SessionsState) {
-  return { sessions: state.sessions, ownership: state.ownership };
-}
 
 /** Session catalog and optimistic creation, including reuse of an untouched session. */
 export function useSessions() {
-  const { data } = useSuspenseQuery({ ...sessionQueries.state, select: selectCatalog });
+  const { data } = useSuspenseQuery(sessionQueries.catalog);
   const create = useMutation(sessionMutations.createSession());
   const draftSessions = data.sessions.filter(
     (session) => !session.provider && !data.ownership[session.id],

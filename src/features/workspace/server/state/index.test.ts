@@ -11,7 +11,7 @@ describe("workspace state", () => {
     const db = await openTestDatabase();
     expect((await getWorkspaceState()).settings).toEqual(DEFAULT_SETTINGS);
 
-    const settings = await updateSettings({ accentColor: "#123abc", pinnedSessionIds: ["a"] });
+    const settings = await updateSettings({ accentColor: "#123abc", disabledProviders: ["codex"] });
 
     const rows = await db<{ id: number; value: string }[]>`SELECT id, value FROM settings`;
     expect(Array.from(rows)).toEqual([{ id: 1, value: JSON.stringify(settings) }]);
@@ -23,7 +23,6 @@ describe("workspace state", () => {
       ...(await getWorkspaceState()).settings,
       defaultModel: { provider: "copilot", name: "gpt-5", reasoningEffort: "high" },
       terminalShell: "/bin/zsh",
-      pinnedSessionIds: ["session-a"],
     };
     await updateSettings(initial);
 
@@ -60,9 +59,9 @@ describe("workspace state", () => {
     });
   });
 
-  test("deleting a session drops only its own pin and Hyper membership", async () => {
+  test("deleting the Hyper session clears its membership", async () => {
     await openTestDatabase();
-    await updateSettings({ pinnedSessionIds: ["kept", "deleted"], hyperSessionId: "hyper" });
+    await updateSettings({ hyperSessionId: "hyper" });
 
     const events: WorkspaceEvent[] = [];
     const unsubscribe = subscribeWorkspaceEvents((event) => {
@@ -70,21 +69,13 @@ describe("workspace state", () => {
     });
     onTestFinished(unsubscribe);
 
-    await deleteSessionWorkspaceState("deleted");
-    expect((await getWorkspaceState()).settings).toMatchObject({
-      pinnedSessionIds: ["kept"],
-      hyperSessionId: "hyper",
-    });
+    await deleteSessionWorkspaceState("unrelated");
+    expect((await getWorkspaceState()).settings.hyperSessionId).toBe("hyper");
 
     await deleteSessionWorkspaceState("hyper");
-    expect((await getWorkspaceState()).settings).toMatchObject({
-      pinnedSessionIds: ["kept"],
-      hyperSessionId: null,
-    });
-
-    // Deleting a session that was neither pinned nor Hyper commits and broadcasts nothing.
-    await deleteSessionWorkspaceState("unrelated");
-    expect(events).toHaveLength(2);
+    expect((await getWorkspaceState()).settings.hyperSessionId).toBeNull();
+    // Deleting any other session commits and broadcasts nothing.
+    expect(events).toHaveLength(1);
   });
 
   test("snapshot exposes a session's draft", async () => {

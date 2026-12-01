@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AppList } from "@apps/model";
-import type { SessionsState } from "@sessions/model";
-import type { ModelInfo } from "@providers/model";
+import type { SessionCatalog } from "@sessions/model";
+import type { Model } from "@providers/model";
 import { createSessionPane } from "@sessions/model/panes";
 import { projectAppWorkspace } from "./workspace";
 
@@ -66,7 +66,7 @@ describe("app workspace projection", () => {
         },
       ],
     };
-    const sessionsState: SessionsState = {
+    const sessionCatalog: SessionCatalog = {
       sessions: [
         {
           id: "inbox",
@@ -132,7 +132,7 @@ describe("app workspace projection", () => {
       },
     };
 
-    const models: ModelInfo[] = [
+    const models: Model[] = [
       {
         id: "gpt-5",
         provider: "copilot",
@@ -154,7 +154,7 @@ describe("app workspace projection", () => {
       hyperSessionId: "hyper",
       workers,
       apps,
-      sessions: sessionsState,
+      sessions: sessionCatalog,
       models,
       defaultModel,
       appId: "app-a",
@@ -274,7 +274,7 @@ describe("app workspace projection", () => {
           activities: { ...activities },
           workers: [...workers],
           apps: { ...apps },
-          sessions: { ...sessionsState },
+          sessions: { ...sessionCatalog },
           models: [...models],
           openPanes: [...openPanes],
         },

@@ -6,11 +6,10 @@
 
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { getOrCreateClientId } from "@workspace/model/config/clientId";
-import { emulatorOptions, loadUnicode11 } from "../model/emulator";
-import type { TerminalServerMessage } from "../model/protocol";
 import { TerminalConnection } from "./connection";
+import emulatorOptions from "./emulator.json";
 import { TerminalResize } from "./resize";
 import { createTerminalTheme } from "./theme";
 
@@ -18,10 +17,11 @@ const TERMINAL_CONFIG = {
   cursorBlink: true,
   fontSize: 14,
   fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+  // How xterm emulates, which the guide's Replay section checks Thrush's replays against.
   ...emulatorOptions,
 } as const;
 
-export type TerminalHandlers = {
+type TerminalHandlers = {
   onReady?: (isReady: boolean) => void;
   onClose?: () => void;
 };
@@ -35,16 +35,20 @@ class TerminalManager {
   #isReady = false;
 
   readonly #connection = new TerminalConnection({
-    params: () => ({
-      clientId: getOrCreateClientId(),
-      cols: this.#xterm?.cols,
-      rows: this.#xterm?.rows,
-    }),
     onData: (data) => {
       this.#xterm?.write(data);
       if (!this.#isReady) this.#setReady(true);
     },
-    onMessage: (message) => this.#handleServerMessage(message),
+    onReset: (size) => {
+      this.#resetTerminal();
+      // xterm parses what it has queued before it resizes, so the reset runs before the new size.
+      if (size) this.#xterm?.resize(size.cols, size.rows);
+    },
+    onResize: (cols, rows) => this.#xterm?.resize(cols, rows),
+    onExit: () => {
+      this.#resetTerminal();
+      this.#attachment?.onClose?.();
+    },
     onClose: () => this.#setReady(false),
   });
 
@@ -80,7 +84,7 @@ class TerminalManager {
 
   #attachContainer(container: HTMLDivElement) {
     this.#ensureTerminal(container);
-    this.#resize.install(container, this.#xterm!, this.#fitAddon!);
+    this.#resize.install(container, this.#fitAddon!);
     this.#resize.fit();
 
     if (document?.fonts?.ready) {
@@ -116,13 +120,14 @@ class TerminalManager {
       const fitAddon = new FitAddon();
 
       xterm.loadAddon(fitAddon);
-      loadUnicode11(xterm);
+      xterm.loadAddon(new Unicode11Addon());
+      xterm.unicode.activeVersion = "11";
       xterm.open(container);
 
       try {
         xterm.loadAddon(new WebglAddon());
       } catch {
-        // WebGL not available — fall back to default canvas renderer
+        // Without WebGL, xterm keeps its DOM renderer.
       }
 
       xterm.onData((data) => this.#connection.send(data));
@@ -140,30 +145,11 @@ class TerminalManager {
     }
   }
 
-  // Connection event handlers
-
-  #handleServerMessage(msg: TerminalServerMessage) {
-    switch (msg.type) {
-      case "ready":
-        // A resumed shell replays its screen, so clear what is showing first.
-        if (msg.resumed) {
-          this.#xterm?.reset();
-          this.#isReady = false;
-        }
-        break;
-
-      case "exit":
-        this.#connection.close();
-        this.#resetTerminal();
-        this.#attachment?.onClose?.();
-        break;
-    }
-  }
-
   // Internal helpers
 
+  /** Resets in band (RIS), after output xterm still queues, so none lands on the blank screen. */
   #resetTerminal() {
-    this.#xterm?.reset();
+    this.#xterm?.write("\x1bc");
     this.#setReady(false);
   }
 

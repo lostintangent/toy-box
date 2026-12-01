@@ -3,7 +3,7 @@ import { ArrowUp, Image } from "lucide-react";
 import { InputGroup, InputGroupAddon, InputGroupButton } from "@/shared/ui/input-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
-import { ImageAttachments } from "./attachments/ImageAttachments";
+import { DraftAttachments } from "./attachments/DraftAttachments";
 import {
   useCompletions,
   type CompletionItem,
@@ -72,12 +72,7 @@ export function Composer<Item extends CompletionItem>({
       <input {...attachments.fileInputProps} suppressHydrationWarning />
       <InputGroup className={cn(attachments.isDragging && "border-ring ring-[3px] ring-ring/50")}>
         {tray}
-        <ImageAttachments
-          attachments={attachments.items}
-          pendingCount={attachments.pendingCount}
-          isDragging={attachments.isDragging}
-          onRemove={attachments.remove}
-        />
+        <DraftAttachments attachments={attachments} />
         {menu(completions)}
         <ComposerInput
           {...completions.inputProps}
@@ -106,7 +101,14 @@ export function Composer<Item extends CompletionItem>({
         <InputGroupAddon align="block-end" className="relative justify-between px-2 pt-0 pb-2">
           <TypingEffect value={draft.value} />
           <div className="relative flex min-w-0 items-center gap-1">
-            <ComposerAction label="Attach images" onClick={attachments.openPicker}>
+            <ComposerAction
+              label={
+                attachments.fileInputProps.accept.includes("video/")
+                  ? "Attach images or videos"
+                  : "Attach images"
+              }
+              onClick={attachments.openPicker}
+            >
               <Image className="h-4 w-4" />
             </ComposerAction>
             {controls}

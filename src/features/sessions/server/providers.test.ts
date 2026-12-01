@@ -25,6 +25,10 @@ import {
 import type { SessionConnection } from "@providers/server/provider";
 import { deleteSessionFiles, sessionArtifactsDirectory } from "./artifacts";
 import { defineTool } from "./tools/definition";
+import { updateSession } from "./state/registry";
+import * as snapshots from "./state/snapshots";
+import { subscribeWorkspaceEvents } from "@workspace/server/events";
+import type { WorkspaceEvent } from "@workspace/model/events";
 
 async function setup() {
   await openTestDatabase();
@@ -193,6 +197,38 @@ test("failed native preparation leaves the session a draft for retry", async () 
   await createSession(session.id, options);
   expect((await readSession(session.id))?.provider).toEqual(session.provider);
   expect(await resolveSession(session.id)).toEqual({ provider: codexProvider, nativeId: "native" });
+});
+
+test("grouping an imported session claims it once, keeping its identity and creation", async () => {
+  await setup();
+  spyOn(cli, "isInstalled").mockImplementation((id) => id === "codex");
+  const native = { nativeId: "external", createdAt: new Date(5), updatedAt: new Date(9) };
+  spyOn(codexProvider, "listSessions").mockResolvedValue([native]);
+  spyOn(codexProvider, "readSession").mockResolvedValue(native);
+  const retain = spyOn(snapshots, "retainSessionSnapshots").mockResolvedValue();
+  const events: WorkspaceEvent[] = [];
+  onTestFinished(subscribeWorkspaceEvents((event) => events.push(event)));
+  const id = "codex:external";
+
+  await updateSession(id, { group: "pinned" });
+  expect(await listSessions()).toEqual([
+    {
+      id,
+      createdAt: native.createdAt,
+      updatedAt: native.updatedAt,
+      provider: { id: "codex", sessionId: "external" },
+      group: "pinned",
+    },
+  ]);
+  expect(retain).toHaveBeenLastCalledWith([id]);
+
+  await updateSession(id, { group: null });
+  expect((await listSessions())[0]).not.toHaveProperty("group");
+  expect(retain).toHaveBeenLastCalledWith([]);
+  expect(events).toEqual([
+    { type: "session.upserted", session: { id, group: "pinned" } },
+    { type: "session.upserted", session: { id, group: null } },
+  ]);
 });
 
 test("imported identities are uniform and existing sessions cannot change providers", async () => {

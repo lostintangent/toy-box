@@ -6,8 +6,9 @@ import type { Session, SessionState } from "./model";
 import type { SessionsActivity } from "./model/activity";
 import { createInitialSessionState } from "./model/reducer";
 import { sessionMutations } from "./mutations";
-import type { SessionsState } from "./model";
-import { createEmptySessionsState, sessionQueries } from "./queries";
+import type { SessionCatalog } from "./model";
+import { sessionQueries } from "./queries";
+import { createEmptySessionCatalog } from "./testFixtures";
 
 const sessionId = "session-a";
 const session = {
@@ -42,7 +43,7 @@ describe("session mutation options", () => {
       settings: { ...workspace.settings, hyperSessionId: sessionId },
     });
 
-    expect(readSessionsState(queryClient).sessions).toEqual([
+    expect(readCatalog(queryClient).sessions).toEqual([
       {
         id: sessionId,
         createdAt: new Date(42),
@@ -69,7 +70,7 @@ describe("session mutation options", () => {
     );
 
     expect(readWorkspaceState(queryClient)).toEqual(createEmptyWorkspaceState());
-    expect(readSessionsState(queryClient).sessions).toEqual([]);
+    expect(readCatalog(queryClient).sessions).toEqual([]);
   });
 
   test("settles an abort while the detail is watched and restarts its observation", async () => {
@@ -127,7 +128,7 @@ describe("session mutation options", () => {
         mutationFn: async () => undefined,
       }).mutate();
 
-      expect(isSessionsStateInvalidated(queryClient)).toBe(true);
+      expect(isCatalogInvalidated(queryClient)).toBe(true);
     }
   });
 
@@ -141,7 +142,7 @@ describe("session mutation options", () => {
     });
 
     await expect(mergeMutation.mutate()).rejects.toThrow("merge failed");
-    expect(isSessionsStateInvalidated(queryClient)).toBe(false);
+    expect(isCatalogInvalidated(queryClient)).toBe(false);
   });
 
   test("optimistically renames sessions and refreshes the catalog after a failed rename", async () => {
@@ -155,7 +156,7 @@ describe("session mutation options", () => {
     });
 
     await expect(renameMutation.mutate("Optimistic name")).rejects.toThrow("rename failed");
-    expect(isSessionsStateInvalidated(queryClient)).toBe(true);
+    expect(isCatalogInvalidated(queryClient)).toBe(true);
   });
 
   test("marks a session read before the server confirms and refreshes activity on failure", async () => {
@@ -180,14 +181,14 @@ function createQueryClient(): QueryClient {
   return queryClient;
 }
 
-function isSessionsStateInvalidated(queryClient: QueryClient): boolean {
-  return queryClient.getQueryState(sessionQueries.state.queryKey)?.isInvalidated ?? false;
+function isCatalogInvalidated(queryClient: QueryClient): boolean {
+  return queryClient.getQueryState(sessionQueries.catalog.queryKey)?.isInvalidated ?? false;
 }
 
 function createSessionListQueryClient(): QueryClient {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(sessionQueries.state.queryKey, {
-    ...createEmptySessionsState(),
+  queryClient.setQueryData(sessionQueries.catalog.queryKey, {
+    ...createEmptySessionCatalog(),
     sessions: [session],
   });
   queryClient.setQueryData(sessionQueries.activity.queryKey, {
@@ -200,19 +201,19 @@ function createSessionListQueryClient(): QueryClient {
 function createWorkspaceQueryClient(): QueryClient {
   const queryClient = new QueryClient();
   queryClient.setQueryData(workspaceQueries.state.queryKey, createEmptyWorkspaceState());
-  queryClient.setQueryData(sessionQueries.state.queryKey, createEmptySessionsState());
+  queryClient.setQueryData(sessionQueries.catalog.queryKey, createEmptySessionCatalog());
   onTestFinished(() => queryClient.clear());
   return queryClient;
 }
 
-function readSessionsState(queryClient: QueryClient): SessionsState {
-  const state = queryClient.getQueryData(sessionQueries.state.queryKey);
-  if (!state) throw new Error("Sessions state was not cached");
+function readCatalog(queryClient: QueryClient): SessionCatalog {
+  const state = queryClient.getQueryData(sessionQueries.catalog.queryKey);
+  if (!state) throw new Error("The session catalog was not cached");
   return state;
 }
 
 function readSession(queryClient: QueryClient): Session {
-  const cachedSession = readSessionsState(queryClient).sessions[0];
+  const cachedSession = readCatalog(queryClient).sessions[0];
   if (!cachedSession) throw new Error("Session was not cached");
   return cachedSession;
 }

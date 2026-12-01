@@ -11,6 +11,7 @@ import {
   Trash2,
   UserMinus,
 } from "lucide-react";
+import { AgentEditor } from "@channels/components/agents/AgentEditor";
 import { AgentItem } from "@channels/components/agents/AgentItem";
 import {
   channelArtifactsNewestFirst,
@@ -21,11 +22,15 @@ import {
   type ChannelRoutine,
 } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
+import { OpenFileDialog } from "@files/components/browser/OpenFileDialog";
+import { useRevealFile } from "@files/useRevealFile";
 import { ArtifactPill } from "@sessions/components/outputs/ArtifactPill";
-import { SessionMetadataBadges } from "@sessions/components/location/SessionMetadataBadges";
+import { SessionLocationBadge } from "@sessions/components/location/SessionLocationBadge";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Checklist } from "@/shared/ui/checklist";
+import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfirmationDialog";
+import { openDialog } from "@/shared/dialogs/DialogHost";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,24 +54,16 @@ export function ChannelOverviewContent({
   channel,
   artifacts,
   routines,
-  onArtifactOpen,
-  onEditMember,
-  onRemoveMember,
-  onAddAgent,
-  onBrowseDirectory,
-  onPreviewOpen,
+  onDismiss,
 }: {
   channel: Channel;
   artifacts: ChannelArtifact[];
   routines: ChannelRoutine[];
-  onArtifactOpen: (artifact: ChannelArtifact) => void;
-  onEditMember: (member: ChannelMember) => void;
-  onRemoveMember: (member: ChannelMember) => void;
-  onAddAgent: () => void;
-  onBrowseDirectory: () => void;
-  onPreviewOpen: () => void;
+  /** Runs before an action that leaves the overview, so a sheet gets out of its way. */
+  onDismiss: () => void;
 }) {
-  const { lead, members, agents, presence } = useChannelPane();
+  const { lead, members, agents, presence, mention } = useChannelPane();
+  const revealFile = useRevealFile();
   // Removing an artifact unshares it from the channel; the file stays.
   const { mutate: removeArtifact } = useMutation(channelMutations.removeArtifact(channel.id));
   const [inProgressOnly, setInProgressOnly] = useState(false);
@@ -83,9 +80,42 @@ export function ChannelOverviewContent({
       Object.values(presence).some((agent) => agent.state === "waiting" && agent.wakeAt),
   );
   const taskItems = channelTaskItems(
-    { tasks: channel.tasks, owners: agents, artifacts, onArtifactOpen },
+    { tasks: channel.tasks, owners: agents, artifacts, onArtifactOpen: openArtifact },
     now,
   );
+
+  function openArtifact(artifact: ChannelArtifact) {
+    onDismiss();
+    revealFile(artifact.file);
+  }
+
+  function addAgent() {
+    onDismiss();
+    mention();
+  }
+
+  function browseDirectory() {
+    onDismiss();
+    openDialog((dialog) => <OpenFileDialog {...dialog} directory={channel.directory} />);
+  }
+
+  function editMember(member: ChannelMember) {
+    onDismiss();
+    openDialog((dialog) => <AgentEditor {...dialog} agent={member} />);
+  }
+
+  function removeMember(member: ChannelMember) {
+    onDismiss();
+    openDialog((dialog) => (
+      <DestructiveConfirmationDialog
+        {...dialog}
+        title={`Remove ${member.name}?`}
+        description={`This removes ${member.name} from #${channel.name} and deletes their private channel session. Their messages and reactions remain attributed to Deleted agent.`}
+        confirmLabel="Remove"
+        mutation={channelMutations.removeMember(member.id)}
+      />
+    ));
+  }
 
   return (
     <ScrollableFade axis="vertical" rootClassName="min-h-0 flex-1 bg-panel">
@@ -103,13 +133,13 @@ export function ChannelOverviewContent({
               type="button"
               aria-label={`Browse ${channel.directory}`}
               className="flex max-w-full rounded-full outline-none transition-opacity hover:opacity-75 focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={onBrowseDirectory}
+              onClick={browseDirectory}
             >
-              <SessionMetadataBadges cwd={channel.directory} />
+              <SessionLocationBadge cwd={channel.directory} />
             </button>
           )}
           {channel.preview && (
-            <WorkspacePreview preview={channel.preview} variant="row" onOpen={onPreviewOpen} />
+            <WorkspacePreview preview={channel.preview} variant="row" onOpen={onDismiss} />
           )}
         </div>
 
@@ -134,14 +164,11 @@ export function ChannelOverviewContent({
                   now={now}
                   action={
                     <RowMenu name={member.name}>
-                      <DropdownMenuItem onClick={() => onEditMember(member)}>
+                      <DropdownMenuItem onClick={() => editMember(member)}>
                         <Pencil /> Edit member
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => onRemoveMember(member)}
-                      >
+                      <DropdownMenuItem variant="destructive" onClick={() => removeMember(member)}>
                         <UserMinus /> Remove from channel
                       </DropdownMenuItem>
                     </RowMenu>
@@ -155,7 +182,7 @@ export function ChannelOverviewContent({
           <button
             type="button"
             className="flex w-full items-center gap-2.5 py-1 text-left text-xs text-muted-foreground hover:text-foreground"
-            onClick={onAddAgent}
+            onClick={addAgent}
           >
             <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-dashed border-current/40">
               <Plus className="size-3" />
@@ -194,7 +221,7 @@ export function ChannelOverviewContent({
                       <RelativeTime className="text-muted-foreground" date={artifact.sharedAt} />
                     }
                     className="min-w-0 flex-1 text-foreground"
-                    onClick={() => onArtifactOpen(artifact)}
+                    onClick={() => openArtifact(artifact)}
                   />
                   <RowMenu name={artifact.title}>
                     <DropdownMenuItem

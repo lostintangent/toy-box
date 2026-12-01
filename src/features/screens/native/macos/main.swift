@@ -69,8 +69,9 @@ func cornerRadius(_ pixels: UnsafeRawPointer, width: Int) -> Int {
     return run == 0 ? 0 : Int((Double(run) + 0.5 + Double(run).squareRoot()).rounded(.up))
 }
 
-/// Encodes captured pixels as JPEG. Anything see-through flattens to white, the encoder's
-/// fastest path; any other color costs milliseconds more per frame.
+/// Encodes captured pixels as JPEG, the only format macOS encodes fast enough for live frames.
+/// Formats that keep transparency measured 4–20× slower. Anything see-through flattens to white,
+/// the encoder's fastest path; any other color costs milliseconds more per frame.
 func jpeg(_ image: CGImage, quality: Double) throws -> Data {
     let data = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
@@ -493,6 +494,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         }
     }
 
+    /// The process start time keeps a saved window ID from following a reused PID.
     private func sourceID(_ window: SCWindow) -> String? {
         guard let pid = window.owningApplication?.processID else { return nil }
         var info = proc_bsdinfo()
@@ -529,7 +531,8 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         throw ScreenFailure(message: "Screen is unavailable. Its display or window may have closed.")
     }
 
-    /// A JPEG thumbnail of a screen, no more than `size` pixels on either side.
+    /// A JPEG thumbnail of a screen, no more than `size` pixels on either side. It sends no corner
+    /// radius, since at card size a window's corners are a few pixels, mostly under the card's own.
     private func thumbnail(of target: ScreenTarget, size: Double, quality: Double) async throws -> Data {
         let filter = target.filter
         let bounds = filter.contentRect.size

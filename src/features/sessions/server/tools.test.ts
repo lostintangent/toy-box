@@ -145,7 +145,7 @@ describe("SDK coordination tools", () => {
       content: "Please review this",
       model: undefined,
     });
-    expect(JSON.parse(String(result))).toEqual({ disposition: "queued" });
+    expect(result).toEqual({ disposition: "queued" });
   });
 });
 
@@ -159,7 +159,7 @@ describe("SDK session title tool", () => {
       "toy-box-caller",
       "Terminal Reconnect Scrollback",
     );
-    expect(JSON.parse(String(result))).toEqual({ applied: true });
+    expect(result).toEqual({ applied: true });
   });
 });
 
@@ -169,10 +169,7 @@ describe("SDK lifecycle tools", () => {
 
     const result = await tool?.handler?.({ prompt: "Start a durable investigation" }, context);
 
-    const { sessionId, opened } = JSON.parse(String(result)) as {
-      sessionId: string;
-      opened: boolean;
-    };
+    const { sessionId, opened } = result as { sessionId: string; opened: boolean };
     expect(z.uuid().safeParse(sessionId).success).toBe(true);
     expect(opened).toBe(false);
     expect(createSessionMock).toHaveBeenCalledWith(
@@ -201,7 +198,7 @@ describe("SDK lifecycle tools", () => {
       context,
     );
 
-    expect(JSON.parse(String(result))).toEqual({
+    expect(result).toEqual({
       sessionId: createSessionMock.mock.calls[0]?.[0],
       opened: true,
     });

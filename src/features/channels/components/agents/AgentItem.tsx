@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Bell, SquareTerminal } from "lucide-react";
 import type { ChannelAgent } from "@channels/model";
 import type { ChannelAgentPresence } from "@channels/model/presence";
-import { SessionPreview, useSessionPreview } from "@sessions/components/SessionPreview";
+import { SessionPreview } from "@sessions/components/SessionPreview";
 import { useChannelPane } from "../pane/ChannelPaneContext";
 import { clockFormatter } from "@/shared/ui/clock-time";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
@@ -22,19 +22,16 @@ export function AgentItem({
   now: number;
   action?: ReactNode;
 }) {
-  const preview = useSessionPreview();
   const presence = useChannelPane().presence[agent.id] ?? { state: "idle" };
   const detail = presenceDetail(presence, agent.role);
 
   return (
     <div role="listitem" className="flex min-w-0 items-center gap-2.5 py-1 text-left">
-      <SessionPreview sessionId={agent.id} side="left" sideOffset={10} {...preview}>
+      <SessionPreview sessionId={agent.id} side="left" sideOffset={10}>
         <button
           type="button"
           aria-label={`Preview ${agent.name}'s session`}
           title={`Preview ${agent.name}'s session`}
-          onMouseEnter={preview.onMouseEnter}
-          onMouseLeave={preview.onMouseLeave}
           className="relative shrink-0 rounded-full"
         >
           <AgentAvatar agent={agent} className="size-6" />

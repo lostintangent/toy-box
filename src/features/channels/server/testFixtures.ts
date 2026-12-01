@@ -19,7 +19,11 @@ export function channelAgent(
     sessionId,
     ephemeral: false,
     name,
-    metadata: { seenThrough: 0 },
+    // A lead's model belongs to its Channel, while every member keeps its own.
+    metadata:
+      sessionId === channelId
+        ? { seenThrough: 0 }
+        : { seenThrough: 0, model: { provider: "copilot", name: "gpt-5.5" } },
   };
 }
 

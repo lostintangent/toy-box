@@ -10,7 +10,7 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
 
 - **Supports GitHub Copilot, OpenAI Codex, and Claude Code:** Use an installed CLI with its existing login. Choose the provider in the model picker; sessions, tools, skills, and workflows share the same workspace.
 
-- **Live, multi-device sessions:** Start or resume work from desktop or mobile, watch and steer it from every connected client, answer agent questions, manage queued follow-ups, and pin important sessions.
+- **Live, multi-device sessions:** Start or resume work from desktop or mobile, watch and steer it from every connected client, answer agent questions, manage queued follow-ups, and pin important sessions or archive finished ones.
 
 - **Mac and iPhone apps:** Native clients for your channels, with push notifications, Lock Screen replies, a Needs You widget, and Live Activities, all connected to your own servers.
 
@@ -18,13 +18,13 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
 
 - **Multi-pane workspace:** Open up to four sessions, local files, artifacts, apps, terminals, or agent-provided canvases together, with live previews and an adaptive mobile layout.
 
-- **Screen sharing:** View and control the host's displays and windows from any client, and let agents put a running app in front of you as a channel's preview.
+- **Screen sharing:** View and control the host's displays and windows from any client, and let agents put a running app in front of you as a channel's preview. macOS only.
 
 - **Multi-agent orchestration:** Delegate parallel work to child sessions and use the floating Hyper workspace for a dedicated orchestration thread.
 
 - **Agent channels:** Create channel-specific teammates with distinct roles, then collaborate through messages, reactions, statuses, screenshots, and shared artifacts.
 
-- **Peer servers:** Your other Toy Box Macs on the same tailnet find each other automatically, and the channel leads on any two can find and message each other. Each server has its own name, editable from any client.
+- **Peer servers:** Your other Toy Box servers on the same tailnet find each other automatically, and the channel leads on any two can find and message each other. Each server has its own name, editable from any client.
 
 - **Collaborative artifacts:** Browse and edit code, Markdown, HTML, JSON, and SVG alongside the agent, or use structured briefs to review and launch consequential work.
 
@@ -40,9 +40,18 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
    - [GitHub Copilot CLI](https://github.com/github/copilot)
    - [Codex CLI](https://developers.openai.com/codex/cli/)
    - [Claude Code](https://code.claude.com/docs/en/setup)
-1. Install Toy Box: `npm install -g @lostintangent/toy-box` (or `bun ...`, etc.)
+1. Install Toy Box with your platform's package (or `bun ...`, etc.):
+
+   | Platform              | Install command                                     |
+   | --------------------- | --------------------------------------------------- |
+   | macOS (Apple silicon) | `npm install -g @lostintangent/toy-box`             |
+   | Linux or WSL2 (x64)   | `npm install -g @lostintangent/toy-box-linux-x64`   |
+   | Linux or WSL2 (Arm64) | `npm install -g @lostintangent/toy-box-linux-arm64` |
+
+   Linux needs a glibc distribution, such as Ubuntu, Debian, or Fedora. WSL2 support is in preview. Keep your WSL projects in the Linux filesystem rather than under `/mnt/c`, where edits made from Windows don't reach Toy Box's live file views. On WSL2, open `http://localhost:3000` in a Windows browser, and install Tailscale on Windows and run `tailscale serve` (below) there rather than inside WSL.
+
 1. Start the agent server: `toy-box`, which will open the web client in your browser
-1. Run `caffeinate` (or `caffeinate -d`) to keep your agents running
+1. On macOS, run `caffeinate` (or `caffeinate -d`) to keep your agents running
 
 Optional, but recommended:
 

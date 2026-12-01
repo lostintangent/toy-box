@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildScreenNative } from "./build";
+import { buildScreenNative, SCREEN_NATIVE_SUPPORTED } from "./build";
 
-test.skipIf(process.platform !== "darwin" || process.arch !== "arm64")(
+test.skipIf(!SCREEN_NATIVE_SUPPORTED)(
   "native block and dirty-bound comparisons preserve baseline-relative updates",
   async () => {
     const directory = await mkdtemp(join(tmpdir(), "toy-box-screen-pixels-"));

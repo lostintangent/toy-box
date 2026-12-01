@@ -5,7 +5,7 @@ import {
   updateServers,
   updateSettings as requestSettingsUpdate,
 } from "./server/functions";
-import { areSettingsEqual, CATALOG_SETTINGS, type Settings } from "./model/config/settings";
+import { areSettingsEqual, type Settings } from "./model/config/settings";
 import type { DraftKey } from "./model/state/drafts";
 import { workspaceQueries } from "./queries";
 import { applyWorkspaceEvent } from "./sync";
@@ -51,9 +51,9 @@ export function updateWorkspaceSetting<Key extends keyof Settings>(
 
   const settings = { ...workspace.settings, [key]: value };
   if (areSettingsEqual(workspace.settings, settings)) return;
-  // Catalog membership depends on persisted providers and pins. Publish those
-  // preferences after saving so their refetch sees the accepted selection.
-  const changesCatalog = CATALOG_SETTINGS.includes(key);
+  // Catalog membership depends on persisted providers. Publish that preference
+  // after saving so its refetch sees the accepted selection.
+  const changesCatalog = key === "disabledProviders";
   if (!changesCatalog) applyWorkspaceEvent(queryClient, { type: "settings.changed", settings });
 
   void requestSettingsUpdate({ data: { [key]: value } })

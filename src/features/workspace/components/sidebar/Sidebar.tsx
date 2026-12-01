@@ -1,7 +1,6 @@
 import { AutomationPanel } from "@automations/components/AutomationPanel";
 import { cn } from "@/shared/utils";
 import type { Session } from "@sessions/model";
-import type { SessionFilters } from "@sessions/components/sidebar/sessionFilters";
 import { AppsPanel } from "@apps/components/AppsPanel";
 import { SidebarHeader } from "./SidebarHeader";
 import { SidebarFooter } from "./SidebarFooter";
@@ -26,8 +25,8 @@ function layerClass(visible: boolean): string {
 }
 
 export type SidebarProps = {
-  filter: SessionFilters;
-  onFilterChange: (value: SessionFilters) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
 
   sessions: Session[];
   emptyMessage?: string;
@@ -52,8 +51,8 @@ export type SidebarProps = {
  * whole screen and never collapses.
  */
 export function Sidebar({
-  filter,
-  onFilterChange,
+  query,
+  onQueryChange,
 
   sessions,
   emptyMessage,
@@ -67,6 +66,7 @@ export function Sidebar({
   // outside its two layouts, and only it has a rail for them to head and foot.
   const [isCollapsed] = useLayoutPref("sidebarCollapsed");
   const collapsed = !!collapsible && isCollapsed;
+  const [showArchived] = useLayoutPref("showArchived");
 
   // A sidebar that can't collapse fills a phone's screen, so it expands one panel at a time.
   const [expandedPanels, setExpandedPanels] = useLayoutPref("panels");
@@ -103,17 +103,23 @@ export function Sidebar({
       >
         <SidebarHeader
           leadingSlot={collapsible ? <ActionSpacer /> : undefined}
-          filter={filter}
-          onFilterChange={onFilterChange}
-          sessionCount={sessions.length}
+          query={query}
+          onQueryChange={onQueryChange}
+          sessionCount={sessions.filter(({ group }) => group !== "archived").length}
         />
 
         <div className="min-h-0 min-w-0 flex flex-col bg-panel">
-          <SessionList className="px-3 py-2" sessions={sessions} emptyMessage={emptyMessage} />
+          <SessionList
+            className="px-3 py-2"
+            sessions={sessions}
+            emptyMessage={emptyMessage}
+            showArchived={showArchived}
+          />
 
           <ChannelsPanel
             isExpanded={panels.channels ?? false}
             onExpandedChange={(expanded) => setPanelExpanded("channels", expanded)}
+            showArchived={showArchived}
           />
 
           <AppsPanel

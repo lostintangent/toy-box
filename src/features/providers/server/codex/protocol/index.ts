@@ -1,4 +1,4 @@
-// Generated from codex-cli 0.170.0 (experimental app-server schema).
+// Generated from codex-cli 0.172.0 (experimental app-server schema).
 // OpenAI Codex, Apache-2.0: https://github.com/openai/codex
 // Regenerate using ./generate.ts. Do not edit wire types by hand.
 /* oxlint-disable typescript/no-redundant-type-constituents -- Upstream unions list known variants beside open fallbacks. */
@@ -162,13 +162,17 @@ export type InputModality = "text" | "image" | "audio";
 export type ReasoningEffort = string;
 
 /**
- * Caller-specific explicit access programs advertised by model discovery.
+ * Caller-specific access programs and Daybreak availability from model discovery.
  */
 export type ModelAccessPrograms = {
   /**
    * Accepted explicit selections.
    */
   cyber: Array<CyberAccessProgram>;
+  /**
+   * Server-resolved Daybreak availability for this caller and model.
+   */
+  daybreakAvailability: DaybreakAvailability;
 };
 
 /**
@@ -176,6 +180,15 @@ export type ModelAccessPrograms = {
  * Authorization and model-tier restrictions remain server-owned.
  */
 export type CyberAccessProgram = "standard" | "daybreakBlue" | "daybreakRed";
+
+/**
+ * Server-resolved Daybreak availability for this caller and model.
+ */
+export type DaybreakAvailability =
+  | "available"
+  | "enrollmentRequired"
+  | "unavailableForModel"
+  | "default";
 
 export type ModelAvailabilityNux = { message: string };
 
@@ -502,6 +515,12 @@ export type ThreadListParams = {
    */
   limit?: number | null;
   /**
+   * Restrict results to up to 100 thread IDs before pagination. Omit or send null
+   * for unrestricted results. An empty list matches nothing. Exclusions still apply.
+   * Repeat the same IDs on each page. The local store uses indexed metadata for this filter.
+   */
+  includedThreadIds?: Array<string> | null;
+  /**
    * Thread IDs to exclude before applying the result limit. Up to 100
    * entries; invalid IDs or a larger list are rejected, never truncated.
    * Send the same exclusions on each page. Omitted, null, or empty means no exclusions.
@@ -552,9 +571,8 @@ export type ThreadListParams = {
    */
   cwd?: string | Array<string> | null;
   /**
-   * If true, return from the state DB without scanning JSONL rollouts to
-   * repair thread metadata. Omitted or false preserves scan-and-repair
-   * behavior.
+   * If true, the local store returns indexed metadata without scanning JSONL rollouts
+   * for repairs. Requests with `includedThreadIds` always use indexed metadata.
    */
   useStateDbOnly?: boolean;
   /**
@@ -750,6 +768,11 @@ export type Thread = {
    * Saved Daybreak choice, independent of turn execution. Null if unset.
    */
   daybreakEnabled: boolean | null;
+  /**
+   * Whether the live thread joined the Daybreak propagation experiment at startup.
+   * Null when only stored metadata is available. Older servers can omit this field.
+   */
+  daybreakProgramPropagationEnrolled: boolean | null;
   /**
    * Only populated on `thread/resume`, `thread/fork`, and `thread/read`
    * (when `includeTurns` is true) responses.
@@ -964,6 +987,10 @@ export type ThreadItem = {
       type: "mcpToolCall";
       id: string;
       server: string;
+      /**
+       * Registration scope, not necessarily the server's execution environment.
+       */
+      environmentId: string | null;
       tool: string;
       status: McpToolCallStatus;
       arguments: JsonValue;
@@ -1316,6 +1343,9 @@ export type CodexErrorInfo =
   | "contextWindowExceeded"
   | "sessionBudgetExceeded"
   | "usageLimitExceeded"
+  | "apiKeySpendLimitExceeded"
+  | "projectSpendLimitExceeded"
+  | "organizationSpendLimitExceeded"
   | "rateLimitExceeded"
   | "flexUnavailable"
   | "serverOverloaded"
@@ -1323,6 +1353,7 @@ export type CodexErrorInfo =
   | "policyCapacityUnavailable"
   | "inferenceHookDenied"
   | "cyberPolicy"
+  | "bioPolicy"
   | "misalignmentPolicyViolation"
   | "tooManyDenials"
   | { httpConnectionFailed: { httpStatusCode: number | null } }
@@ -1432,6 +1463,11 @@ export type ThreadStartParams = {
    * or grant access. Not supported for ephemeral threads.
    */
   daybreakEnabled?: boolean | null;
+  /**
+   * False opts this new root out of Daybreak propagation unless managed policy
+   * requires it. Omitted, null, or true uses the configured enrollment rule.
+   */
+  daybreakProgramPropagationEnrolled?: boolean | null;
   /**
    * Optional sticky environments for this thread.
    *

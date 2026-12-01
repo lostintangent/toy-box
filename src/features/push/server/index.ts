@@ -25,6 +25,8 @@ type Topic = {
 };
 type TopicListener = (topic: string, active: boolean) => void;
 type BadgeSource = { topics: readonly string[]; count: () => Promise<number | undefined> };
+// Feature startups run concurrently, so the badge source outlives any one service, and each new
+// service installs it before loading subscriptions.
 const runtime = getProcessValue<{
   service?: PushService;
   listeners: Set<TopicListener>;
@@ -165,6 +167,8 @@ export class PushService {
 
   private async reload(): Promise<void> {
     if (this.stopped) return;
+    // Apple ends a Live Activity eight hours after it starts. Expiry is checked here, so it can lag
+    // by one tick.
     await this.store.expire(this.now() - 8 * 3600);
     const subscriptions = await this.store.subscriptions();
     if (this.stopped) return;
@@ -191,6 +195,7 @@ export class PushService {
     for (const key of this.badgeSent.keys()) if (!active.has(key)) this.badgeSent.delete(key);
   }
 
+  /** An alert makes one attempt, unlike Activity updates and badges, which catch up later. */
   private async notify(topic: string, event: NotificationEvent, createdAt: number): Promise<void> {
     if (this.stopped) return;
     for (const subscription of await this.store.subscriptions()) {
@@ -212,6 +217,8 @@ export class PushService {
     return `${subscription.registrationID}:${subscription.environment}:${subscription.token}`;
   }
 
+  /** Badges go once to each install's device token across its notification topics, never to a Live
+   *  Activity, so turning off every notification topic stops badges. */
   private badgeSubscriptions(
     subscriptions = [...this.topics.values()].flatMap((topic) => topic.subscriptions),
   ): Map<string, TopicSubscription> {
@@ -232,10 +239,14 @@ export class PushService {
     return count;
   }
 
+  /** Badge-only pushes carry the count, including zero. Alerts never do, so one the phone's
+   *  notification service delays can't restore an older count. Only a successful send records an
+   *  address's count, so a failure catches up on the next publication, reload or tick. */
   private async badges(): Promise<void> {
     if (this.stopped || !this.badgeSubscriptions().size) return;
     const badge = await this.badgeCount();
     if (badge === undefined || this.stopped) return;
+    // Re-read subscriptions once the count resolves, so an opt-out meanwhile can't restore a badge.
     for (const [key, subscription] of this.badgeSubscriptions(await this.store.subscriptions())) {
       if (this.stopped) return;
       if (this.badgeSent.get(key) === badge) continue;
@@ -260,6 +271,8 @@ export class PushService {
         previous = current.sent;
       if (!event) continue;
       const value = JSON.stringify(event.value);
+      // An unchanged Activity refreshes after five minutes, so with the five-minute tick it hears
+      // from the server within ten, before its fifteen-minute stale date.
       if (
         !event.ending &&
         previous?.value === value &&
@@ -269,6 +282,7 @@ export class PushService {
         continue;
       const payload = updatePayload(event, this.now());
       if (!payload) continue;
+      // Apple budgets high-priority Activity updates, so only endings and new attention spend one.
       const priority =
         event.ending || (event.attention !== undefined && event.attention !== previous?.attention)
           ? 10
@@ -285,11 +299,14 @@ export class PushService {
           payload,
         });
         if (sent && event.ending) {
+          // Only the token that ended, so a replacement subscribed meanwhile survives.
           await this.store.unsubscribe(subscription.registrationID, topic, subscription.token);
           ended = true;
         }
         delivered ||= sent;
       }
+      // Any success advances the topic, so one failing install can't spend a healthy Activity's
+      // priority budget on retries. If every send failed, the next flush or tick retries.
       if (delivered && !event.ending)
         current.sent = { value, at: this.now(), attention: event.attention };
     }
@@ -301,6 +318,8 @@ export class PushService {
       const { status, reason } = await this.sender.send(message);
       if (status === 200) return true;
       console.error("APNs rejected push:", status, reason);
+      // Only Apple's verdict on a token prunes it. Credential failures, the relay's own 404 or
+      // Cloudflare 5xx, and transport errors leave subscriptions alone.
       if (status === 410 || (status === 400 && reason === "BadDeviceToken")) {
         await this.store.pruneToken(message);
         await this.reload();

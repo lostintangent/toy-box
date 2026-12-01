@@ -548,7 +548,7 @@ export function flowExhibit(document: BriefDocument, id: string): FlowExhibit {
   throw new Error(`Missing flow exhibit ${id}`);
 }
 
-export function sharedRenderingFlow(): FlowExhibit {
+function sharedRenderingFlow(): FlowExhibit {
   return {
     id: "shared-rendering-flow",
     title: "See both rendering routes",

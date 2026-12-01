@@ -5,7 +5,8 @@ import crossws from "crossws/adapters/bun";
  * Serves `/socket` during development. Nitro serves it in production, but in development
  * it upgrades sockets through crossws's Node adapter, which refuses to run on Bun. So this
  * plugin listens with Bun itself, in Vite's process alongside RPC and agent tools, and
- * Vite proxies `/socket` to it. It installs no signal handlers: Nitro owns Ctrl+C.
+ * Vite proxies `/socket` to it. It uses `Bun.serve` rather than srvx, whose SIGINT handler would
+ * close only this listener and leave Vite running: Nitro owns Ctrl+C.
  *
  * Delete this plugin, and enable Nitro's `features.websocket` in development too, once
  * crossws's Node adapter accepts Bun's `node:http` upgrades. Only its environment check

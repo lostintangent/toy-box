@@ -20,7 +20,7 @@ const messages: Message[] = [
     content: "Build it",
     attachments: [{ mimeType: "image/png", base64: "aW1hZ2U=" }],
   },
-  { role: "system", content: { type: "channel_message", senderName: "Teammate" } },
+  { role: "system", content: { label: "Message from Teammate" } },
   { role: "assistant", content: "I'll inspect it.", toolCalls: [tool] },
   { role: "assistant", content: "", toolCalls: [tool] },
   { role: "assistant", content: "", toolCalls: [tool, question] },

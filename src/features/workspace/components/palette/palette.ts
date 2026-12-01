@@ -3,7 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import type { Command } from "@/shared/commands/command";
 import type { SearchMatch } from "@/shared/commands/search";
 import type { ModelConfiguration } from "@providers/model";
-import type { SessionLocation } from "@sessions/model";
+import type { Session, SessionLocation } from "@sessions/model";
 import type { SessionsActivity } from "@sessions/model/activity";
 
 // The palette is a stack of pages over one search field: the workspace at its root, and pages it
@@ -124,20 +124,12 @@ export function rankReadyForYou<C extends { attention?: string }>(candidates: re
 
 /**
  * The sessions worth reaching for before searching, each in the first section that claims it:
- * those running, those pinned, and the most recent of the rest that aren't already open.
- * `sessions` are newest first, and exclude those already ready for you.
+ * those running, those pinned, and the most recent of the rest that aren't already open. Archived
+ * sessions are left out. `sessions` are newest first, and exclude those already ready for you.
  */
-export function triageSessions<S extends { id: string }>(
+export function triageSessions<S extends Pick<Session, "id" | "group">>(
   sessions: readonly S[],
-  {
-    activities,
-    pinnedIds,
-    openIds,
-  }: {
-    activities: Readonly<SessionsActivity>;
-    pinnedIds: readonly string[];
-    openIds: readonly string[];
-  },
+  { activities, openIds }: { activities: Readonly<SessionsActivity>; openIds: readonly string[] },
 ) {
   const open = new Set(openIds);
   const claimed = new Set<string>();
@@ -147,15 +139,15 @@ export function triageSessions<S extends { id: string }>(
     return taken;
   };
   const status = (session: S) => activities[session.id]?.status;
+  const listed = sessions.filter(({ group }) => group !== "archived");
 
   const running = claim(
-    sessions.filter((session) => status(session) === "running" || status(session) === "background"),
+    listed.filter((session) => status(session) === "running" || status(session) === "background"),
     TRIAGE_LIMIT,
   );
-  const sessionsById = new Map(sessions.map((session) => [session.id, session]));
-  const pinned = claim(pinnedIds.flatMap((id) => sessionsById.get(id) ?? []));
+  const pinned = claim(listed.filter(({ group }) => group === "pinned"));
   const recent = claim(
-    sessions.filter(({ id }) => !open.has(id)),
+    listed.filter(({ id }) => !open.has(id)),
     TRIAGE_LIMIT,
   );
 

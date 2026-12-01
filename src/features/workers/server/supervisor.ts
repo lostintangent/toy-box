@@ -23,6 +23,7 @@ export type WorkerSpawn<Owner extends WorkerOwner = WorkerOwner, Value = void> =
   Pick<Worker, "name"> & {
     metadata?: unknown;
     owner: Owner;
+    /** A trusted owner may share its own ID, as a Channel does with its lead. */
     sessionId?: string;
     retention: WorkerRetention;
     /** Persist ownership with an owner-specific admission, before execution starts. */
@@ -46,6 +47,8 @@ export function spawnWorker<Owner extends WorkerOwner, Value>(
   const worker = createWorker(
     {
       ...input.owner,
+      // A retention callback can't outlive this process, so its Worker persists as durable,
+      // and its owner recognizes interrupted work because the Worker is no longer active.
       ephemeral: retention === "ephemeral",
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
@@ -106,6 +109,8 @@ export function spawnWorker<Owner extends WorkerOwner, Value>(
       signal.throwIfAborted();
     } catch (error) {
       if (signal.aborted) {
+        // A canceled Worker that never started has nothing to keep. A started durable one stays
+        // for follow-up, like any stopped session.
         if (!started || worker.ephemeral) return cleanUpFailedSpawn(sessionId, signal.reason);
         throw signal.reason;
       }
@@ -144,6 +149,7 @@ async function applyRetention(
   if (typeof retention === "function") {
     const worker = await new WorkerDatabase(await getStateDatabase()).get(sessionId);
     signal.throwIfAborted();
+    // Ownership went with a Session deleted during the run, so nothing is left to retain.
     if (!worker) return;
     retain = await retention(worker, completion);
   }

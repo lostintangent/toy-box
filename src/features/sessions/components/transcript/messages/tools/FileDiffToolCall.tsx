@@ -2,7 +2,7 @@ import { startTransition, useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import type { HighlightToken } from "streamdown";
 import { HighlightedTokens, highlightCode } from "@/shared/syntaxHighlight";
-import type { ToolCallProps } from "./types";
+import type { ToolCallProps } from "./ToolCallMessage";
 import { useCurrentSession } from "../../../CurrentSessionContext";
 import {
   computeFileDiffStats,

@@ -1,6 +1,7 @@
 import type { JSONType } from "zod";
 import type { WorkspaceFile } from "@files/model";
 import type { Preview } from "@/shared/preview";
+import type { EntityGroup } from "@/shared/entityGroup";
 import type { ModelConfiguration } from "@providers/model";
 import type { Attachment } from "@/shared/attachments/model";
 import type { SessionSystemMessage } from "./systemMessages";
@@ -29,6 +30,8 @@ export type Session = {
   /** Initial artifact, supplied as the first turn's subject. */
   artifactPath?: string;
   worktree?: SessionWorktree;
+  /** Absent or null when each client groups the session itself. Pinned sessions stay warm to open. */
+  group?: EntityGroup;
 };
 
 export type { SessionSystemMessage } from "./systemMessages";
@@ -51,7 +54,7 @@ export type SessionOwnership =
   | { type: "automation" }
   | { type: "worker"; parentSessionId: string | null };
 
-export type SessionsState = {
+export type SessionCatalog = {
   sessions: Session[];
   /** Durable ownership can precede, and outlive recreation of, a backing session. */
   ownership: Record<string, SessionOwnership>;
@@ -123,6 +126,9 @@ export type SessionState = {
   /** Line counts of the session's successful top-level edits and patches, keyed
    *  without a cwd so each reader resolves them against its own. */
   diff?: FileDiffStats;
+  /** Input waiting behind the turn. A message enters once and only its status moves after that:
+   *  `queued` while cancellable, `submitting` while its provider call is in flight, and
+   *  `submitted` until the provider echoes it. */
   queuedMessages: Array<SessionMessage & { status: "queued" | "submitting" | "submitted" }>;
   model?: ModelConfiguration;
   /** Reported while the provider runs; native histories do not retain it. */
@@ -179,11 +185,15 @@ export type SessionMessage =
     })
   | (Omit<SystemMessage, "clientId" | "timestamp"> & {
       clientId: string;
+      /** What the agent receives in place of the displayed content. */
+      prompt: string;
+      /** A deferred message collapses into a queued one with the same key. */
+      coalesceKey?: string;
       immediate?: true;
     });
 
-/** Provider-native child activity nested under its spawning agent tool call. */
-export type SubagentActivity = {
+/** A child agent's provider-native transcript, nested under the agent tool call that spawned it. */
+export type SubagentTranscript = {
   content?: string;
   model?: ModelConfiguration;
   reasoningContent?: string;
@@ -219,7 +229,7 @@ export type ToolCall = {
     /** Images the tool produced, such as native image generation. */
     attachments?: Attachment[];
   };
-  subagent?: SubagentActivity;
+  subagent?: SubagentTranscript;
   question?: SessionQuestion;
 };
 

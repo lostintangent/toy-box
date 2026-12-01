@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Pin } from "lucide-react";
+import type { EntityGroup } from "@/shared/entityGroup";
 import { Button } from "@/shared/ui/button";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
@@ -15,6 +16,8 @@ export type SidebarListItemProps = Omit<
   titleContent?: ReactNode;
   titleControl?: ReactNode;
   icon?: ReactNode;
+  /** A pinned item shows the pin beside its title. */
+  group?: EntityGroup;
   time?: ReactNode;
   badge?: ReactNode;
   menuItems: ReactNode;
@@ -70,13 +73,11 @@ export function SidebarListItem({
 
 export function SidebarListItemLayout({
   isActive,
-  isHighlighted = false,
   className,
   action,
   children,
 }: {
   isActive: boolean;
-  isHighlighted?: boolean;
   className?: string;
   action: ReactNode;
   children: ReactNode;
@@ -96,9 +97,8 @@ export function SidebarListItemLayout({
         "flex items-center justify-between rounded-lg px-2 py-2 transition-colors [--surface-background:var(--color-panel)]",
         isActive
           ? "bg-(--surface-background) ring-1 ring-border/70 [--surface-background:color-mix(in_srgb,var(--color-foreground)_24%,var(--color-panel))]"
-          : isHighlighted
-            ? "bg-(--surface-background) [--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))]"
-            : "hover:bg-(--surface-background) hover:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))]",
+          : // An open preview card keeps its row highlighted while the pointer is inside it.
+            "hover:bg-(--surface-background) hover:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))] has-[[data-slot=preview-card-trigger][data-popup-open]]:bg-(--surface-background) has-[[data-slot=preview-card-trigger][data-popup-open]]:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))]",
         className,
       )}
     >
@@ -113,6 +113,7 @@ export function SidebarListItemButton({
   titleContent,
   titleControl,
   icon,
+  group,
   time,
   badge,
   isActive,
@@ -142,6 +143,7 @@ export function SidebarListItemButton({
           )}
         >
           {icon}
+          {group === "pinned" && <Pin className="size-3.5 shrink-0 text-accent" aria-hidden />}
           <span className="min-h-[1lh] shrink-0">{titleContent ?? title}</span>
         </ScrollableFade>
         {(time || badge) && (

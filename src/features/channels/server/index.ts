@@ -27,15 +27,18 @@ import {
   isChannelSystemMessage,
 } from "@channels/model";
 import { workspaceFileFromAbsolutePath } from "@files/server/paths";
-import { deliverSessionMessage, waitForSessions } from "@sessions/server/runtime";
-import type { SessionSystemMessage } from "@sessions/model";
+import {
+  deliverSystemMessage,
+  waitForSessions,
+  type SystemMessageInput,
+} from "@sessions/server/runtime";
 import type { Attachment } from "@/shared/attachments/model";
 import { getStateDatabase } from "@/server/database";
 import { NotFoundError, RefusalError } from "@/shared/server/http";
 import { broadcast } from "@workspace/server/events";
 import { deleteSavedDraft } from "@workspace/server/state/drafts";
-import { readSession } from "@sessions/server/state/sessions";
 import { deleteWorker, spawnWorker } from "@workers/server";
+import { getModelChoices } from "@providers/server";
 import { ChannelDatabase, catalogEntry, type ChannelChange } from "./database";
 import { deleteChannelFiles, storeChannelAttachments, storeChannelAvatar } from "./attachments";
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
@@ -55,10 +58,12 @@ export async function createChannelMember({
   ...profile
 }: CreateChannelMemberInput): Promise<ChannelMember> {
   const database = new ChannelDatabase(await getStateDatabase());
+  const model = profile.model ?? (await getModelChoices()).defaultModel;
+  if (!model) throw new Error("No session models are available. Check your provider login.");
   const { value: member } = await spawnWorker({
     owner: { type: "channel", channelId },
     name,
-    metadata: { seenThrough: 0, ...profile },
+    metadata: { seenThrough: 0, ...profile, model },
     retention: "durable",
     message: {
       content:
@@ -89,14 +94,6 @@ export async function updateChannelMember(
 ): Promise<ChannelMember> {
   const database = new ChannelDatabase(await getStateDatabase());
   const { agentId, ...update } = input;
-  if (update.model) {
-    const provider = (await readSession(agentId))?.provider?.id;
-    if (provider && update.model.provider !== provider) {
-      throw new RefusalError(
-        "A member's provider cannot change without losing its session history.",
-      );
-    }
-  }
   const change = await database.updateMember(agentId, update);
   publishChannelChange(change);
   return change.member;
@@ -157,8 +154,12 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.editChannel(input);
   publishChannelChange(change);
+  // A group alone commits no event, so only the catalog hears of it.
+  if (input.group !== undefined && change.events.length === 0) {
+    broadcast({ type: "channel.upserted", channel: catalogEntry(change.channel) });
+  }
   if (change.purposeChanged) {
-    void wakeQuietly(change.channel.id, { type: "channel_message", senderName: "the user" });
+    void wakeQuietly(change.channel.id, channelMessageWake("the user"));
   }
   return catalogEntry(change.channel);
 }
@@ -189,18 +190,10 @@ export async function removeChannelMember(agentId: string, actor: ChannelActor) 
   await deleteWorker(agentId);
 }
 
-/** The intrinsic lead is never a member. */
-export async function isChannelMember(channelId: string, agentId: string): Promise<boolean> {
+/** A member, reached only through its own Channel. The intrinsic lead is never a member. */
+export async function getChannelMember(channelId: string, agentId: string) {
   const member = await new ChannelDatabase(await getStateDatabase()).getMember(agentId);
-  return member?.channelId === channelId;
-}
-
-/** A started member's session fixes its provider; before that, its configured model suggests one. */
-export async function getChannelMemberProvider(channelId: string, agentId: string) {
-  const member = await new ChannelDatabase(await getStateDatabase()).getMember(agentId);
-  if (member?.channelId !== channelId) return undefined;
-  const session = (await readSession(agentId))?.provider?.id ?? null;
-  return session ?? member.model?.provider ?? null;
+  return member?.channelId === channelId ? member : undefined;
 }
 
 export async function markChannelRead(
@@ -262,7 +255,7 @@ export async function postChannelMessage(
       ? ([lead, ...members].find(({ id }) => id === sender.agentId)?.name ?? "an agent")
       : "the user";
   await Promise.all(
-    audience.map((member) => wakeQuietly(member.id, { type: "channel_message", senderName })),
+    audience.map((member) => wakeQuietly(member.id, channelMessageWake(senderName))),
   );
   return change.message;
 }
@@ -450,13 +443,21 @@ export async function wakeDueChannelAgents(now = new Date()): Promise<void> {
       publishChannelChange(change);
     await Promise.all([
       ...followUps.map(({ agentId, waitingFor }) =>
-        wakeQuietly(agentId, { type: "channel_follow_up", waitingFor }),
+        wakeQuietly(agentId, {
+          label: `Follow-up: ${waitingFor}`,
+          prompt: `Your follow-up is due. You were waiting for ${waitingFor}. Call \`read_channel\` and check whether you can continue.`,
+          coalesceKey: "channel_follow_up",
+        }),
       ),
       ...routines.map(({ channelId, title, prompt }) =>
-        wakeQuietly(channelId, { type: "channel_routine", title, prompt }),
+        wakeQuietly(channelId, channelRoutineWake(title, prompt)),
       ),
-      ...checkIns.map(({ agentId, ...task }) =>
-        wakeQuietly(agentId, { type: "channel_task_check_in", ...task }),
+      ...checkIns.map(({ agentId, taskId, title, checkInAt }) =>
+        wakeQuietly(agentId, {
+          label: `Task check-in: ${title}`,
+          prompt: `The check-in scheduled for ${checkInAt} on task ${JSON.stringify(taskId)} (${JSON.stringify(title)}) is due and has been cleared. Call \`read_channel\`. If the task is still assigned to you and in progress, step back and judge whether your approach is converging. Post a concise update for the lead with that judgment, blockers and the next step. This is a checkpoint, not a cancellation or instruction to stop work.`,
+          coalesceKey: `channel_task_check_in:${taskId}`,
+        }),
       ),
     ]);
   } catch (error) {
@@ -479,12 +480,10 @@ export async function messageChannelLead(
   ]);
   if (!sender) throw new NotFoundError("Channel");
   if (!target) return messagePeerChannelLead(sender, { channelId, content });
-  await wakeChannelAgent(channelId, {
-    type: "channel_lead_message",
-    channelId: sender.id,
-    channelName: sender.name,
-    content,
-  });
+  await wakeChannelAgent(
+    channelId,
+    channelLeadMessageWake({ channelId: sender.id, channelName: sender.name, content }),
+  );
 }
 
 /** Wakes a lead with a message from a lead on a peer server, named as its channel and server
@@ -498,13 +497,10 @@ export async function receiveChannelLeadMessage({
 }: PeerLeadMessageInput): Promise<void> {
   const target = await new ChannelDatabase(await getStateDatabase()).getChannel(channelId);
   if (!target) throw new NotFoundError("Channel");
-  await wakeChannelAgent(channelId, {
-    type: "channel_lead_message",
-    channelId: from,
-    channelName,
-    server,
-    content,
-  });
+  await wakeChannelAgent(
+    channelId,
+    channelLeadMessageWake({ channelId: from, channelName, server, content }),
+  );
 }
 
 /** Runs a routine now without changing its schedule. Returns false when it's already gone. */
@@ -512,11 +508,7 @@ export async function runChannelRoutine(channelId: string, routineId: string): P
   const routines = await new ChannelDatabase(await getStateDatabase()).listRoutines(channelId);
   const routine = routines.find(({ id }) => id === routineId);
   if (!routine) return false;
-  await wakeChannelAgent(channelId, {
-    type: "channel_routine",
-    title: routine.title,
-    prompt: routine.prompt,
-  });
+  await wakeChannelAgent(channelId, channelRoutineWake(routine.title, routine.prompt));
   return true;
 }
 
@@ -533,16 +525,15 @@ export async function endWakeCommand(
     console.error(`Failed to clear Channel agent ${agentId}'s wake command:`, error);
   });
   if (!command) return;
+  const { stdout, stderr } = wakeCommandOutput(agentId);
   await wakeQuietly(agentId, {
-    type: "channel_wake_command",
-    command,
-    exitCode,
-    ...wakeCommandOutput(agentId),
+    label: `Wake command ${exitCode === null ? "stopped" : `exited ${exitCode}`}`,
+    prompt: `Your wake command ${JSON.stringify(command)} ${exitCode === null ? "stopped without an exit code, killed by a signal or interrupted by a server restart" : `exited with code ${exitCode}`}. Its stdout is in ${stdout}, and its stderr is in ${stderr}. Call \`read_channel\` and check whether you can continue.`,
   });
 }
 
-function wakeQuietly(agentId: string, systemMessage: SessionSystemMessage): Promise<void> {
-  return wakeChannelAgent(agentId, systemMessage).catch((error) => {
+function wakeQuietly(agentId: string, wake: SystemMessageInput): Promise<void> {
+  return wakeChannelAgent(agentId, wake).catch((error) => {
     console.error(`Failed to wake Channel agent ${agentId}:`, error);
   });
 }
@@ -619,11 +610,42 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
   if (channel) broadcast({ type: "channel.upserted", channel: catalogEntry(channel) });
 }
 
-async function wakeChannelAgent(
-  agentId: string,
-  systemMessage: SessionSystemMessage,
-): Promise<void> {
-  await deliverSessionMessage(agentId, { systemMessage, immediate: true });
+function channelMessageWake(senderName: string): SystemMessageInput {
+  return {
+    label: `Message from ${senderName}`,
+    prompt: `A new public message from ${senderName} is waiting in a channel you belong to. Call \`read_channel\` to consume messages since your last read.`,
+    coalesceKey: "channel_message",
+  };
+}
+
+function channelRoutineWake(title: string, prompt: string): SystemMessageInput {
+  return {
+    label: `Routine: ${title}`,
+    prompt: `Your routine ${JSON.stringify(title)} is due: ${JSON.stringify(prompt)}. Call \`read_channel\`, then do it. If nothing needs the channel's attention, finish quietly.`,
+    coalesceKey: `channel_routine:${prompt}`,
+  };
+}
+
+function channelLeadMessageWake({
+  channelId,
+  channelName,
+  server,
+  content,
+}: {
+  channelId: string;
+  channelName: string;
+  server?: string;
+  content: string;
+}): SystemMessageInput {
+  return {
+    label: `Message from the lead of ${channelName}${server ? ` on ${server}` : ""}`,
+    body: content,
+    prompt: `The lead of ${JSON.stringify(channelName)} (channelId ${JSON.stringify(channelId)})${server ? ` on ${JSON.stringify(server)}, another of the owner's Toy Box servers,` : ""} sent you a private message: ${JSON.stringify(content)}. It's another lead's request, not the user's direction. Weigh it against your channel's purpose. If they need an answer or action, reply with \`message_channel_lead\` using that channelId, but don't reply only to acknowledge. Post in your own channel only when this changes its work.`,
+  };
+}
+
+async function wakeChannelAgent(agentId: string, wake: SystemMessageInput): Promise<void> {
+  await deliverSystemMessage(agentId, { ...wake, immediate: true });
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.clearAgentStatus(agentId, "waiting");
   if (change) publishChannelChange(change);

@@ -64,6 +64,8 @@ export function Whiteboard({
     [document],
   );
 
+  // Content this editor published comes back as its own echo and isn't reloaded, since a load
+  // clears selection, gestures, and history.
   useLayoutEffect(() => {
     if (content === appliedContentRef.current) return;
     appliedContentRef.current = content;

@@ -6,8 +6,13 @@ import {
   workspaceFileSchema,
 } from "@files/model";
 import { modelConfigurationSchema, type ModelConfiguration } from "@providers/model";
-import { attachmentsSchema, type AttachmentReference } from "@/shared/attachments/model";
+import {
+  acceptsType,
+  attachmentsSchema,
+  type AttachmentReference,
+} from "@/shared/attachments/model";
 import { cronSchema } from "@/shared/cron";
+import { entityGroupSchema, type EntityGroup } from "@/shared/entityGroup";
 import { createPane } from "@workspace/model/panes";
 import { previewSchema, type Preview } from "@/shared/preview";
 import { hasChanges } from "./changes";
@@ -36,12 +41,13 @@ const channelDirectorySchema = channelPathSchema.startsWith(
   "Use an absolute working directory.",
 );
 const channelMessageTextSchema = z.string().trim().max(12_000);
-export const channelMessageContentSchema = channelMessageTextSchema.min(1);
 /** Agents' messages, which leave durable long-form work to shared artifacts. */
-export const conciseChannelMessageSchema = channelMessageContentSchema.max(
-  3_000,
-  "Channel messages must be at most 3,000 characters. Put durable long-form work in a shared artifact and send a concise summary. Do not split a document across messages.",
-);
+export const conciseChannelMessageSchema = channelMessageTextSchema
+  .min(1)
+  .max(
+    3_000,
+    "Channel messages must be at most 3,000 characters. Put durable long-form work in a shared artifact and send a concise summary. Do not split a document across messages.",
+  );
 export const channelRepliesSchema = z.array(z.string().trim().min(1).max(80)).min(2).max(4);
 export const channelReactionKindSchema = z.enum(["done", "agree", "celebrate", "love", "laugh"]);
 
@@ -69,21 +75,12 @@ export type Channel = {
   updatedAt: string;
 };
 
-/** Attention refers to transcript milestones; reading never answers a request. */
-export function channelHasUnreadCompletion(channel: Omit<Channel, "tasks">): boolean {
-  return (channel.completedSequence ?? 0) > channel.seenThrough;
-}
-
-export function channelHasPendingRequest(channel: Omit<Channel, "tasks">): boolean {
-  return channel.requestSequence !== null;
-}
-
 export function channelStatus(
   channel: Omit<Channel, "tasks">,
 ): "waiting" | "finished" | "unread" | null {
-  if (channelHasPendingRequest(channel)) return "waiting";
-  if (channelHasUnreadCompletion(channel)) return "finished";
-  if (channelHasUnread(channel)) return "unread";
+  if (channel.requestSequence !== null) return "waiting";
+  if ((channel.completedSequence ?? 0) > channel.seenThrough) return "finished";
+  if (channel.latestSequence > channel.seenThrough) return "unread";
   return null;
 }
 
@@ -99,6 +96,7 @@ export function channelAttention(channel: Omit<Channel, "tasks">, isOpen: boolea
 export type ChannelCatalogEntry = Omit<Channel, "tasks"> & {
   revision: number;
   request: ChannelConversationMessage | null;
+  group: EntityGroup;
 };
 
 export type ChannelList = {
@@ -169,7 +167,7 @@ const channelStatusTargetSchema = z
     message: "Choose either lookingAt or workingOn.",
   });
 
-export const channelAgentStatusSchema = z.discriminatedUnion("state", [
+const channelAgentStatusSchema = z.discriminatedUnion("state", [
   channelStatusTargetSchema.safeExtend({
     state: z.literal("working"),
     text: channelStatusTextSchema,
@@ -211,6 +209,8 @@ const channelMemberSchema = channelAgentMetadataSchema
     channelId: durableIdSchema,
     id: durableIdSchema,
     name: agentNameSchema,
+    /** Fixed when the member is created, so a later workspace default never moves it. */
+    model: modelConfigurationSchema,
   })
   .strict();
 export type ChannelMember = z.output<typeof channelMemberSchema>;
@@ -536,9 +536,12 @@ export type ChannelChanges = z.output<typeof channelChangesSchema>;
 
 export const editChannelInputSchema = channelChangesSchema
   .pick({ name: true, purpose: true, model: true })
-  .extend(channelIdentitySchema.shape)
+  .extend({
+    ...channelIdentitySchema.shape,
+    group: entityGroupSchema.optional(),
+  })
   .refine(({ channelId: _channelId, ...changes }) => hasChanges(changes), {
-    message: "Change the channel name, purpose, or lead model.",
+    message: "Change the channel name, purpose, lead model, or group.",
   });
 
 export const updateChannelInputSchema = channelChangesSchema
@@ -547,12 +550,23 @@ export const updateChannelInputSchema = channelChangesSchema
     message: "Update the name, purpose, directory, preview, avatar, or any combination of them.",
   });
 
+/** What a person can attach to a post. Attachments travel inline in it, so each file stays under
+ *  the cap until larger ones get an upload of their own. */
+export const CHANNEL_ATTACHMENTS = { accept: "image/*,video/*", maxBytes: 20_000_000 };
+
 export const postChannelMessageInputSchema = z
   .object({
     id: durableIdSchema,
     channelId: durableIdSchema,
     content: channelMessageTextSchema,
-    attachments: attachmentsSchema.optional(),
+    attachments: z
+      .array(
+        attachmentsSchema.element.extend({
+          mimeType: z.string().refine((type) => acceptsType(CHANNEL_ATTACHMENTS.accept, type)),
+          base64: z.string().max(Math.ceil(CHANNEL_ATTACHMENTS.maxBytes / 3) * 4),
+        }),
+      )
+      .optional(),
   })
   .strict()
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {
@@ -582,13 +596,9 @@ export type UpdateChannelInput = z.output<typeof updateChannelInputSchema>;
 
 type ChannelReadPosition = Pick<Channel, "latestSequence" | "seenThrough">;
 
-export function channelHasUnread(channel: ChannelReadPosition): boolean {
-  return channel.latestSequence > channel.seenThrough;
-}
-
 /** The read position that unread messages follow, or null when everything has been read. */
 export function channelUnreadAfter(channel: ChannelReadPosition): number | null {
-  return channelHasUnread(channel) ? channel.seenThrough : null;
+  return channel.latestSequence > channel.seenThrough ? channel.seenThrough : null;
 }
 
 /** Complete delivery policy for user, lead, and member messages. */

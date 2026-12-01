@@ -26,7 +26,8 @@ export function isWorkerActive(sessionId: string): boolean {
   return getActiveWorker(sessionId) !== undefined;
 }
 
-/** Update a Worker by ID without changing ownership, identity, or lifetime. */
+/** Update a Worker by ID without changing ownership, identity, or lifetime. Omitted details
+ *  stay, and an explicit undefined metadata clears it. */
 export async function updateWorker(
   sessionId: string,
   details: Pick<Worker, "name"> & { metadata?: unknown },

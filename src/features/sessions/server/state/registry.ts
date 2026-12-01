@@ -14,6 +14,8 @@ import { ensureSessionFiles, writeSessionArtifact, deleteSessionFiles } from "..
 import {
   createSession as createProviderSession,
   deleteSession as deleteProviderSession,
+  findSessions,
+  renameSession as renameProviderSession,
   resumeSession as resumeProviderSession,
 } from "../providers";
 import { getSessionConfiguration } from "@/server/sessionConfiguration";
@@ -21,11 +23,18 @@ import { broadcast } from "@workspace/server/events";
 import { deleteSessionWorkspaceState, updateSettings } from "@workspace/server/state";
 import { deleteSessionActivity } from "./activity";
 import { createSessionWorktree, deleteSessionWorktree } from "./worktrees";
-import { deleteSessionRecord, readSession, insertSession } from "./sessions";
-import { evictCachedSnapshot } from "./snapshots";
+import {
+  deleteSessionRecord,
+  readGroupedSessionIds,
+  readSession,
+  insertSession,
+  setSessionGroup,
+} from "./sessions";
+import { evictCachedSnapshot, retainSessionSnapshots } from "./snapshots";
 import { detachManagedSession, resolveSessionType } from "@/server/managedSessions";
 import { sharedMap } from "@/shared/server/processState";
 import type { ModelConfiguration } from "@providers/model";
+import type { Session } from "@sessions/model";
 
 // Release idle native connections explicitly while preserving durable history.
 const CONNECTION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -35,12 +44,10 @@ type CachedConnection = {
   configurationKey?: string;
   executionLease: boolean;
   idleReleaseTimer?: ReturnType<typeof setTimeout>;
-  // Join the same teardown when acquisitions and release overlap.
+  // Join the same teardown when an acquire and a release overlap.
   disconnecting?: Promise<void>;
 };
 const connections = sharedMap<CachedConnection>("session-connections");
-// Configuration refresh and cold resume are single-flight per session.
-const acquisitions = sharedMap<Promise<SessionConnection>>("connection-acquisitions");
 // Deletion waits, for at most five seconds, for an evicted connection's final history flush.
 const evictions = sharedMap<Promise<void>>("connection-evictions");
 
@@ -166,49 +173,27 @@ export async function acquireConnection(
   model?: ModelConfiguration,
 ): Promise<SessionConnection> {
   const cached = await readCachedConnection(sessionId);
-  if (cached && cached.configurationKey === undefined) {
+  if (cached) {
     cancelIdleRelease(cached);
     cached.executionLease = true;
-    return cached.connection;
+    if (cached.configurationKey === undefined) return cached.connection;
   }
 
-  const connection = await acquireConfiguredConnection(sessionId, cached, model);
-  const acquired = connections.get(sessionId);
-  if (acquired?.connection === connection) {
-    cancelIdleRelease(acquired);
-    acquired.executionLease = true;
+  try {
+    const { configurationKey, ...sessionConfiguration } = await getSessionConfiguration(sessionId);
+    if (cached && cached.configurationKey === configurationKey) return cached.connection;
+
+    if (cached) await disconnectConnection(sessionId, cached);
+    const connection = await resumeProviderSession(sessionId, { model, ...sessionConfiguration });
+    connections.set(sessionId, { connection, configurationKey, executionLease: true });
+    return connection;
+  } catch (error) {
+    if (cached && connections.get(sessionId) === cached) {
+      cached.executionLease = false;
+      scheduleIdleRelease(sessionId, cached);
+    }
+    throw error;
   }
-  return connection;
-}
-
-async function acquireConfiguredConnection(
-  sessionId: string,
-  cached?: CachedConnection,
-  model?: ModelConfiguration,
-): Promise<SessionConnection> {
-  let acquisition = acquisitions.get(sessionId);
-  if (!acquisition) {
-    acquisition = (async () => {
-      const { configurationKey, ...sessionConfiguration } =
-        await getSessionConfiguration(sessionId);
-      if (cached && cached.configurationKey === configurationKey) return cached.connection;
-
-      if (cached) await disconnectConnection(sessionId, cached);
-      const connection = await resumeProviderSession(sessionId, {
-        ...sessionConfiguration,
-        model: ("model" in sessionConfiguration ? sessionConfiguration.model : undefined) ?? model,
-      });
-      connections.set(sessionId, { connection, configurationKey, executionLease: false });
-      return connection;
-    })().finally(() => {
-      acquisitions.delete(sessionId);
-      const idle = connections.get(sessionId);
-      if (idle) scheduleIdleRelease(sessionId, idle);
-    });
-    acquisitions.set(sessionId, acquisition);
-  }
-
-  return acquisition;
 }
 
 /** Release an execution-owned connection after its SessionExecution finishes. */
@@ -224,43 +209,6 @@ export function releaseConnection(sessionId: string): void {
 export async function releaseIdleConnection(sessionId: string): Promise<void> {
   const cached = connections.get(sessionId);
   if (cached) await releaseIfIdle(sessionId, cached);
-}
-
-/**
- * Run a short provider operation and retry once if it reveals a stale connection.
- *
- * Use this for bounded calls such as history replay, rename, and rewind, not
- * for a SessionExecution that owns one SessionConnection throughout execution. A
- * cached call retains its configuration; only execution acquisition refreshes it.
- */
-export async function withConnection<T>(
-  sessionId: string,
-  operation: (connection: SessionConnection) => Promise<T>,
-): Promise<T> {
-  try {
-    return await runConnectionOperation(sessionId, operation);
-  } catch (error) {
-    if (!evictConnectionIfStale(sessionId, error)) throw error;
-
-    return runConnectionOperation(sessionId, operation);
-  }
-}
-
-async function runConnectionOperation<T>(
-  sessionId: string,
-  operation: (connection: SessionConnection) => Promise<T>,
-): Promise<T> {
-  const cached = await readCachedConnection(sessionId);
-  const connection = cached?.connection ?? (await acquireConfiguredConnection(sessionId));
-  const acquired = connections.get(sessionId);
-  if (acquired?.connection === connection) cancelIdleRelease(acquired);
-
-  try {
-    return await operation(connection);
-  } finally {
-    const current = connections.get(sessionId);
-    if (current?.connection === connection) scheduleIdleRelease(sessionId, current);
-  }
 }
 
 /** Drop a cached connection so the next access resumes fresh instead of reusing it. */
@@ -290,15 +238,36 @@ export function evictConnectionIfStale(sessionId: string, error: unknown): boole
   return true;
 }
 
-/** Rename a session through its provider and broadcast the updated display name. */
-export async function renameSession(sessionId: string, name: string): Promise<void> {
-  await withConnection(sessionId, (connection) => connection.rename(name));
-  broadcast({ type: "session.upserted", session: { id: sessionId, title: name } });
+async function rename(sessionId: string, name: string, automatic?: true): Promise<boolean> {
+  const cached = await readCachedConnection(sessionId);
+  if (!cached?.connection.rename) return renameProviderSession(sessionId, name, automatic);
+  cancelIdleRelease(cached);
+  try {
+    return await cached.connection.rename(name, automatic);
+  } finally {
+    scheduleIdleRelease(sessionId, cached);
+  }
+}
+
+/** Apply a user's edits to a session and publish them here, so no caller depends on a provider
+ *  echoing them. Neither is activity, so the session keeps its recency. */
+export async function updateSession(
+  sessionId: string,
+  update: Pick<Session, "title" | "group">,
+): Promise<void> {
+  if (update.title !== undefined) await rename(sessionId, update.title);
+  if (update.group !== undefined) {
+    const session = (await readSession(sessionId)) ?? (await findSessions([sessionId]))[0];
+    if (!session) throw new SessionNotFoundError(sessionId);
+    await setSessionGroup(session, update.group);
+    void retainSessionSnapshots(await readGroupedSessionIds("pinned"));
+  }
+  broadcast({ type: "session.upserted", session: { id: sessionId, ...update } });
 }
 
 /** Update an inferred title without replacing a name explicitly assigned by its creator or user. */
 export async function updateSessionTitle(sessionId: string, title: string): Promise<boolean> {
-  const applied = await withConnection(sessionId, (connection) => connection.rename(title, true));
+  const applied = await rename(sessionId, title, true);
   if (applied) broadcast({ type: "session.upserted", session: { id: sessionId, title } });
   return applied;
 }
@@ -321,7 +290,7 @@ export async function deleteSessionResources(
   await detachManagedSession(sessionId);
   deleteSessionActivity(sessionId);
   evictCachedSnapshot(sessionId);
-  // Publish first so other clients drop the session before its pin or Hyper setting clears.
+  // Publish first so other clients drop the session before its Hyper setting clears.
   if (publish) broadcast({ type: "session.deleted", sessionId });
   await deleteSessionWorkspaceState(sessionId);
 }
@@ -329,13 +298,7 @@ export async function deleteSessionResources(
 // ── Helpers ────────────────────────────────────────────────────────────
 
 async function releaseIfIdle(sessionId: string, cached: CachedConnection): Promise<void> {
-  if (
-    connections.get(sessionId) !== cached ||
-    cached.executionLease ||
-    acquisitions.has(sessionId)
-  ) {
-    return;
-  }
+  if (connections.get(sessionId) !== cached || cached.executionLease) return;
 
   await disconnectConnection(sessionId, cached);
 }

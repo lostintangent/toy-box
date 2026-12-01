@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useUpdateWorkspaceSetting, useWorkspaceSelector } from "@workspace/hooks/state";
+import { isProviderEnabled } from "./model";
 import { providerQueries } from "./queries";
 
-/** Status is discovered; an installed provider is enabled unless the owner turns it off. */
+/** Status is discovered, and the owner's settings decide which installed providers are enabled. */
 export function useProviders() {
   const { data } = useQuery(providerQueries.catalog());
   const disabledProviders = useWorkspaceSelector(
@@ -22,7 +23,7 @@ export function useProviders() {
   return {
     providers: (data?.providers ?? []).map((provider) => ({
       ...provider,
-      enabled: provider.status !== "unavailable" && !disabledProviders.includes(provider.id),
+      enabled: isProviderEnabled(provider.id, provider.status !== "unavailable", disabledProviders),
     })),
     hasModels: (data?.models.length ?? 0) > 0,
     setEnabled,

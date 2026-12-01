@@ -10,6 +10,7 @@ import { createAutomation } from "@automations/server";
 import { ChannelDatabase } from "@channels/server/database";
 import { WorkerDatabase } from "@workers/server/database";
 import { getStateDatabase } from "@/server/database";
+import { setSessionGroup } from "@sessions/server/state/sessions";
 import { saveSettings } from "@workspace/server/state/settings";
 import { detachManagedSession, readSessionCatalog, resolveSessionType } from "./managedSessions";
 
@@ -104,7 +105,7 @@ describe("session type resolution", () => {
 });
 
 describe("Session catalog projection", () => {
-  test("reserves 250 history slots independently of managed and pinned sessions", async () => {
+  test("reserves 250 history slots independently of managed and grouped sessions", async () => {
     const db = await openTestDatabase();
     const automation = await createAutomation({
       title: "Old automation",
@@ -120,18 +121,25 @@ describe("Session catalog projection", () => {
       sessionId: "old-channel-member",
       ephemeral: false,
     });
-    await saveSettings({
-      ...DEFAULT_SETTINGS,
-      pinnedSessionIds: ["old-pin", "new-pin"],
-      hyperSessionId: "old-hyper",
-    });
+    await saveSettings({ ...DEFAULT_SETTINGS, hyperSessionId: "old-hyper" });
     const history = Array.from({ length: 260 }, (_, i) => catalogSession(`history-${i}`, i + 1));
-    const required = [automation.id, "old-inbox", "old-hyper", "old-channel-member", "old-pin"];
+    const required = [
+      automation.id,
+      "old-inbox",
+      "old-hyper",
+      "old-channel-member",
+      "old-pin",
+      "old-archived",
+    ];
     const sessions = [
       ...required.map((id) => catalogSession(id, 0)),
       catalogSession("new-pin", 1000),
       ...history,
     ];
+    for (const session of sessions) {
+      if (session.id.endsWith("-pin")) await setSessionGroup(session, "pinned");
+      if (session.id === "old-archived") await setSessionGroup(session, "archived");
+    }
 
     const catalog = await readSessionCatalog(catalogSource(sessions));
 
@@ -283,7 +291,7 @@ test("detaching a Channel Agent removes its Worker and records the user's remova
     sessionId: "dormant-reviewer",
     ephemeral: false,
     name: "Reviewer",
-    metadata: { seenThrough: 0 },
+    metadata: { seenThrough: 0, model: { provider: "copilot", name: "gpt-5.5" } },
   });
 
   await detachManagedSession(member.id);

@@ -57,7 +57,7 @@ async function subscribeToCatalog() {
 test("snapshots expose public Channel facts without private worker metadata", async () => {
   const { channel, channels } = await openChannel();
   const worker = channelAgent(channel.id, "reviewer", "Reviewer");
-  worker.metadata = { seenThrough: 72 };
+  worker.metadata = { seenThrough: 72, model: { provider: "copilot", name: "gpt-5.5" } };
   const { member } = await channels.createMember(worker);
 
   const file = { kind: "session" as const, sessionId: channel.id, path: "docs/Project plan.md" };
@@ -168,8 +168,9 @@ test("cached reconnects replay then resume; an expired cursor replaces history",
   expect(reads).not.toHaveBeenCalled();
   current.stop();
   releaseChannelEvents(channel.id);
-  // The snapshot carries the revision and request at its top level, so its Channel is the bare metadata.
-  const { revision: _revision, request: _request, ...metadata } = changed.channel!;
+  // The snapshot carries the revision and request at its top level, so its Channel is the bare
+  // metadata, without the catalog's group.
+  const { revision: _revision, request: _request, group: _group, ...metadata } = changed.channel!;
   const expired = subscribe(channel.id, 0);
   expect(await expired.next()).toMatchObject({
     type: "snapshot",

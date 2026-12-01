@@ -1,10 +1,10 @@
 import { normalizeModelConfiguration, type ModelConfiguration } from "@providers/model";
 import { useEffect, useRef, useState } from "react";
 import { MessagesSquare, MessageSquareText } from "lucide-react";
+import { Badge } from "@/shared/ui/badge";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import type { UserMessage } from "../model";
-import { getRecentDirectories } from "../model/recentDirectories";
 import { sessionMutations } from "../mutations";
 import { sessionQueries } from "../queries";
 import { useSession } from "../useSession";
@@ -13,7 +13,7 @@ import {
   SessionLocationPicker,
   type SessionLocationPickerProps,
 } from "./location/SessionLocationPicker";
-import { SessionMetadataBadges } from "./location/SessionMetadataBadges";
+import { useDirectorySelection } from "./location/useDirectorySelection";
 import { useWorkspaceSurface } from "@workspace/hooks/layout/surface";
 import { sessionFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
@@ -61,41 +61,26 @@ export function SessionPane({
   // "normal" (the grid) it keeps them inline. See WorkspacePaneView.
   const isCompact = variant === "compact" || (variant === undefined && mode !== "active");
   const defaultView = useWorkspaceSelector((workspace) => workspace.settings.defaultSessionView);
+  // An active pane's view starts from the workspace default, then stays the pane's own,
+  // neither saved nor synced.
   const [view, setView] = useState<TranscriptView>(mode === "active" ? defaultView : "all");
 
   // ---------------------------------------------------------------------------
   // Session location
   // ---------------------------------------------------------------------------
-  // An untouched draft follows the latest directory; null preserves an explicit clear.
-  const [directorySelection, setDirectorySelection] = useState<string | null | undefined>(
-    undefined,
-  );
   // Subscribe only to this session's durable metadata.
-  const { data: sessionRecord, isLoading: isSessionRecordLoading } = useQuery({
-    ...sessionQueries.state,
+  const { data: session, isLoading: isSessionRecordLoading } = useQuery({
+    ...sessionQueries.catalog,
     enabled: !isPassive,
-    select: (state) => {
-      const session = state.sessions.find((session) => session.id === sessionId);
-      return {
-        session,
-        recentDirectory:
-          session && !session.provider && directorySelection === undefined
-            ? getRecentDirectories(state.sessions)[0]?.cwd
-            : undefined,
-      };
-    },
+    select: (state) => state.sessions.find((session) => session.id === sessionId),
   });
-  const session = sessionRecord?.session;
   const isDraft = session !== undefined && !session.provider;
+  const directorySelection = useDirectorySelection(isDraft);
   const { models, defaultModel, setDefaultModel } = useModels(session?.provider?.id);
   const selectedDirectory = session?.context?.directory;
   const selectedRepository = session?.context?.repository;
   const selectedGitRoot = session?.context?.gitRoot;
-  const initialDirectory =
-    directorySelection === undefined
-      ? sessionRecord?.recentDirectory
-      : (directorySelection ?? undefined);
-  const effectiveDirectory = isDraft ? initialDirectory : selectedDirectory;
+  const effectiveDirectory = isDraft ? directorySelection.directory : selectedDirectory;
 
   // Worktree choice belongs to a draft's initial location.
   const [useWorktree, setUseWorktree] = useState(isDraft ? defaultUseWorktree : false);
@@ -219,11 +204,11 @@ export function SessionPane({
     isDraft || isExistingLocationLoading || Boolean(selectedDirectory) || isWorktreeSession;
   const locationPickerProps: SessionLocationPickerProps | undefined = shouldShowLocationPicker
     ? {
-        value: isDraft ? directorySelection : selectedDirectory,
+        value: isDraft ? directorySelection.value : selectedDirectory,
         repository: selectedRepository,
         gitRoot: selectedGitRoot,
         isLoading: isExistingLocationLoading,
-        onValueChange: isDraft ? setDirectorySelection : undefined,
+        onValueChange: isDraft ? directorySelection.onValueChange : undefined,
         useWorktree: isDraft ? useWorktree : undefined,
         onUseWorktreeChange: isDraft ? setUseWorktree : undefined,
         branch: session?.context?.branch,
@@ -267,6 +252,7 @@ export function SessionPane({
   // Show skeleton only on initial load. Draft sessions skip it since they
   // start empty; background refetches update messages in place.
   const isLoadingSessionState = !isDraft && !hasLoadedSessionState;
+  const messageCount = (messageOffset ?? 0) + messages.length;
 
   return (
     <div className="flex flex-col h-full">
@@ -278,7 +264,12 @@ export function SessionPane({
                 // Logical padding overrides the picker's padding-inline in the desktop deck.
                 <SessionLocationPicker {...locationPickerProps} className="md:pe-0" />
               )}
-              <SessionMetadataBadges messageCount={(messageOffset ?? 0) + messages.length} />
+              {messageCount > 0 && (
+                <Badge variant="metadata" aria-label={`${messageCount} messages`}>
+                  <MessagesSquare className="h-3 w-3 shrink-0" />
+                  <span>{messageCount}</span>
+                </Badge>
+              )}
             </div>
           )}
           <PaneViewMenu view={view} views={TRANSCRIPT_VIEWS} onViewChange={setView} />

@@ -3,7 +3,7 @@
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
-import { deliverSessionMessage } from "@sessions/server/runtime";
+import { deliverSystemMessage } from "@sessions/server/runtime";
 import { attachToConnection } from "@workspace/server/connections";
 import {
   ownerSessionId,
@@ -16,7 +16,7 @@ import {
   type SearchFilesInput,
   type WorkspaceFile,
 } from "../model";
-import { rankFilePaths } from "../model/paths";
+import { getPathBasename, rankFilePaths } from "../model/paths";
 import { resolveWorkspaceFile } from "./paths";
 import { fileWatcher, readFileChange } from "./watcher";
 
@@ -74,9 +74,11 @@ function scheduleEditNotice(file: WorkspaceFile): void {
   clearTimeout(editNotices.get(id));
   const notice = setTimeout(() => {
     editNotices.delete(id);
-    deliverSessionMessage(owner, { systemMessage: { type: "file_edited", file } }).catch((error) =>
-      console.error(`Unable to tell session ${owner} about an edit:`, error),
-    );
+    deliverSystemMessage(owner, {
+      label: `Edited ${getPathBasename(file.path)}`,
+      prompt: `The user edited a file open in Toy Box: ${JSON.stringify(file)}. A \`session\` file's \`path\` is relative to that session's artifacts folder, usually your own. A \`machine\` file's \`path\` is an absolute host path. Review its latest contents and respond only if a follow-up would help.`,
+      coalesceKey: `file_edited:${id}`,
+    }).catch((error) => console.error(`Unable to tell session ${owner} about an edit:`, error));
   }, EDIT_NOTICE_DELAY_MS);
   editNotices.set(id, notice);
 }

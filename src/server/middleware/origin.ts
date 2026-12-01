@@ -43,6 +43,8 @@ export function isTrustedOrigin(request: Request): boolean {
   }
 }
 
+/** A rebound page still sends its attacker's name as the Host, and rebinding needs a name, so IP
+ *  literals are safe. */
 function isTrustedHost(request: Request): boolean {
   const { hostname } = new URL(request.url);
   const ip = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;

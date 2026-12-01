@@ -1,96 +1,56 @@
 # Inbox
 
-Inbox runs background tasks through durable Inbox-owned Workers without requiring a browser to stay attached. Each entry is a projection of its Worker: the entry ID, Worker session ID, workspace, transcript, status, and optional artifact all share the same identity.
+Inbox runs background tasks that report back later, with no browser attached. Each task is an
+Inbox-owned [Worker](../workers/AGENTS.md), and its entry is a projection of that Worker, so the
+entry, its session, transcript, status, and optional artifact share one ID.
 
-## Domain model
+Inbox owns result validation, the retention policy, the `send_to_inbox` tool and role
+instructions, the `POST /api/v1/inbox` webhook, and the pane. Workers owns persistence, spawning,
+cancellation, and deletion, so Inbox has no table and never starts or deletes a session itself.
+The session runtime owns execution and completion.
+[`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) gives Inbox Workers the tool and
+instructions. Workspace shows the Inbox pane when no root is open, marks unread entries in the
+sidebar footer, and dispatches from the palette. The [browser extension](../../../browser/AGENTS.md)
+calls the webhook.
 
-An entry's `kind` is `pending`, `result`, or `error`, derived when projecting Worker metadata.
-It is not persisted and does not describe execution activity. A result always has a message and
-may reference one artifact; an error carries only its error text.
+## How a task unfolds
 
-An entry begins pending with the Worker's ID and creation time. `send_to_inbox` replaces its result metadata with a concise message and at most one artifact path relative to the Session's artifacts directory. The agent writes the file first; the tool verifies that it exists and attaches its path without rewriting it. Tool input and stored results use the same schema. It ends the current turn, but is not a write-once database operation. A later call replaces the message and artifact reference without changing identity or creation time. Omitting the artifact clears its reference, not the underlying session file.
+1. **Dispatch.** The pane's Run, the palette, or the webhook spawns a Worker, which resolves with
+   its session ID without waiting for the provider, and Inbox announces `inbox.changed`. The entry
+   is pending while its Worker is active.
+2. **Report.** The agent calls `send_to_inbox` with a message and at most one artifact it already
+   wrote. A later call replaces the result without changing the entry's identity or creation time.
+3. **Retain.** When the run ends, Workers asks Inbox's retention callback:
+   - A clean completion with a result keeps the entry, even when that result can't be read.
+   - A clean completion without one deletes the Worker and its session, leaving nothing to show.
+   - A failure keeps both and records an error, unless a result was already reported.
+4. **Follow up.** A retained entry is an ordinary session the user can continue. Sessions' idle
+   timeout releases its connection, and its later turns show through ordinary Session activity.
+5. **Delete.** Deleting an entry deletes its Worker. Deleting its session any other way removes the
+   entry too, since the entry is that Worker.
+6. **Restart.** An entry with no outcome whose Worker is no longer active reads as interrupted.
+   Nothing is written back, and it never reruns, since its external effects may already have
+   happened.
 
-A failed unreported task stores a small error in metadata. Its ordinary Session retains whatever
-history the provider recorded; Inbox does not separately persist launch input or provide a retry flow.
-An error before provider history exists may therefore have no recoverable input.
+## Policies
 
-Unreadable stored results project an explicit error instead of rejecting the Inbox list.
-They are not pending: they remain retained, expose no unvalidated artifact path, and link to their
-backing Session for inspection or a correcting follow-up. Deleting one requires confirmation because
-its stored artifact reference cannot be trusted. A valid result replacement clears the projected error
-without modifying the original metadata during reads.
+- **No retry flow.** Inbox doesn't store launch input. A failed task keeps whatever history the
+  provider recorded, so a failure before that history exists may leave nothing to recover.
+- **Unreadable results stay visible.** A stored result that doesn't parse reads as an error instead
+  of failing the list. It exposes no artifact path and links to its session, where a follow-up can
+  report a valid result.
+- **One status source.** Entry, session, and workspace status always agree. Presentation combines
+  entries with Worker and Session activity, and Inbox never adds an execution model or a status of
+  its own.
 
-`model/` owns the entry and ingress schemas and projects validated result metadata from Workers.
-`server/index.ts` uses the public Worker spawn, read, detail-update, metadata-initialization, and delete
-capabilities; Inbox has no table or SQL. Dispatch calls `spawnWorker` with the complete launch
-configuration, Inbox ownership, and a retention callback.
-Result writes acknowledge persistence without rebuilding an entry; reads own the Inbox projection.
-`server/functions.ts` is the validated RPC ingress used by Query mutations and matching server
-callers; `server/tools.ts` validates and handles the agent-only result operation. `routes/v1/inbox.ts`
-owns `POST /api/v1/inbox`, the external JSON and multipart HTTP ingress used by the browser extension.
+## The webhook
 
-## Managed-session lifecycle
+`POST /api/v1/inbox` is a public contract that external clients write against. It accepts either:
 
-Worker spawning returns the Worker's session ID after persisting ownership and registering Session
-acquisition, without waiting for provider startup or execution. Inbox announces the committed change;
-publication does not promise to precede provider startup. Workers owns startup,
-cancellation, failure cleanup, and deletion; the ordinary session runtime owns execution and completion.
+- `application/json` with a non-empty `prompt` and optional `attachments`, each an image
+  `{ mimeType, base64 }`.
+- `multipart/form-data` with a `prompt` field, or `transcription` when `prompt` is absent, and any
+  number of image files under `attachments`.
 
-Workers invokes Inbox's retention callback with the latest stored Worker and its completion:
-
-1. A clean completion with stored metadata returns true, retaining reported and unreadable results.
-2. A clean completion without metadata returns false; Workers removes the pending entry and session.
-3. Failed work retains both and reports an error when no result was published, including startup
-   failures before provider history exists.
-4. User deletion delegates to Workers; shared session teardown removes artifacts and ownership, then publishes the session deletion that removes the entry. Deleting the backing session through another entrypoint removes the same entry.
-
-Retained work uses Sessions' ordinary 30-minute idle connection timeout. Inbox does not manage provider connections or maintain a separate completion waiter or registry.
-Deliberate Worker cancellation bypasses Inbox retention policy.
-Results replace Worker metadata; failures initialize it only when absent. The conditional SQL
-update belongs to Workers and is atomic, so a failure cannot overwrite a reported or unreadable
-result or recreate deleted ownership. Inbox needs no write queue or read-check-write recovery.
-An entry without an outcome reads as pending while Workers holds its Worker active and as
-interrupted otherwise, such as after a restart. Nothing is written back, and interrupted work is
-never rerun, since its external effects may already have occurred.
-
-## Client synchronization
-
-`inboxQueries.list` owns the Inbox list cache independently of workspace state. Its GET server
-function projects retained Inbox Workers. Its cache preloads it alongside other
-feature catalogs. The existing workspace event connection routes `inbox.changed` to this query;
-reconnect and visibility recovery invalidate it in parallel with the other catalogs.
-
-`cache.ts` owns invalidation and immediate entry deletion through that
-[`reducedQuery`](../../shared/query.ts). A change hint refreshes the list, cancelling an
-overlapping read, including an initial fetch, before requesting current data. A `session.deleted`
-removes a matching cached row, and a read in flight drops it from the older snapshot it returns, so
-that snapshot cannot restore the entry. Inactive queries become stale and reload when consumed.
-
-Presentation combines entries with shared Worker and Session activity to order running work first
-and show progress and unread state. An active Worker supplies startup progress; ordinary Session
-activity covers later follow-ups. Inbox does not manufacture a Session running status.
-`inboxMutations` owns dispatch and deletion requests. Deletion is an `optimisticMutation` of the
-backing session's `session.deleted`, which drops the entry and its session together.
-Components retain only interaction state such as location choices. The
-creation composer's text is the Workspace saved draft `inbox`, so it survives reloads and follows
-the user across clients. A dispatch or send that fails returns its message to that draft unless
-another has been started.
-The creation composer receives its selected directory explicitly and its provider from the
-default model; without a session ID, its completion sources still discover skills for that scope.
-Inbox does not maintain a separate skill catalog.
-
-The Inbox pane publishes one selected result into the browser-local workspace surface: an editor for
-an artifact, or the backing Session for a message or error. Selecting the same row unlinks it;
-selecting another replaces it. Inbox stays open, and mobile selection focuses the linked pane.
-The mounted Inbox removes a publication when its authoritative entry disappears or its result no
-longer matches that pane. Entry messages and pending titles render as static Markdown with independently
-clickable links. Error text stays literal.
-
-## Boundaries and invariants
-
-- [Workers](../workers/AGENTS.md) owns persistence and lifecycle operations. Inbox owns result validation, retention policy, webhook ingress, and presentation; it never starts or deletes sessions directly.
-- [Sessions](../sessions/AGENTS.md) sees Inbox work as ordinary managed Workers, not a separate session type. [Workspace](../workspace/AGENTS.md) routes `inbox.changed` and `session.deleted` to Inbox's cache; result updates do not change session classification.
-- Inbox owns its role instructions and the `send_to_inbox` contract in `server/tools.ts`; application
-  composition selects them for the [session provider boundary](../providers/INTEGRATION.md).
-- [Workspace](../workspace/AGENTS.md) owns generic pane composition. Inbox owns the behavior of its pane and entries.
-- Never create a second execution model or a second status source for Inbox work. Entry identity, session identity, and workspace session status must continue to agree.
+It answers `202` with `{ sessionId }` once the task is admitted, before the provider starts, and
+`400` for an invalid request.

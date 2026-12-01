@@ -85,7 +85,7 @@ const channelMemberChangesSchema = z
   .object({
     name: agentNameSchema.optional(),
     role: agentRoleSchema.optional(),
-    model: modelConfigurationSchema.nullable().optional(),
+    model: modelConfigurationSchema.optional(),
     avatar: agentAvatarSchema.optional(),
   })
   .strict();

@@ -22,7 +22,8 @@ import { appQueries } from "@apps/queries";
 import type { Automation } from "@automations/model";
 import { automationMutations } from "@automations/mutations";
 import { automationQueries } from "@automations/queries";
-import { channelAttention, createChannelPane, type Channel } from "@channels/model";
+import { channelAttention, createChannelPane, type ChannelCatalogEntry } from "@channels/model";
+import { channelMutations } from "@channels/mutations";
 import { channelQueries } from "@channels/queries";
 import { fileQueries } from "@files/queries";
 import { inboxMutations } from "@inbox/mutations";
@@ -38,7 +39,7 @@ import { selectSessionChildren, sessionQueries } from "@sessions/queries";
 import { useSessionsActivity } from "@sessions/useSessionActivity";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { useWorkspaceSurface } from "@workspace/hooks/layout/surface";
-import { useUpdateWorkspaceSetting, useWorkspaceSelector } from "@workspace/hooks/state";
+import { useWorkspaceSelector } from "@workspace/hooks/state";
 import {
   addToWorkspace,
   appItem,
@@ -91,11 +92,9 @@ export function usePaletteView(
   const providedCommands = useCommands();
   const activities = useSessionsActivity((activities) => activities);
   const workspace = useWorkspaceSelector(({ settings }) => ({
-    pinnedIds: settings.pinnedSessionIds,
     disabledProviders: settings.disabledProviders,
     useWorktree: settings.useWorktree,
   }));
-  const updateSetting = useUpdateWorkspaceSetting();
   const { models, hasModels, defaultModel } = useModels();
   const { data: channels = [] } = useQuery({
     ...channelQueries.list,
@@ -104,10 +103,12 @@ export function usePaletteView(
   const { data: appList } = useQuery(appQueries.list);
   const { data: automations = [] } = useQuery(automationQueries.list);
   const { data: childrenByParent = {} } = useQuery({
-    ...sessionQueries.state,
+    ...sessionQueries.catalog,
     select: selectSessionChildren,
   });
   const { mutateAsync: startSession } = useMutation(sessionMutations.startSession());
+  const { mutate: setSessionGroup } = useMutation(sessionMutations.setGroup());
+  const { mutate: setChannelGroup } = useMutation(channelMutations.setGroup());
   const { mutateAsync: dispatchInboxTask } = useMutation(inboxMutations.dispatchTask());
   const { mutate: runAutomation } = useMutation(automationMutations.run());
   const { panes, focusedPaneAtom } = useWorkspaceSurface();
@@ -157,23 +158,19 @@ export function usePaletteView(
     placeholderData: (previous, query) => (query?.queryKey[2] === directory ? previous : undefined),
   });
 
-  const pinnedIds = new Set(workspace.pinnedIds);
-  const togglePin = (sessionId: string) =>
-    updateSetting(
-      "pinnedSessionIds",
-      pinnedIds.has(sessionId)
-        ? workspace.pinnedIds.filter((id) => id !== sessionId)
-        : [...workspace.pinnedIds, sessionId],
-    );
   const toSessionItem = (session: Session) =>
     sessionItem(session, {
       activity: activities[session.id],
-      pin: { isPinned: pinnedIds.has(session.id), toggle: () => togglePin(session.id) },
+      setGroup: (group) => setSessionGroup({ sessionId: session.id, group }),
       roots,
       canAdd,
     });
-  const toChannelItem = (channel: Omit<Channel, "tasks">) =>
-    channelItem(channel, { roots, canAdd });
+  const toChannelItem = (channel: ChannelCatalogEntry) =>
+    channelItem(channel, {
+      roots,
+      canAdd,
+      setGroup: (group) => setChannelGroup({ channel, group }),
+    });
   const toAutomationItem = (automation: Automation) =>
     automationItem(automation, {
       activity: activities[automation.id],
@@ -205,7 +202,7 @@ export function usePaletteView(
   };
 
   // "This …" is what can be done in place to the current pane, or to the session it belongs to.
-  // A child session isn't listed, but its pane offers what its sidebar row does: all but Pin.
+  // A child session isn't listed, but its pane offers what its sidebar row does: all but grouping.
   const rows = Object.values(groups).flatMap(({ items }) => items);
   const subject =
     currentPane?.sessionId === undefined ? currentPane : createSessionPane(currentPane.sessionId);
@@ -361,7 +358,6 @@ export function usePaletteView(
         sessions.filter(({ id }) => !listedIds.has(createSessionPane(id).id)),
         {
           activities,
-          pinnedIds: workspace.pinnedIds,
           openIds: sessions.flatMap(({ id }) => (roots.isOpen(createSessionPane(id)) ? [id] : [])),
         },
       );

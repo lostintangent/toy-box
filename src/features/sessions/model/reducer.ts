@@ -10,7 +10,7 @@
 //
 // Vocabulary used throughout this file:
 //   - root vs child-scoped: events without a parentToolCallId mutate the top-level
-//     transcript; events carrying one mutate the subagent state nested under
+//     transcript; events carrying one mutate the subagent transcript nested under
 //     the spawning agent tool call (toolCall.subagent).
 //   - message group / boundary: an assistant turn renders as alternating
 //     text and tool-call groups. A boundary — the first text delta after
@@ -32,7 +32,7 @@ import type {
   SessionQuestion,
   SessionQuestionBase,
   SessionState,
-  SubagentActivity,
+  SubagentTranscript,
   TodoItem,
   TodoItemPatch,
   ToolCall,
@@ -98,23 +98,23 @@ function applySessionEventCore(state: SessionState, event: SessionEvent): void {
 
     case "assistant_message": {
       if (event.parentToolCallId) {
-        updateSubagentActivity(state, event.parentToolCallId, (activity) => ({
-          ...activity,
-          content: appendCommittedSubagentContent(activity.content ?? "", event.content),
+        updateSubagentTranscript(state, event.parentToolCallId, (transcript) => ({
+          ...transcript,
+          content: appendCommittedSubagentContent(transcript.content ?? "", event.content),
         }));
         return;
       }
 
-      // A committed message closes the current tool group. Native IDs select
-      // its streamed preview; unidentified completions match the active reply.
-      const reconcileLiveMessage =
+      // A committed message closes the current tool group and replaces the streamed
+      // preview that shares its native ID. Providers identify every root reply, so an
+      // unidentified one never stands in for the reply before it.
+      writeAssistantText(state, event.messageId, false, () => event.content);
+      const isReplying =
         state.status === "thinking" ||
         state.status === "retrying" ||
         state.status === "reasoning" ||
         state.status === "responding";
-
-      writeAssistantText(state, event.messageId, reconcileLiveMessage, () => event.content);
-      if (reconcileLiveMessage && event.content) {
+      if (isReplying && event.content) {
         state.status = "responding";
         state.reasoningContent = "";
       }
@@ -159,10 +159,10 @@ function applySessionEventCore(state: SessionState, event: SessionEvent): void {
     case "reasoning_delta": {
       const append = event.type === "reasoning_delta";
       if (event.parentToolCallId) {
-        updateSubagentActivity(state, event.parentToolCallId, (activity) => ({
-          ...activity,
+        updateSubagentTranscript(state, event.parentToolCallId, (transcript) => ({
+          ...transcript,
           reasoningContent: append
-            ? (activity.reasoningContent ?? "") + event.content
+            ? (transcript.reasoningContent ?? "") + event.content
             : event.content,
         }));
         return;
@@ -183,9 +183,9 @@ function applySessionEventCore(state: SessionState, event: SessionEvent): void {
           name: event.toolName,
           arguments: event.arguments,
         };
-        updateSubagentActivity(state, event.parentToolCallId, (activity) => ({
-          ...activity,
-          toolCalls: activity.toolCalls ? [...activity.toolCalls, child] : [child],
+        updateSubagentTranscript(state, event.parentToolCallId, (transcript) => ({
+          ...transcript,
+          toolCalls: transcript.toolCalls ? [...transcript.toolCalls, child] : [child],
         }));
         return;
       }
@@ -357,8 +357,8 @@ function applySessionEventCore(state: SessionState, event: SessionEvent): void {
 
     case "model_changed":
       if (event.parentToolCallId) {
-        updateSubagentActivity(state, event.parentToolCallId, (activity) => ({
-          ...activity,
+        updateSubagentTranscript(state, event.parentToolCallId, (transcript) => ({
+          ...transcript,
           model: event.model,
         }));
         return;
@@ -566,10 +566,10 @@ function updateToolCall(
   }
 }
 
-function updateSubagentActivity(
+function updateSubagentTranscript(
   state: SessionState,
   parentToolCallId: string,
-  update: (activity: SubagentActivity) => SubagentActivity,
+  update: (transcript: SubagentTranscript) => SubagentTranscript,
 ): void {
   updateToolCall(state, parentToolCallId, (toolCall) => {
     const current = toolCall.subagent ?? {};
@@ -584,11 +584,11 @@ function updateSubagentToolCall(
   toolCallId: string,
   update: (toolCall: ToolCall) => ToolCall,
 ): void {
-  updateSubagentActivity(state, parentToolCallId, (activity) => {
-    const toolCalls = activity.toolCalls;
+  updateSubagentTranscript(state, parentToolCallId, (transcript) => {
+    const toolCalls = transcript.toolCalls;
     const index = toolCalls?.findIndex((toolCall) => toolCall.id === toolCallId) ?? -1;
-    if (!toolCalls || index === -1) return activity;
-    return { ...activity, toolCalls: replaceAt(toolCalls, index, update(toolCalls[index])) };
+    if (!toolCalls || index === -1) return transcript;
+    return { ...transcript, toolCalls: replaceAt(toolCalls, index, update(toolCalls[index])) };
   });
 }
 

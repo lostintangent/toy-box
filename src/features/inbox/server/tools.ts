@@ -27,7 +27,7 @@ const sendToInboxTool = defineTool("send_to_inbox", {
     }
     const { sendToInbox } = await import("./index");
     await sendToInbox(sessionId, message, artifact);
-    return JSON.stringify({ entryId: sessionId });
+    return { entryId: sessionId };
   },
 });
 

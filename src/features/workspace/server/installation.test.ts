@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { openTestDatabase } from "@/server/testFixtures";
 import { version } from "../../../../package.json";
-import { getServer, restartServers, updateCommand } from "./installation";
+import { editServer, getServer, restartServers, updateCommand } from "./installation";
 import startWorkspace from "./startup";
+import { computerName } from "./state/environment";
 import { servePeer, setPeers, toyBoxServer } from "./testFixtures";
 
 const toyBox = "node_modules/@lostintangent/toy-box/toy-box";
@@ -42,6 +43,25 @@ test("the server makes its id when it first starts and keeps it across restarts"
   await startWorkspace();
   expect(id).not.toBe("");
   expect((await getServer()).id).toBe(id);
+});
+
+test("an edit keeps the details it doesn't name, and a cleared name is the computer's", async () => {
+  await openTestDatabase();
+  setPeers();
+
+  await editServer({ name: "Studio" });
+  expect(await editServer({ accentColor: "#2f6f8f" })).toMatchObject({
+    name: "Studio",
+    accentColor: "#2f6f8f",
+  });
+  expect(await editServer({ name: "Loft" })).toMatchObject({
+    name: "Loft",
+    accentColor: "#2f6f8f",
+  });
+  expect(await editServer({ name: "" })).toMatchObject({
+    name: computerName,
+    accentColor: "#2f6f8f",
+  });
 });
 
 test("restarts exactly the servers with a pending restart", async () => {

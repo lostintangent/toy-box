@@ -6,6 +6,12 @@ import type { ChannelAvatar } from "@channels/model";
 import { machineFile } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
 
+/** A file is served by its extension, which is its type's subtype except for these. */
+const UPLOAD_EXTENSIONS: Record<string, string> = {
+  "video/quicktime": "mov",
+  "video/x-m4v": "m4v",
+};
+
 /** Keeps a message's uploads and files in its Channel, so they outlive the files they came from.
  *  A retried post rewrites the same files. Returns the names its message records. */
 export async function storeChannelAttachments(
@@ -14,11 +20,11 @@ export async function storeChannelAttachments(
   attachments: readonly (Attachment | string)[],
 ): Promise<string[]> {
   const names = uniqueAttachmentNames(
-    attachments.map((attachment) =>
-      typeof attachment === "string"
-        ? basename(attachment)
-        : `image.${attachment.mimeType.split(/[/+]/)[1]}`,
-    ),
+    attachments.map((attachment) => {
+      if (typeof attachment === "string") return basename(attachment);
+      const [kind, subtype] = attachment.mimeType.split(/[/+]/);
+      return `${kind}.${UPLOAD_EXTENSIONS[attachment.mimeType] ?? subtype}`;
+    }),
   );
   await Promise.all(
     attachments.map((attachment, index) =>
@@ -67,7 +73,8 @@ const AVATAR_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 const AVATAR_MAX_BYTES = 256 * 1024;
 
 /** Keeps the lead's chosen image in its Channel under a name its content fixes, so a new image gets
- *  a new URL. Returns the name. */
+ *  a new URL. Earlier images stay until the Channel is deleted, so each avatar change's message
+ *  keeps showing its own. Returns the name. */
 export async function storeChannelAvatar(channelId: string, path: string): Promise<string> {
   const extension = extname(path).toLowerCase();
   if (!AVATAR_EXTENSIONS.has(extension)) throw new Error("Use a PNG, JPEG, or WebP image.");

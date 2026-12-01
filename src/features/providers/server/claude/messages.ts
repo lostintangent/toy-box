@@ -1,11 +1,7 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionEvent, SessionMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
-import {
-  decodeSystemMessage,
-  encodeSystemMessage,
-  systemMessagePrompt,
-} from "@sessions/model/systemMessages";
+import { decodeSystemMessage, encodeSystemMessage } from "@sessions/model/systemMessages";
 
 type Content = Extract<SDKUserMessage["message"], { role: "user" }>["content"];
 
@@ -14,7 +10,7 @@ export function encodeInput(message: SessionMessage): Content {
   if (message.role === "system")
     return [
       { type: "text", text: encodeSystemMessage(message.content) },
-      { type: "text", text: systemMessagePrompt(message.content) },
+      { type: "text", text: message.prompt },
     ];
 
   const content: Exclude<Content, string> = [];

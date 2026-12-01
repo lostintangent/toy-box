@@ -40,6 +40,7 @@ export function createLinkedPanes(
   ];
 }
 
+/** The one artifact editor an active pane publishes. */
 export function resolveArtifactSelection(
   artifacts: readonly SessionArtifact[],
   selectedPath?: string,

@@ -6,7 +6,8 @@ import { workspaceQueries } from "./queries";
 import { applyWorkspaceEvent } from "./sync";
 import { createEmptyWorkspaceState, type WorkspaceState } from "./model/state/reducer";
 import { providerQueries } from "@providers/queries";
-import { sessionQueries, createEmptySessionsState } from "@sessions/queries";
+import { sessionQueries } from "@sessions/queries";
+import { createEmptySessionCatalog } from "@sessions/testFixtures";
 import { createInitialSessionState } from "@sessions/model/reducer";
 import type { AppInstance } from "@apps/model";
 import { appQueries } from "@apps/queries";
@@ -65,27 +66,33 @@ describe("workspace query cache", () => {
   test("provider settings refresh catalogs on every client without invalidating histories", async () => {
     const clients = [createQueryClient(), createQueryClient()];
     const initial = createEmptyWorkspaceState();
+    const disable = {
+      type: "settings.changed" as const,
+      settings: { ...initial.settings, disabledProviders: ["claude", "copilot"] },
+    };
     const modelKey = providerQueries.catalog().queryKey;
-    const sessionKey = sessionQueries.state.queryKey;
+    const sessionKey = sessionQueries.catalog.queryKey;
     const historyKey = sessionQueries.detail("open-session").queryKey;
     for (const client of clients) {
       client.setQueryData(workspaceQueries.state.queryKey, initial);
       client.setQueryData(modelKey, { providers: [], models: [] });
-      client.setQueryData(sessionKey, createEmptySessionsState());
+      client.setQueryData(sessionKey, createEmptySessionCatalog());
       client.setQueryData(historyKey, createInitialSessionState());
       applyWorkspaceEvent(client, {
         type: "settings.changed",
         settings: { ...initial.settings, accentColor: "#123abc" },
       });
       expect(client.getQueryState(modelKey)?.isInvalidated).toBe(false);
-      applyWorkspaceEvent(client, {
-        type: "settings.changed",
-        settings: { ...initial.settings, disabledProviders: ["claude", "copilot"] },
-      });
+      applyWorkspaceEvent(client, disable);
       expect(client.getQueryState(modelKey)?.isInvalidated).toBe(true);
       await Bun.sleep(0);
       expect(client.getQueryState(sessionKey)?.isInvalidated).toBe(true);
       expect(client.getQueryState(historyKey)?.isInvalidated).toBe(false);
+
+      client.setQueryData(sessionKey, createEmptySessionCatalog());
+      applyWorkspaceEvent(client, disable);
+      await Bun.sleep(0);
+      expect(client.getQueryState(sessionKey)?.isInvalidated).toBe(false);
     }
   });
 
@@ -94,13 +101,13 @@ describe("workspace query cache", () => {
     const initial = createEmptyWorkspaceState();
     const modelKey = providerQueries.catalog().queryKey;
     const versionKey = providerQueries.versions().queryKey;
-    const sessionKey = sessionQueries.state.queryKey;
+    const sessionKey = sessionQueries.catalog.queryKey;
     const historyKey = sessionQueries.detail("open-session").queryKey;
     for (const client of clients) {
       client.setQueryData(workspaceQueries.state.queryKey, initial);
       client.setQueryData(modelKey, { providers: [], models: [] });
       client.setQueryData(versionKey, { claude: "1.0.0" });
-      client.setQueryData(sessionKey, createEmptySessionsState());
+      client.setQueryData(sessionKey, createEmptySessionCatalog());
       client.setQueryData(historyKey, createInitialSessionState());
 
       applyWorkspaceEvent(client, { type: "providers.changed" });
@@ -111,35 +118,6 @@ describe("workspace query cache", () => {
       expect(client.getQueryState(sessionKey)?.isInvalidated).toBe(false);
       expect(client.getQueryState(historyKey)?.isInvalidated).toBe(false);
       expect(readWorkspaceState(client)).toBe(initial);
-    }
-  });
-
-  test("pin changes refresh session membership while identical echoes keep it fresh", async () => {
-    const client = createQueryClient();
-    const initial = createEmptyWorkspaceState();
-    client.setQueryData(workspaceQueries.state.queryKey, initial);
-    const sessionKey = sessionQueries.state.queryKey;
-    const providerKey = providerQueries.catalog().queryKey;
-    const historyKey = sessionQueries.detail("old-pin").queryKey;
-    client.setQueryData(providerKey, { providers: [], models: [] });
-    client.setQueryData(historyKey, createInitialSessionState());
-
-    for (const pinnedSessionIds of [["old-pin"], []]) {
-      client.setQueryData(sessionKey, createEmptySessionsState());
-      const event = {
-        type: "settings.changed" as const,
-        settings: { ...initial.settings, pinnedSessionIds },
-      };
-      applyWorkspaceEvent(client, event);
-      await Bun.sleep(0);
-      expect(client.getQueryState(sessionKey)?.isInvalidated).toBe(true);
-      expect(client.getQueryState(providerKey)?.isInvalidated).toBe(false);
-      expect(client.getQueryState(historyKey)?.isInvalidated).toBe(false);
-
-      client.setQueryData(sessionKey, createEmptySessionsState());
-      applyWorkspaceEvent(client, event);
-      await Bun.sleep(0);
-      expect(client.getQueryState(sessionKey)?.isInvalidated).toBe(false);
     }
   });
 
@@ -162,7 +140,7 @@ describe("workspace query cache", () => {
     });
     applyWorkspaceEvent(queryClient, {
       type: "settings.changed",
-      settings: { ...state.settings, pinnedSessionIds: [...state.settings.pinnedSessionIds] },
+      settings: { ...state.settings, disabledProviders: [...state.settings.disabledProviders] },
     });
     expect(readWorkspaceState(queryClient)).toBe(state);
     expect(updates).toBe(0);
@@ -197,17 +175,17 @@ describe("workspace query cache", () => {
     const client = createQueryClient();
     const workspace = createEmptyWorkspaceState();
     client.setQueryData(workspaceQueries.state.queryKey, workspace);
-    client.setQueryData(sessionQueries.state.queryKey, createEmptySessionsState());
+    client.setQueryData(sessionQueries.catalog.queryKey, createEmptySessionCatalog());
     client.setQueryData(automationQueries.list.queryKey, []);
     applyWorkspaceEvent(client, { type: "automation.upserted", automation });
     expect(client.getQueryData(automationQueries.list.queryKey)).toEqual([automation]);
-    expect(client.getQueryData(sessionQueries.state.queryKey)?.ownership).toEqual({
+    expect(client.getQueryData(sessionQueries.catalog.queryKey)?.ownership).toEqual({
       [automation.id]: { type: "automation" },
     });
     expect(readWorkspaceState(client)).toBe(workspace);
     applyWorkspaceEvent(client, { type: "automation.deleted", automationId: automation.id });
     expect(client.getQueryData(automationQueries.list.queryKey)).toEqual([]);
-    expect(client.getQueryData(sessionQueries.state.queryKey)?.ownership).toEqual({});
+    expect(client.getQueryData(sessionQueries.catalog.queryKey)?.ownership).toEqual({});
   });
 });
 

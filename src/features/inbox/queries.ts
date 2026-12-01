@@ -1,5 +1,4 @@
-import type { SessionsState } from "@sessions/model";
-import type { SessionsActivity } from "@sessions/model/activity";
+import type { SessionActivityStatus, SessionsActivity } from "@sessions/model/activity";
 import type { Worker } from "@workers/model";
 import { reducedQuery } from "@/shared/query";
 import type { InboxEntry } from "./model";
@@ -21,7 +20,7 @@ export function sortInboxEntries(
   activities: SessionsActivity,
   workers: readonly Worker[],
 ): InboxEntry[] {
-  const isRunning = (id: string) => isInboxTaskRunning(activities, workers, id);
+  const isRunning = (id: string) => isInboxTaskRunning(activities[id]?.status, workers, id);
   return [...entries].sort(
     (left, right) =>
       Number(isRunning(right.id)) - Number(isRunning(left.id)) ||
@@ -31,19 +30,9 @@ export function sortInboxEntries(
 
 /** A task runs once its session does, and from the moment its Worker is admitted. */
 export function isInboxTaskRunning(
-  activities: SessionsActivity,
+  status: SessionActivityStatus | undefined,
   workers: readonly Worker[],
   sessionId: string,
 ): boolean {
-  return (
-    activities[sessionId]?.status === "running" ||
-    workers.some((worker) => worker.sessionId === sessionId)
-  );
-}
-
-export function selectInboxSessions(state: SessionsState, entries: InboxEntry[]) {
-  const inboxIds = new Set(entries.map((entry) => entry.id));
-  return state.sessions.filter(
-    ({ id }) => state.ownership[id]?.type !== "worker" || inboxIds.has(id),
-  );
+  return status === "running" || workers.some((worker) => worker.sessionId === sessionId);
 }

@@ -4,9 +4,10 @@ import { matchCompletion } from "@/shared/composers/completions/useCompletions";
 import { agentCompletionSource } from "./agentCompletionSource";
 
 const lead = channelLead("lead");
+const model = { provider: "copilot", name: "gpt-5.5" };
 const members: ChannelMember[] = [
-  { channelId: "channel", id: "critic", name: "Critic" },
-  { channelId: "channel", id: "builder", name: "Builder" },
+  { channelId: "channel", id: "critic", name: "Critic", model },
+  { channelId: "channel", id: "builder", name: "Builder", model },
 ];
 
 function complete(

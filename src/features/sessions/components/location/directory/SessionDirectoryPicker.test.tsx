@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SessionContext, Session } from "../../../model";
-import { createEmptySessionsState, sessionQueries } from "../../../queries";
+import { sessionQueries } from "../../../queries";
+import { createEmptySessionCatalog } from "../../../testFixtures";
 import { SessionLocationPicker } from "../SessionLocationPicker";
 import { SessionDirectoryPicker } from "./SessionDirectoryPicker";
 
@@ -27,8 +28,8 @@ function renderPicker(
     queryClient.setQueryData(sessionQueries.context(context.directory).queryKey, context);
   }
   if (sessions) {
-    queryClient.setQueryData(sessionQueries.state.queryKey, {
-      ...createEmptySessionsState(),
+    queryClient.setQueryData(sessionQueries.catalog.queryKey, {
+      ...createEmptySessionCatalog(),
       sessions,
     });
   }

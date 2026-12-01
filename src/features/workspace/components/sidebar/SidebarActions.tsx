@@ -159,7 +159,8 @@ export function SidebarSplitButton({ variant = "header" }: { variant?: SidebarCr
 /** Toward the workspace: up from the footer, or right of the rail. */
 type MenuSide = "top" | "right";
 
-/** Starts or finds work from the sidebar, as one action: Hyper, or the command palette. */
+/** Starts or finds work from the sidebar, as one action: Hyper, or the command palette, which is
+ *  how touch screens without Mod+K reach it. */
 export function HyperMenu({ side }: { side: MenuSide }) {
   const hyperSessionId = useWorkspaceSelector((workspace) => workspace.settings.hyperSessionId);
   const isOpen = useCommand("workspace.toggleHyper")?.checked ?? false;

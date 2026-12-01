@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ChannelAgent } from "@channels/model";
-import { SessionPreview, useSessionPreview } from "@sessions/components/SessionPreview";
+import { SessionPreview } from "@sessions/components/SessionPreview";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
@@ -91,26 +91,19 @@ function WorkingAgentAvatar({
   entry: WorkingAgent;
   onHover?: (sessionId?: string) => void;
 }) {
-  const preview = useSessionPreview();
   const { agent, text } = entry;
 
   return (
     <Tooltip>
-      <SessionPreview sessionId={agent.id} nativeButton={false} {...preview}>
+      <SessionPreview sessionId={agent.id}>
         <TooltipTrigger
           render={
             <span
               tabIndex={0}
               aria-label={agent.name}
               className="relative rounded-full transition-[margin] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onMouseEnter={(event) => {
-                preview.onMouseEnter(event);
-                onHover?.(agent.id);
-              }}
-              onMouseLeave={() => {
-                preview.onMouseLeave();
-                onHover?.();
-              }}
+              onMouseEnter={() => onHover?.(agent.id)}
+              onMouseLeave={() => onHover?.()}
             />
           }
         >

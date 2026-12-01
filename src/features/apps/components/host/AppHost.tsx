@@ -93,14 +93,14 @@ export function AppHost({
   const hyperSessionId = useWorkspaceSelector((state) => state.settings.hyperSessionId);
   const { data: workers } = useSuspenseQuery(workerQueries.active);
   const { data: apps } = useSuspenseQuery(appQueries.list);
-  const { data: sessionsState } = useSuspenseQuery(sessionQueries.state);
+  const { data: sessionCatalog } = useSuspenseQuery(sessionQueries.catalog);
   const { models, defaultModel } = useModels();
   const surface = useWorkspaceSurface();
   const linkedPanes = useSelector(
     surface.panePublications,
     (published) => published[publisherPaneId] ?? NO_LINKED_PANES,
   );
-  const activeSessionIds = new Set(sessionsState.sessions.map(({ id }) => id));
+  const activeSessionIds = new Set(sessionCatalog.sessions.map(({ id }) => id));
   const validLinkedPanes = linkedPanes.filter(
     ({ sessionId }) => sessionId === undefined || activeSessionIds.has(sessionId),
   );
@@ -113,7 +113,7 @@ export function AppHost({
     hyperSessionId,
     workers,
     apps,
-    sessions: sessionsState,
+    sessions: sessionCatalog,
     models,
     defaultModel,
     appId: savedApp?.store.state.id,

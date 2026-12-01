@@ -1,17 +1,20 @@
 // The server resource clients read: this server's identity, name, accent color and peers, the
-// release it runs and the one installed on disk, and updating and restarting into a newer one, on
-// this server alone or across it and its peers.
+// release it runs and the one installed on disk, editing its details, and updating and restarting
+// into a newer release, on this server alone or across it and its peers.
 
 import { homedir } from "node:os";
 import { delimiter, dirname } from "node:path";
 import { useNitroHooks } from "nitro/app";
+import { z } from "zod";
 import { getProcessValue } from "@/shared/server/processState";
 import { RefusalError } from "@/shared/server/http";
 import { bin, name, version } from "../../../../package.json";
+import { settingsSchema } from "../model/config/settings";
 import { isRestartPending } from "../model/server";
 import { broadcast } from "./events";
 import { getPeerServers, listPeers, post, readServer } from "./peers";
 import { computerName } from "./state/environment";
+import { updateSettings } from "./state";
 import { getSettings } from "./state/settings";
 
 // The command package managers put on PATH, and the file in this package it runs.
@@ -45,7 +48,8 @@ const store = getProcessValue("workspace.installation", () => ({
   updating: undefined as Promise<void> | undefined,
 }));
 
-/** This server as its clients and peers see it. */
+/** This server as its clients and peers see it. It lists its peers without reading them, since each
+ *  peer's own read lists this one, so two servers never read each other in a loop. */
 export async function getServer() {
   const [{ serverId, serverName, accentColor }, installedVersion, peers] = await Promise.all([
     getSettings(),
@@ -60,6 +64,21 @@ export async function getServer() {
     installedVersion,
     peers,
   };
+}
+
+/** The details an owner can edit, each by its settings field's own rule, so every writer shares
+ *  it. */
+export const editServerInputSchema = z
+  .object({ name: settingsSchema.shape.serverName, accentColor: settingsSchema.shape.accentColor })
+  .partial();
+
+/** Edits only the details it names, and answers with the server. */
+export async function editServer({ name, accentColor }: z.infer<typeof editServerInputSchema>) {
+  await updateSettings({
+    ...(name !== undefined && { serverName: name }),
+    ...(accentColor !== undefined && { accentColor }),
+  });
+  return getServer();
 }
 
 /** The release a restart would run, or null when no package manager owns this install. */

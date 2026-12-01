@@ -27,11 +27,14 @@ export function AttachmentGallery({
 }) {
   const previews = attachments.map((attachment, index) => {
     const video = attachment.mimeType.startsWith("video/");
+    const src = "url" in attachment ? attachment.url : toDataUrl(attachment);
+    // Safari paints no first frame from metadata alone. A served video's media fragment makes it
+    // paint one, while a data URL, which can't take a fragment there, is already here to load whole.
+    const local = src?.startsWith("data:") ?? false;
     return {
-      label: "url" in attachment ? attachment.name : `Image ${index + 1}`,
-      // The media fragment makes Safari paint a first frame instead of a blank video.
-      src:
-        "url" in attachment ? `${attachment.url}${video ? "#t=0.1" : ""}` : toDataUrl(attachment),
+      label: "url" in attachment ? attachment.name : `${video ? "Video" : "Image"} ${index + 1}`,
+      src: video && src && !local ? `${src}#t=0.1` : src,
+      preload: local ? ("auto" as const) : ("metadata" as const),
       video,
     };
   });
@@ -68,20 +71,20 @@ export function AttachmentGallery({
     );
   };
   const thumbnail = (index: number, className: string) => {
-    const { label, src, video } = previews[index]!;
+    const { label, src, preload, video } = previews[index]!;
     if (!src) return <ImageIcon className={cn("text-muted-foreground", className)} />;
     if (!video) return <img src={src} alt={label} className={cn("object-cover", className)} />;
     return (
       <>
         <video
           src={src}
-          preload="metadata"
+          preload={preload}
           muted
           playsInline
           className={cn("object-cover", className)}
         />
-        <span className="absolute inset-0 m-auto flex size-8 items-center justify-center rounded-full bg-black/50">
-          <Play className="size-4 fill-white text-white" />
+        <span className="absolute inset-0 m-auto flex size-8 max-h-full max-w-full items-center justify-center rounded-full bg-black/50">
+          <Play className="size-1/2 fill-white text-white" />
         </span>
       </>
     );
@@ -113,7 +116,9 @@ export function AttachmentGallery({
                 index,
                 "flex min-w-0 items-center gap-1.5",
                 <>
-                  {thumbnail(index, "size-5 shrink-0 rounded-sm")}
+                  <span className="relative size-5 shrink-0 overflow-hidden rounded-sm">
+                    {thumbnail(index, "size-full")}
+                  </span>
                   <span className="truncate">{preview.label}</span>
                 </>,
               )}
@@ -163,7 +168,7 @@ export function AttachmentGallery({
           <Carousel
             aria-label="Message attachments"
             className="size-full"
-            items={media.map(({ label, src, video }, index) =>
+            items={media.map(({ label, src, preload, video }, index) =>
               video ? (
                 // Native video controls cannot live inside the click-to-close button, so it fills
                 // the slide behind the video.
@@ -182,7 +187,7 @@ export function AttachmentGallery({
                     aria-label={label}
                     controls
                     playsInline
-                    preload="metadata"
+                    preload={preload}
                     className="relative max-h-full max-w-full rounded-lg"
                   />
                 </div>

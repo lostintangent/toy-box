@@ -9,9 +9,9 @@ import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletion
 import { agentCompletionSource } from "@channels/components/agents/agentCompletionSource";
 import {
   agentHandleFromName,
+  CHANNEL_ATTACHMENTS,
   channelArtifactsNewestFirst,
   channelAudienceLabel,
-  channelHasPendingRequest,
   channelTasksDiff,
   resolveChannelAudience,
   type ChannelAgent,
@@ -60,7 +60,6 @@ export function ChannelComposer({
   const channel = state?.channel;
   const diff = channelTasksDiff(channel?.tasks ?? []);
   const request = state?.request;
-  const needsReply = channel ? channelHasPendingRequest(channel) : false;
   const { lead, members, agents, bookmarks } = useChannelPane();
   const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
     ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
@@ -69,6 +68,7 @@ export function ChannelComposer({
     ...useSavedDraft(`channel:${channelId}`),
     onSend: onSubmit,
     disabled: !state,
+    attachments: CHANNEL_ATTACHMENTS,
   });
   const createMember = useMutation(channelMutations.createMember());
   // Delivery resolves the same audience, so this is exactly who the message will wake.
@@ -77,7 +77,7 @@ export function ChannelComposer({
     sender: { type: "user" },
     lead,
     members,
-    acknowledgedRequest: needsReply,
+    acknowledgedRequest: Boolean(request),
   });
 
   useImperativeHandle(handleRef, () => ({
@@ -146,7 +146,7 @@ export function ChannelComposer({
       actions={<ComposerSendButton draft={draft} label="Send message" />}
       label="Channel message"
       placeholder={
-        needsReply
+        request
           ? `Reply to ${lead.name}, or @mention an agent`
           : `Message ${channel ? `#${channel.name}` : "the channel"}, or @mention an agent`
       }

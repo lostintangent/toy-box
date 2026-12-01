@@ -40,6 +40,7 @@ import {
 } from "@channels/model";
 import { reduceChannel } from "@channels/model/reducer";
 import { applyPatch } from "@channels/model/changes";
+import type { EntityGroup } from "@/shared/entityGroup";
 import { previewSchema } from "@/shared/preview";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
@@ -64,10 +65,7 @@ import { z } from "zod";
 const channelAttachmentsSchema = z.array(z.string().min(1));
 const channelBookmarksSchema = z.array(z.number().int().positive());
 /** A Channel with its tasks, which only its detail carries; the catalog projects it without them. */
-export type StoredChannel = Channel & {
-  revision: number;
-  request: ChannelConversationMessage | null;
-};
+type StoredChannel = Channel & Pick<ChannelCatalogEntry, "revision" | "request" | "group">;
 
 export function catalogEntry({ tasks: _tasks, ...entry }: StoredChannel): ChannelCatalogEntry {
   return entry;
@@ -99,6 +97,7 @@ export class ChannelDatabase {
         ...channelMetadataFromRow(row),
         revision: row.revision,
         request: requests.get(row.id) ?? null,
+        group: row.group_name,
       })),
       members: workers.flatMap((worker) =>
         !channelIds.has(worker.channelId) || isChannelLead(worker)
@@ -123,18 +122,22 @@ export class ChannelDatabase {
       `;
       await new WorkerDatabase(db).create(lead);
       const [row] = await readChannelRows(db, id);
-      return { ...channelFromRow(row!), revision: row!.revision, request: null };
+      return { ...channelFromRow(row!), revision: row!.revision, request: null, group: null };
     });
   }
 
   async getChannel(channelId: string): Promise<StoredChannel | null> {
     const [row] = await readChannelRows(this.db, channelId);
-    return row ? readCatalogEntry(this.db, channelFromRow(row), row.revision) : null;
+    return row ? readCatalogEntry(this.db, channelFromRow(row), row) : null;
   }
 
-  async editChannel({ channelId, ...changes }: EditChannelInput) {
+  async editChannel({ channelId, group, ...changes }: EditChannelInput) {
     return inStateTransaction(this.db, async (db) => {
       const channel = await requireChannel(db, channelId);
+      // A group files the Channel in the user's lists, so it's neither activity nor a transcript change.
+      if (group !== undefined) {
+        await db`UPDATE channels SET group_name = ${group} WHERE id = ${channelId}`;
+      }
       return updateChannelFields(db, channel, changes, { type: "user" });
     });
   }
@@ -161,7 +164,7 @@ export class ChannelDatabase {
         RETURNING *
       `;
       if (!row) return null;
-      const channel = await readCatalogEntry(db, channelFromRow(row), row.revision);
+      const channel = await readCatalogEntry(db, channelFromRow(row), row);
       return {
         channelId,
         channel,
@@ -246,6 +249,11 @@ export class ChannelDatabase {
       const worker = await requireChannelMemberWorker(db, agentId);
       const { name = worker.name, ...profile } = changes;
       const current = channelAgentMetadataSchema.parse(worker.metadata);
+      if (profile.model && profile.model.provider !== current.model?.provider) {
+        throw new RefusalError(
+          "A member's provider cannot change without losing its session history.",
+        );
+      }
       const metadata = applyPatch(current, profile);
       const member = channelMemberFromWorker({ ...worker, name }, metadata);
       if (name === worker.name && Bun.deepEquals(metadata, current)) {
@@ -762,15 +770,11 @@ async function recordChannelChange<Event extends ChannelEvent>(
       WHERE id = ${channel.id}
     `;
   }
-  const [row] = await db<Pick<ChannelRow, "revision">[]>`
-    SELECT revision FROM channels WHERE id = ${channel.id}
+  const [row] = await db<Pick<ChannelRow, "revision" | "group_name">[]>`
+    SELECT revision, group_name FROM channels WHERE id = ${channel.id}
   `;
   if (!row) throw new NotFoundError("Channel");
-  return {
-    channelId: channel.id,
-    events,
-    channel: await readCatalogEntry(db, channel, row.revision),
-  };
+  return { channelId: channel.id, events, channel: await readCatalogEntry(db, channel, row) };
 }
 
 async function updateChannelFields(
@@ -950,13 +954,13 @@ async function getAgent(db: Bun.SQL, agentId: string) {
 async function readCatalogEntry(
   db: Bun.SQL,
   channel: Channel,
-  revision: number,
+  { revision, group_name }: Pick<ChannelRow, "revision" | "group_name">,
 ): Promise<StoredChannel> {
   const request =
     channel.requestSequence === null
       ? undefined
       : (await readPendingRequests(db, channel.id)).get(channel.id);
-  return { ...channel, revision, request: request ?? null };
+  return { ...channel, revision, request: request ?? null, group: group_name };
 }
 
 async function readPendingRequests(db: Bun.SQL, channelId?: string) {
@@ -1056,6 +1060,7 @@ type ChannelRow = {
   completed_sequence: number | null;
   updated_at: string;
   bookmarks: string;
+  group_name: EntityGroup;
 };
 
 type ChannelMessageRow = {

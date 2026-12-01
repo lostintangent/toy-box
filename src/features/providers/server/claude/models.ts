@@ -1,7 +1,7 @@
-import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
-import type { ModelInfo } from "@providers/model";
+import type { ModelInfo as SdkModel } from "@anthropic-ai/claude-agent-sdk";
+import type { Model } from "@providers/model";
 
-export function toModelInfo(model: ClaudeModelInfo): ModelInfo {
+export function toModel(model: SdkModel): Model {
   return {
     id: normalizeModelId(model.resolvedModel ?? model.value),
     name: model.displayName,

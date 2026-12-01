@@ -33,13 +33,17 @@ export async function refreshWorkspace(queryClient: QueryClient): Promise<void> 
   await Promise.all(caches.map(async (cache) => cache.refresh?.(queryClient)));
 }
 
-/** A mutation whose effect is one workspace event. Every cache applies the event as the mutation
- *  starts, and a rejection refreshes them all. The server broadcasts the same event on success, so
- *  applying it twice must be harmless. */
-export function optimisticMutation<TData>(event: WorkspaceEvent, mutationFn: () => Promise<TData>) {
+/** A mutation whose effect is one workspace event, fixed or chosen by its variables. Every cache
+ *  applies the event as the mutation starts, and a rejection refreshes them all. The server
+ *  broadcasts the same event on success, so applying it twice must be harmless. */
+export function optimisticMutation<TData, TVariables = void>(
+  event: WorkspaceEvent | ((variables: TVariables) => WorkspaceEvent),
+  mutationFn: (variables: TVariables) => Promise<TData>,
+) {
   return mutationOptions({
     mutationFn,
-    onMutate: (_variables, { client }) => applyWorkspaceEvent(client, event),
+    onMutate: (variables, { client }) =>
+      applyWorkspaceEvent(client, typeof event === "function" ? event(variables) : event),
     onError: (_error, _variables, _onMutateResult, { client }) => refreshWorkspace(client),
   });
 }

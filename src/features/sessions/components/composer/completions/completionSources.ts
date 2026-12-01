@@ -7,7 +7,7 @@ import {
   type CompletionItem,
   type CompletionSource,
 } from "@/shared/composers/completions/useCompletions";
-import type { Session, SessionSkill, SessionsState } from "../../../model";
+import type { Session, SessionSkill, SessionCatalog } from "../../../model";
 import { fileReference, sessionReference } from "../../../model/references";
 import { selectTopLevelSessions, sessionQueries, skillQueries } from "../../../queries";
 import { promptReferenceKinds } from "../../references/PromptReferences";
@@ -61,9 +61,10 @@ export function promptCompletionSources({
       id: "session",
       trigger: wordTrigger("@"),
       empty: "No matching sessions.",
+      // The sidebar's population from the loaded catalog, never older provider history.
       query: (query) => ({
-        ...sessionQueries.state,
-        select: (state: SessionsState) =>
+        ...sessionQueries.catalog,
+        select: (state: SessionCatalog) =>
           matchSessions(selectTopLevelSessions(state, hyperSessionId), query, sessionId).map(
             (session) => {
               const reference = sessionReference(session);

@@ -1,10 +1,10 @@
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { AppList } from "@apps/model";
-import type { SessionsState } from "@sessions/model";
+import type { SessionCatalog } from "@sessions/model";
 import type { SessionsActivity } from "@sessions/model/activity";
 import { selectNonWorkerSessions, selectSessionChildren } from "@sessions/queries";
 import type { WorkspacePane } from "@workspace/model/panes";
-import type { ModelConfiguration, ModelInfo } from "@providers/model";
+import type { Model, ModelConfiguration } from "@providers/model";
 import type { AppSession, AppWorkspace } from "@apps/sdk";
 import type { Worker } from "@workers/model";
 
@@ -13,8 +13,8 @@ type AppWorkspaceSource = {
   hyperSessionId: string | null;
   workers: readonly Worker[];
   apps: AppList;
-  sessions: SessionsState;
-  models: readonly ModelInfo[];
+  sessions: SessionCatalog;
+  models: readonly Model[];
   defaultModel: ModelConfiguration | null;
   appId?: string;
   openPanes: readonly WorkspacePane[];
@@ -43,7 +43,7 @@ export function projectAppWorkspace(
         : "standard";
   const childrenByParent = selectSessionChildren(sessions);
 
-  function projectSession(session: SessionsState["sessions"][number]): AppSession {
+  function projectSession(session: SessionCatalog["sessions"][number]): AppSession {
     return {
       ...session,
       status: activities[session.id]?.status ?? "idle",

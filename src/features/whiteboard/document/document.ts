@@ -167,6 +167,8 @@ export class SvgDocument {
     this.#editingHost = null;
   }
 
+  /** Chromium can't make SVG text content-editable, so the HTML host is editable instead while one
+   *  text element is selected. */
   setTextEditing(editable: boolean): void {
     if (!this.#editingHost) return;
     this.#editingHost.contentEditable = editable ? "true" : "false";

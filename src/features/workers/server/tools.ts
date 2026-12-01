@@ -41,7 +41,7 @@ const spawnWorkerTool = defineTool("spawn_worker", {
       location: { directory: args.directory, useWorktree: args.useWorktree },
     });
 
-    return JSON.stringify({ sessionId });
+    return { sessionId };
   },
 });
 

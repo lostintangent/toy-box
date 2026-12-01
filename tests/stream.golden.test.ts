@@ -48,8 +48,6 @@ function identifyUserMessage(event: SdkSessionEvent, clientTurnId: string): SdkS
 
 mock.module("@sessions/server/state/registry", () => ({
   createSession: unused,
-  getSession: unused,
-  withConnection: unused,
   evictConnection: () => {},
   evictConnectionIfStale: () => false,
   deleteSessionResources: unused,

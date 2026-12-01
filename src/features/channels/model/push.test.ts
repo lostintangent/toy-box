@@ -162,7 +162,14 @@ test("projection counts only roots and uses running agents rather than stored wo
       requestSequence: 15,
     },
     lead: channelLead("studio-demo", { state: "working", text: "Old status" }),
-    members: [{ id: "member", channelId: "studio-demo", name: "Member" }],
+    members: [
+      {
+        id: "member",
+        channelId: "studio-demo",
+        name: "Member",
+        model: { provider: "copilot", name: "gpt-5.5" },
+      },
+    ],
   } satisfies Parameters<typeof channelActivityState>[0];
   const running = (agentId: string) => agentId === "member";
   const projected = channelActivityState(state, running);

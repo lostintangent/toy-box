@@ -41,8 +41,8 @@
           "statement": "Shell commands and file reads each rebuild body presentation inside tool-specific components.",
           "whyItMatters": "They are concrete ordinary cases for one declared body vocabulary.",
           "sources": [
-            "src/features/sessions/components/transcript/messages/tools/BashToolCall.tsx#BashToolCall",
-            "src/features/sessions/components/transcript/messages/tools/ReadToolCall.tsx#ReadToolCall"
+            "src/features/sessions/components/transcript/messages/tools/ToolCallMessage.tsx#BashToolCall",
+            "src/features/sessions/components/transcript/messages/tools/ToolCallMessage.tsx#ReadToolCall"
           ]
         },
         {
@@ -112,7 +112,7 @@
             "body": "code",
             "result": "The command and its output keep syntax-aware formatting inside the ordinary tool card."
           },
-          "source": "src/features/sessions/components/transcript/messages/tools/BashToolCall.tsx#BashToolCall",
+          "source": "src/features/sessions/components/transcript/messages/tools/ToolCallMessage.tsx#BashToolCall",
           "basedOn": ["finding-duplicate-bodies"]
         },
         {
@@ -123,7 +123,7 @@
             "body": "code",
             "result": "The path and returned source keep their current readable code presentation."
           },
-          "source": "src/features/sessions/components/transcript/messages/tools/ReadToolCall.tsx#ReadToolCall",
+          "source": "src/features/sessions/components/transcript/messages/tools/ToolCallMessage.tsx#ReadToolCall",
           "basedOn": ["finding-duplicate-bodies"]
         },
         {

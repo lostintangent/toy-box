@@ -1,5 +1,6 @@
 // Sessions owns durable IDs and provider associations; providers own native metadata and history.
 import type { Session } from "@sessions/model";
+import type { EntityGroup } from "@/shared/entityGroup";
 import { getStateDatabase } from "@/server/database";
 import { toSessionWorktree } from "./worktrees";
 
@@ -50,6 +51,28 @@ export async function setSessionProvider(
   return persisted.provider;
 }
 
+/** Group a session, claiming its record first when it's an imported history. */
+export async function setSessionGroup(
+  session: Pick<Session, "id" | "createdAt" | "provider">,
+  group: EntityGroup,
+): Promise<void> {
+  const db = await getStateDatabase();
+  const nativeId = session.provider?.sessionId ?? null;
+  await db`INSERT INTO sessions (session_id, provider_id, native_id, created_at, group_name)
+    VALUES (${session.id}, ${session.provider?.id ?? null}, ${nativeId},
+      ${session.createdAt.getTime()}, ${group})
+    ON CONFLICT(session_id) DO UPDATE SET group_name = excluded.group_name`;
+}
+
+/** The sessions filed under `group`, or under any group when it's omitted. */
+export async function readGroupedSessionIds(group?: NonNullable<EntityGroup>): Promise<string[]> {
+  const db = await getStateDatabase();
+  const rows = await db<Pick<SessionRow, "session_id">[]>`
+    SELECT session_id FROM sessions WHERE group_name = COALESCE(${group ?? null}, group_name)
+  `;
+  return rows.map((row) => row.session_id);
+}
+
 export async function deleteSessionRecord(id: string): Promise<void> {
   const db = await getStateDatabase();
   await db`DELETE FROM sessions WHERE session_id = ${id}`;
@@ -61,6 +84,7 @@ type SessionRow = {
   native_id: string | null;
   artifact_path: string | null;
   created_at: number;
+  group_name: EntityGroup;
   worktree_path: string | null;
   worktree_branch: string | null;
   worktree_base_branch: string | null;
@@ -79,5 +103,6 @@ function sessionFromRow(row: SessionRow): Session {
       : {}),
     ...(row.artifact_path ? { artifactPath: row.artifact_path } : {}),
     ...(worktree ? { worktree } : {}),
+    ...(row.group_name ? { group: row.group_name } : {}),
   };
 }

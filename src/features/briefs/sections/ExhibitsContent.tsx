@@ -15,12 +15,11 @@ import { codePlugins, Markdown } from "@/shared/ui/markdown";
 import { HTML_SANDBOX_PERMISSIONS, injectBaseHref } from "@/shared/embeddedHtml";
 import { cn } from "@/shared/utils";
 import type {
-  DomainTreeEntry,
   ExhibitsSection,
-  FileTreeEntry,
   BriefDocument,
   BriefEntityId,
   BriefExhibit,
+  TreeEntry,
   TreeExhibit,
 } from "../model/index";
 import { PseudocodeBlock } from "./PseudocodeBlock";
@@ -155,26 +154,38 @@ export function exhibitKindLabel(exhibit: BriefExhibit): string {
   return exhibit.type === "files" ? "File tree" : "Domain tree";
 }
 
-function TreeView({ exhibit }: { exhibit: TreeExhibit }) {
-  return exhibit.type === "files" ? (
-    <FileTrees roots={exhibit.roots} />
-  ) : (
-    <DomainTrees roots={exhibit.roots} />
-  );
-}
+const TREE_PRESENTATION: Record<
+  TreeExhibit["type"],
+  { label: string; Leaf: LucideIcon; Container: LucideIcon; nameClassName?: string }
+> = {
+  files: {
+    label: "File trees",
+    Leaf: File,
+    Container: Folder,
+    nameClassName: "break-all font-mono",
+  },
+  domain: { label: "Domain trees", Leaf: Box, Container: Boxes },
+};
 
-function FileTrees({ roots }: { roots: readonly FileTreeEntry[] }) {
+function TreeView({ exhibit }: { exhibit: TreeExhibit }) {
+  const presentation = TREE_PRESENTATION[exhibit.type];
   return (
-    <ul aria-label="File trees" className="space-y-1 rounded-lg bg-muted/20 px-2.5 py-2">
-      {roots.map((root) => (
-        <FileTreeEntryView key={root.name} entry={root} />
+    <ul aria-label={presentation.label} className="space-y-1 rounded-lg bg-muted/20 px-2.5 py-2">
+      {exhibit.roots.map((root) => (
+        <TreeEntryView key={root.name} entry={root} presentation={presentation} />
       ))}
     </ul>
   );
 }
 
-function FileTreeEntryView({ entry }: { entry: FileTreeEntry }) {
-  const EntryIcon = entry.kind === "folder" ? Folder : File;
+function TreeEntryView({
+  entry,
+  presentation,
+}: {
+  entry: TreeEntry;
+  presentation: (typeof TREE_PRESENTATION)[TreeExhibit["type"]];
+}) {
+  const EntryIcon = entry.children ? presentation.Container : presentation.Leaf;
   const changeClassName = entry.change
     ? CHANGE_PRESENTATION[entry.change].textClassName
     : undefined;
@@ -187,7 +198,9 @@ function FileTreeEntryView({ entry }: { entry: FileTreeEntry }) {
         />
         <span
           className={cn(
-            "min-w-0 break-all font-mono text-[11px] text-foreground/90",
+            "min-w-0",
+            presentation.nameClassName,
+            "text-[11px] text-foreground/90",
             changeClassName,
           )}
         >
@@ -197,53 +210,13 @@ function FileTreeEntryView({ entry }: { entry: FileTreeEntry }) {
           <ChangeTag change={entry.change} label={TREE_CHANGE_LABEL[entry.change]} />
         )}
       </div>
-      {entry.kind === "folder" && entry.children.length > 0 && (
+      {entry.children?.length ? (
         <ul className="ml-[0.4375rem] space-y-1 border-l border-border/70 pl-[0.8125rem]">
           {entry.children.map((child) => (
-            <FileTreeEntryView key={child.name} entry={child} />
+            <TreeEntryView key={child.name} entry={child} presentation={presentation} />
           ))}
         </ul>
-      )}
-    </li>
-  );
-}
-
-function DomainTrees({ roots }: { roots: readonly DomainTreeEntry[] }) {
-  return (
-    <ul aria-label="Domain trees" className="space-y-1 rounded-lg bg-muted/20 px-2.5 py-2">
-      {roots.map((root) => (
-        <DomainTreeEntryView key={root.name} entry={root} />
-      ))}
-    </ul>
-  );
-}
-
-function DomainTreeEntryView({ entry }: { entry: DomainTreeEntry }) {
-  const EntryIcon = entry.children ? Boxes : Box;
-  const changeClassName = entry.change
-    ? CHANGE_PRESENTATION[entry.change].textClassName
-    : undefined;
-  return (
-    <li>
-      <div className="flex min-h-6 min-w-0 items-center gap-1.5">
-        <EntryIcon
-          aria-hidden
-          className={cn("size-3.5 shrink-0 text-muted-foreground", changeClassName)}
-        />
-        <span className={cn("min-w-0 text-[11px] text-foreground/90", changeClassName)}>
-          {entry.name}
-        </span>
-        {entry.change && (
-          <ChangeTag change={entry.change} label={TREE_CHANGE_LABEL[entry.change]} />
-        )}
-      </div>
-      {entry.children && (
-        <ul className="ml-[0.4375rem] space-y-1 border-l border-border/70 pl-[0.8125rem]">
-          {entry.children.map((child) => (
-            <DomainTreeEntryView key={child.name} entry={child} />
-          ))}
-        </ul>
-      )}
+      ) : null}
     </li>
   );
 }

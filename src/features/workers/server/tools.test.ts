@@ -41,7 +41,7 @@ describe("worker SDK tool", () => {
       context,
     );
 
-    expect(JSON.parse(String(result))).toEqual({ sessionId: "toy-box-worker" });
+    expect(result).toEqual({ sessionId: "toy-box-worker" });
     expect(spawnWorkerMock).toHaveBeenCalledWith({
       owner: { type: "session", parentSessionId: "toy-box-caller" },
       retention: "durable",
@@ -56,9 +56,7 @@ describe("worker SDK tool", () => {
 
     const result = await tool?.handler?.({ task: "Run once", ephemeral: true }, context);
 
-    expect(JSON.parse(String(result))).toEqual({
-      sessionId: "toy-box-worker",
-    });
+    expect(result).toEqual({ sessionId: "toy-box-worker" });
     expect(spawnWorkerMock.mock.calls[0]?.[0].retention).toBe("ephemeral");
   });
 });

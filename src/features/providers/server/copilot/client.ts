@@ -37,7 +37,7 @@ export function startCopilotClient(): Promise<CopilotClient> {
   return promise;
 }
 
-// Workaround seen through CLI 1.0.114: headless servers register none of the CLI's bundled
+// Workaround seen through CLI 1.0.117: headless servers register none of the CLI's bundled
 // plugins. Register the running version's computer-use plugin, and the CLI applies the user's
 // opt-in itself. It ignores a missing folder. Remove when headless servers load bundled plugins.
 async function registerComputerUse(client: CopilotClient): Promise<void> {

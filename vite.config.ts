@@ -26,8 +26,6 @@ export default defineConfig(({ mode }) => {
     },
 
     resolve: {
-      // Its declared ESM entry is missing; let Bun load the CommonJS entry in dev.
-      external: isProduction ? [] : ["@xterm/headless"],
       alias: isProduction
         ? [
             {
@@ -66,6 +64,8 @@ export default defineConfig(({ mode }) => {
         devServer: { runner: "self" },
         serverDir: "./src/server",
         features: { websocket: isProduction },
+        // Nested below the server, unlike Nitro's default sibling `../public`, because Bun flattens
+        // the compiled server to its virtual root and a sibling would escape it.
         output: {
           publicDir: ".output/server/public",
         },

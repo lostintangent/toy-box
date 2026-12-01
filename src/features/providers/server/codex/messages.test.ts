@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SessionMessage, SessionSystemMessage } from "@sessions/model";
-import { systemMessagePrompt } from "@sessions/model/systemMessages";
+import { encodeSystemMessage } from "@sessions/model/systemMessages";
 import { decodeInput, encodeInput } from "./messages";
 import { codexHistoryEvents, createCodexProjector, itemTimestamp } from "./projector";
 import type { Thread, ThreadItem, Turn, UserInput } from "./protocol";
@@ -14,19 +14,17 @@ const userItem = (content: UserInput[]): Extract<ThreadItem, { type: "userMessag
 });
 
 test("native display spans preserve Unicode system messages through replay", () => {
-  const content: SessionSystemMessage = {
-    type: "file_edited",
-    file: { kind: "session", sessionId: "session", path: "résumé 🍣.md" },
-  };
-  const input = encodeInput({ role: "system", clientId: "client-id", content }, []);
+  const content: SessionSystemMessage = { label: "Edited résumé 🍣.md" };
+  const prompt = "Review résumé 🍣.md.";
+  const input = encodeInput({ role: "system", clientId: "client-id", content, prompt }, []);
   expect(input).toEqual([
     {
       type: "text",
-      text: systemMessagePrompt(content),
+      text: prompt,
       text_elements: [
         {
-          byteRange: { start: 0, end: Buffer.byteLength(systemMessagePrompt(content)) },
-          placeholder: expect.any(String),
+          byteRange: { start: 0, end: Buffer.byteLength(prompt) },
+          placeholder: encodeSystemMessage(content),
         },
       ],
     },
@@ -108,7 +106,7 @@ test("ordinary, malformed, and partial display spans cannot hide native user tex
           text_elements: [
             {
               byteRange: { start: 1, end: Buffer.byteLength(text) },
-              placeholder: 'toybox-system:{"type":"channel_message","senderName":"Ada"}',
+              placeholder: 'toybox-system:{"label":"Message from Ada"}',
             },
           ],
         },

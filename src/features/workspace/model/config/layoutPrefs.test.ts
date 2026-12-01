@@ -7,9 +7,12 @@ const defaultLayout = {
   sidebarCollapsed: false,
   terminalOpen: false,
   panels: {},
+  hiddenProviders: [],
+  showExternalSessions: true,
+  showArchived: false,
   hyperOpen: false,
   hyperPosition: { x: 24, y: 24 },
-  channelOverviewPinned: false,
+  channelOverviewDocked: false,
 };
 
 function cookieFor(value: unknown): string {
@@ -35,9 +38,12 @@ describe("workspace layout", () => {
       sidebarCollapsed: true,
       terminalOpen: true,
       panels: { channels: true },
+      hiddenProviders: ["codex"],
+      showExternalSessions: false,
+      showArchived: true,
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
-      channelOverviewPinned: true,
+      channelOverviewDocked: true,
     });
 
     expect(cookieValue(cookie)).toEqual({
@@ -46,9 +52,12 @@ describe("workspace layout", () => {
       sidebarCollapsed: true,
       terminalOpen: true,
       panels: { channels: true },
+      hiddenProviders: ["codex"],
+      showExternalSessions: false,
+      showArchived: true,
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
-      channelOverviewPinned: true,
+      channelOverviewDocked: true,
     });
     expect(readWorkspaceLayout(`other=value; ${cookie}`)).toEqual({
       sidebarWidth: 320,
@@ -56,9 +65,12 @@ describe("workspace layout", () => {
       sidebarCollapsed: true,
       terminalOpen: true,
       panels: { channels: true },
+      hiddenProviders: ["codex"],
+      showExternalSessions: false,
+      showArchived: true,
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
-      channelOverviewPinned: true,
+      channelOverviewDocked: true,
     });
   });
 

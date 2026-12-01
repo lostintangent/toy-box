@@ -6,7 +6,7 @@ import * as realShutdown from "./shutdown";
 const shutdown = new AbortController();
 mock.module("./shutdown", () => ({ shutdown }));
 afterAll(() => mock.module("./shutdown", () => ({ ...realShutdown })));
-const { createSseResponse } = await import("./sse");
+const { createSseResponse, readCursor } = await import("./sse");
 
 test("an open stream ends cleanly and runs its route's cleanup once the server shuts down", async () => {
   let cleanedUp = false;
@@ -21,4 +21,20 @@ test("an open stream ends cleanly and runs its route's cleanup once the server s
 
   expect(await body).toBe('retry: 1000\n\ndata: "hello"\n\n');
   expect(cleanedUp).toBe(true);
+});
+
+test("a cursor is a non-negative integer revision, and anything else is none", () => {
+  const cursor = (query: string) => readCursor(new Request(`http://localhost/stream${query}`));
+  expect(cursor("?after=7")).toBe(7);
+  expect(cursor("?after=0")).toBe(0);
+  for (const query of [
+    "",
+    "?after=",
+    "?after=%20%20",
+    "?after=-1",
+    "?after=1.5",
+    "?after=bad",
+    "?after=9007199254740992",
+  ])
+    expect(cursor(query)).toBeUndefined();
 });

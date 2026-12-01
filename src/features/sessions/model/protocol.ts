@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { modelConfigurationSchema } from "@providers/model";
 import { attachmentsSchema } from "@/shared/attachments/model";
+import { entityGroupSchema } from "@/shared/entityGroup";
 
 export type SessionType = "standard" | "automation" | "hyper" | "worker";
 
@@ -27,8 +28,9 @@ export const resolveSessionContextInputSchema = z.object({
 
 export const sessionNameSchema = z.string().trim().min(1).max(100);
 
-export const renameSessionInputSchema = sessionInputSchema.extend({
-  name: sessionNameSchema,
+export const updateSessionInputSchema = sessionInputSchema.extend({
+  title: sessionNameSchema.optional(),
+  group: entityGroupSchema.optional(),
 });
 
 export const rewindSessionInputSchema = sessionInputSchema.extend({
@@ -62,7 +64,7 @@ export const sessionMessageSchema = z
     { message: "A prompt or attachment is required" },
   );
 
-export const sessionLocationSchema = z.object({
+const sessionLocationSchema = z.object({
   directory: z.string().optional(),
   useWorktree: z.boolean().optional(),
 });

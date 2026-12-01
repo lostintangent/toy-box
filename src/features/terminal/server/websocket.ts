@@ -16,11 +16,13 @@ const connect: SocketService = async (request) => {
   const { clientId, cols, rows } = attach.data;
   const shell = (await getSettings()).terminalShell.trim() || undefined;
 
+  let attachment: ReturnType<typeof terminalRuntime.attach>;
   return {
-    open: (peer) => terminalRuntime.attach(peer, clientId, cols, rows, shell),
+    open: (peer) => {
+      attachment = terminalRuntime.attach(peer, clientId, cols, rows, shell);
+    },
     message(_peer, message) {
-      if (typeof message.rawData !== "string")
-        return terminalRuntime.input(clientId, message.uint8Array());
+      if (typeof message.rawData !== "string") return attachment?.input(message.uint8Array());
 
       let control: TerminalClientMessage;
       try {
@@ -28,10 +30,11 @@ const connect: SocketService = async (request) => {
       } catch {
         return console.error("[terminal] Invalid client message");
       }
-      if (control.type === "close") return terminalRuntime.close(clientId);
-      terminalRuntime.resize(clientId, control.cols, control.rows);
+      if (control.type === "close") return attachment?.close();
+      attachment?.resize(control.cols, control.rows);
     },
-    close: (peer) => terminalRuntime.detach(clientId, peer.id),
+    drain: () => attachment?.drain(),
+    close: () => attachment?.detach(),
     error: (_peer, error) => console.error("[terminal] WebSocket error:", error),
   };
 };

@@ -12,7 +12,9 @@ import { EventStreamError } from "@/shared/sse";
 import { reduceChannelList } from "./model/catalog";
 import { streamChannel } from "./stream";
 
-/** Browser arrival is distinct from cached content and from later live updates. */
+/** Browser arrival is distinct from cached content and from later live updates. It's captured
+ *  after each connection's snapshot or post-replay `resumed`, so replayed reads land first and
+ *  paging, optimistic posts, and live events never pass for arrivals. */
 export type ChannelQueryData = ChannelState & {
   arrival: { id: number; unreadAfter: number | null };
 };

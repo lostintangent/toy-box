@@ -67,7 +67,12 @@ function runOf(messages: ChannelMessage[]): AgentRunEntry[] {
   return row.entries;
 }
 
-const member = { channelId: "channel", id: "files", name: "Files" };
+const member = {
+  channelId: "channel",
+  id: "files",
+  name: "Files",
+  model: { provider: "copilot", name: "gpt-5.5" },
+};
 
 describe("transcript rows", () => {
   test("one agent's consecutive messages share a row", () => {

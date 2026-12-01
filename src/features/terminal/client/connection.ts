@@ -1,25 +1,27 @@
 /**
- * The terminal's WebSocket. While open, it stays connected, naming the tab and its size in
- * each socket's URL. Input and a resize sent while the socket is down wait for the next one.
+ * The terminal's WebSocket and wire protocol. Names the tab and requested size in each socket's
+ * URL, holds input until ready, and sends a resize only when it differs from what was sent.
  */
 
-import type { z } from "zod";
-import type {
-  TerminalClientMessage,
-  TerminalServerMessage,
-  terminalAttachSchema,
+import { getOrCreateClientId } from "@workspace/model/config/clientId";
+import {
+  CLOSE_CODE_REPLACED,
+  type TerminalClientMessage,
+  type TerminalServerMessage,
 } from "../model/protocol";
 import { connectSocket } from "@/shared/socket";
 
-const WS_CLOSE_CODE_REPLACED = 4000;
 const MAX_PENDING_INPUT_CHARS = 32 * 1024;
 const TEXT_ENCODER = new TextEncoder();
 
-export type TerminalConnectionCallbacks = {
-  /** The tab's ID and terminal size, named in each socket's URL. */
-  params: () => z.infer<typeof terminalAttachSchema>;
+type TerminalSize = { cols: number; rows: number };
+
+type TerminalConnectionCallbacks = {
   onData: (data: Uint8Array) => void;
-  onMessage: (message: TerminalServerMessage) => void;
+  /** Clears the screen before new output, taking `size` when a new socket chose the grid. */
+  onReset: (size?: TerminalSize) => void;
+  onResize: (cols: number, rows: number) => void;
+  onExit: () => void;
   onClose: () => void;
 };
 
@@ -27,7 +29,10 @@ export class TerminalConnection {
   readonly #callbacks: TerminalConnectionCallbacks;
   #socket: ReturnType<typeof connectSocket> | undefined;
   #pendingInput = "";
-  #pendingResize: TerminalClientMessage | undefined;
+  #requestedSize: TerminalSize | undefined;
+  #sentSize: TerminalSize | undefined;
+  #hasSeenReady = false;
+  #phase: "connecting" | "resuming" | "live" | "resyncing" = "connecting";
 
   constructor(callbacks: TerminalConnectionCallbacks) {
     this.#callbacks = callbacks;
@@ -36,54 +41,92 @@ export class TerminalConnection {
   /** Connects, and keeps reconnecting until closed. */
   open() {
     this.#socket ??= connectSocket("terminal", {
-      params: this.#callbacks.params,
-      onOpen: (socket) => {
-        // The URL named the size as this socket was created, so a later resize waits for it.
-        if (this.#pendingResize) socket.send(JSON.stringify(this.#pendingResize));
-        if (this.#pendingInput) socket.send(TEXT_ENCODER.encode(this.#pendingInput));
-        this.#pendingResize = undefined;
-        this.#pendingInput = "";
+      params: () => {
+        this.#sentSize = this.#requestedSize;
+        return { clientId: getOrCreateClientId(), ...this.#sentSize };
       },
       onMessage: (data) => {
-        if (typeof data !== "string") return this.#callbacks.onData(new Uint8Array(data));
-        this.#callbacks.onMessage(JSON.parse(data) as TerminalServerMessage);
+        if (typeof data !== "string") {
+          const bytes = new Uint8Array(data);
+          const phase = this.#phase;
+          if (phase !== "resuming" && phase !== "resyncing") return this.#callbacks.onData(bytes);
+          this.#callbacks.onReset(phase === "resuming" ? this.#sentSize : undefined);
+          this.#callbacks.onData(bytes);
+          return this.#activate();
+        }
+        this.#handleControl(JSON.parse(data) as TerminalServerMessage);
       },
       onClose: (event) => {
+        this.#phase = "connecting";
         this.#callbacks.onClose();
         // Another tab took this shell. Typing here takes it back.
-        return event.code !== WS_CLOSE_CODE_REPLACED;
+        return event.code !== CLOSE_CODE_REPLACED;
       },
     });
   }
 
-  /** Sends input, or holds it and reconnects right away when the socket is down. */
+  /** Sends input, or holds it until the shell is ready and reconnects right away if down. */
   send(data: string) {
-    if (this.#socket?.send(TEXT_ENCODER.encode(data))) return;
+    if (this.#phase === "live" && this.#socket?.send(TEXT_ENCODER.encode(data))) return;
     this.#pendingInput = (this.#pendingInput + data).slice(-MAX_PENDING_INPUT_CHARS);
     this.#socket?.reconnect();
   }
 
-  /** Sends the size, or holds it for the next socket when this one is down. */
+  /** Remembers the container's size and sends it when a live socket hasn't sent it yet. */
   resize(cols: number, rows: number) {
-    const message: TerminalClientMessage = { type: "resize", cols, rows };
-    this.#pendingResize = this.#sendMessage(message) ? undefined : message;
+    this.#requestedSize = { cols, rows };
+    this.#syncSize();
   }
 
   /** Stops connecting and drops held input. The server keeps the shell for a while. */
   close() {
     this.#socket?.close();
     this.#socket = undefined;
-    this.#pendingResize = undefined;
     this.#pendingInput = "";
+    this.#hasSeenReady = false;
+    this.#phase = "connecting";
   }
 
   /** Ends the shell, then closes. */
   end() {
-    this.#sendMessage({ type: "close" });
+    this.#sendControl({ type: "close" });
     this.close();
   }
 
-  #sendMessage(message: TerminalClientMessage) {
+  #handleControl(msg: TerminalServerMessage) {
+    if (msg.type === "resize") return this.#callbacks.onResize(msg.cols, msg.rows);
+    if (msg.type === "exit") {
+      this.close();
+      return this.#callbacks.onExit();
+    }
+    const replaced = this.#hasSeenReady && !msg.resumed;
+    this.#hasSeenReady = true;
+    if (msg.resumed) {
+      this.#phase = this.#phase === "live" ? "resyncing" : "resuming";
+      return;
+    }
+    // Input held for a previous shell must not run in a replacement shell.
+    if (replaced) this.#pendingInput = "";
+    this.#callbacks.onReset(this.#sentSize);
+    this.#activate();
+  }
+
+  #activate() {
+    this.#phase = "live";
+    if (this.#pendingInput && this.#socket?.send(TEXT_ENCODER.encode(this.#pendingInput)))
+      this.#pendingInput = "";
+    this.#syncSize();
+  }
+
+  #syncSize() {
+    const size = this.#requestedSize;
+    if (this.#phase !== "live" || !size) return;
+    if (size.cols === this.#sentSize?.cols && size.rows === this.#sentSize?.rows) return;
+    if (this.#sendControl({ type: "resize", cols: size.cols, rows: size.rows }))
+      this.#sentSize = size;
+  }
+
+  #sendControl(message: TerminalClientMessage) {
     return this.#socket?.send(JSON.stringify(message));
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   Check,
@@ -18,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
@@ -66,8 +66,6 @@ export type BriefEditorProps = {
   onRunAction?: (request: BriefAction) => Promise<void>;
 };
 
-const CONTENTS_CLOSE_DELAY_MS = 120;
-
 function briefSectionElementId(sectionId: string): string {
   return `brief-section-${sectionId}`;
 }
@@ -88,90 +86,37 @@ function BriefTableOfContents({
   sections: BriefDocument["sections"];
   onNavigate: (sectionId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const closeTimerRef = useRef<number | undefined>(undefined);
-  const openedByPointerRef = useRef(false);
-
-  useEffect(
-    () => () => {
-      if (closeTimerRef.current !== undefined) {
-        window.clearTimeout(closeTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  function cancelClose() {
-    if (closeTimerRef.current === undefined) return;
-    window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = undefined;
-  }
-
-  function openFromPointer() {
-    cancelClose();
-    if (open) return;
-    openedByPointerRef.current = true;
-    setOpen(true);
-  }
-
-  function scheduleClose() {
-    cancelClose();
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = undefined;
-      setOpen(false);
-    }, CONTENTS_CLOSE_DELAY_MS);
-  }
-
-  function changeOpen(nextOpen: boolean) {
-    cancelClose();
-    openedByPointerRef.current = false;
-    setOpen(nextOpen);
-  }
-
-  function navigate(sectionId: string) {
-    changeOpen(false);
-    onNavigate(sectionId);
-  }
-
   return (
-    <Popover open={open} onOpenChange={changeOpen}>
+    <Popover>
       <PopoverTrigger
+        openOnHover
+        delay={0}
+        closeDelay={120}
         render={
           <button
             type="button"
             aria-label="Table of contents"
-            onPointerEnter={openFromPointer}
-            onPointerLeave={scheduleClose}
             className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <TableOfContents aria-hidden className="size-3.5" />
           </button>
         }
       />
-      <PopoverContent
-        align="start"
-        sideOffset={4}
-        className="w-64 p-1.5"
-        onPointerEnter={cancelClose}
-        onPointerLeave={scheduleClose}
-        initialFocus={() => !openedByPointerRef.current}
-        finalFocus={false}
-      >
+      <PopoverContent align="start" sideOffset={4} className="w-64 p-1.5" finalFocus={false}>
         <nav aria-label="Brief sections">
           <ol className="space-y-0.5">
             {sections.map((section, index) => (
               <li key={section.id}>
-                <button
-                  type="button"
+                <PopoverClose
                   aria-controls={briefSectionElementId(section.id)}
-                  onClick={() => navigate(section.id)}
+                  onClick={() => onNavigate(section.id)}
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                 >
                   <span className="w-4 shrink-0 text-right text-[9px] tabular-nums text-muted-foreground">
                     {index + 1}
                   </span>
                   <span className="min-w-0 truncate">{section.title}</span>
-                </button>
+                </PopoverClose>
               </li>
             ))}
           </ol>
@@ -336,6 +281,8 @@ export function BriefEditor({
     onContentChange(serializeBrief(next));
   }
 
+  // Undo restores the whole pre-removal document, so a later content edit or external revision
+  // clears it rather than letting Undo discard that change.
   function commit(next: BriefDocument, undo?: RemovalUndo) {
     if (next === brief) return;
     setRemovalUndo(undo);

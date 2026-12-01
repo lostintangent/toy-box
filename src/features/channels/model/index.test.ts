@@ -15,6 +15,7 @@ import {
   editChannelInputSchema,
   markChannelReadInputSchema,
   postChannelMessageInputSchema,
+  CHANNEL_ATTACHMENTS,
   resolveChannelAudience,
   selfUpdateChannelMemberInputSchema,
   setChannelAgentStatusInputSchema,
@@ -22,9 +23,10 @@ import {
   updateChannelInputSchema,
 } from "./index";
 
+const model = { provider: "copilot", name: "gpt-5.5" };
 const members: ChannelMember[] = [
-  { channelId: "channel", id: "critic", name: "Critic" },
-  { channelId: "channel", id: "builder", name: "Builder" },
+  { channelId: "channel", id: "critic", name: "Critic", model },
+  { channelId: "channel", id: "builder", name: "Builder", model },
 ];
 const lead = channelLead("lead");
 
@@ -103,6 +105,7 @@ describe("channel attention", () => {
     { request: false, done: false, read: false, open: false, expected: "unread" },
     { request: false, done: false, read: false, open: true, expected: undefined },
     { request: false, done: false, read: true, open: false, expected: undefined },
+    { request: false, done: true, read: true, open: false, expected: undefined },
   ])(
     "request=$request done=$done read=$read open=$open asks for $expected",
     ({ request, done, read, open, expected }) => {
@@ -295,18 +298,29 @@ test("working directories must be absolute on create and update", () => {
 
 test("user messages require content or attachments and exclude agent-controlled fields", () => {
   const message = { id: "message", channelId: "channel", content: "Hello" };
+  const upload = (mimeType: string, bytes = 3) => ({
+    mimeType,
+    base64: Buffer.alloc(bytes).toString("base64"),
+  });
   expect(postChannelMessageInputSchema.safeParse(message).success).toBe(true);
   expect(
     postChannelMessageInputSchema.safeParse({
       ...message,
       content: "",
-      attachments: [{ mimeType: "image/png", base64: "AAEC" }],
+      attachments: [
+        upload("image/png"),
+        upload("video/quicktime", CHANNEL_ATTACHMENTS.maxBytes),
+        upload("video/mp4"),
+      ],
     }).success,
   ).toBe(true);
   for (const change of [
     { content: "" },
     { content: "A".repeat(12_001) },
     { sender: { type: "agent", agentId: "lead" } },
+    { attachments: [upload("application/pdf")] },
+    // Base64 encodes whole groups of three bytes, so the cap holds to within two.
+    { attachments: [upload("video/mp4", CHANNEL_ATTACHMENTS.maxBytes + 3)] },
   ]) {
     expect(postChannelMessageInputSchema.safeParse({ ...message, ...change }).success).toBe(false);
   }

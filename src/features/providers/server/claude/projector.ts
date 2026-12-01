@@ -119,6 +119,8 @@ export function createClaudeProjector(): (message: SDKMessage) => SessionEvent[]
             return [];
         }
       case "result": {
+        // Background agents can outlive a turn's result, so native idle ends the work and a result
+        // ends it only on failure.
         const windows = new Map(
           Object.entries(message.modelUsage ?? {}).map(([model, usage]) => [
             normalizeModelId(model),
@@ -225,6 +227,7 @@ export function createClaudeProjector(): (message: SDKMessage) => SessionEvent[]
                 )
               : [],
           );
+        // task-notification prompts are the CLI's own completion notices to the model.
         return parentToolCallId ||
           message.isSynthetic ||
           message.origin?.kind === "task-notification"

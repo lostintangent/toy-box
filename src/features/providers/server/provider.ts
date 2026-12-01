@@ -1,7 +1,7 @@
 // Providers adapt native histories and live activity to Sessions' domain model.
 // Sessions supplies host policy and resources, and owns queues and completion.
 
-import type { ModelConfiguration, ModelInfo, ProviderSubscription } from "@providers/model";
+import type { Model, ModelConfiguration, ProviderSubscription } from "@providers/model";
 import type { SessionEvent, SessionMessage, Session, SessionSkill } from "@sessions/model";
 import type { SessionQuestionAnswer } from "@sessions/model/protocol";
 import type { Tool } from "@sessions/server/tools/definition";
@@ -78,8 +78,8 @@ export interface SessionConnection {
    */
   abort(): Promise<void>;
   disconnect(): Promise<void>;
-  rename(name: string, automatic?: true): Promise<boolean>;
-  rewind(timestamp: string): Promise<void>;
+  /** Copilot holds one handle per session, so an open session renames through it. */
+  rename?(name: string, automatic?: true): Promise<boolean>;
 }
 
 /** Providers reuse the supplied session ID when supported; native overrides remain opaque. */
@@ -88,7 +88,7 @@ export interface SessionProvider {
   readonly name: string;
   /** Whether the native runtime has credentials to start new work. */
   isSignedIn(): Promise<boolean>;
-  listModels(): Promise<ModelInfo[]>;
+  listModels(): Promise<Model[]>;
   /** Read the signed-in account's subscription; an account using an API key has none. */
   readSubscription(): Promise<ProviderSubscription | undefined>;
   listSkills(
@@ -108,6 +108,8 @@ export interface SessionProvider {
   resume(nativeId: string, configuration: SessionConfiguration): Promise<SessionConnection>;
   /** The provider owns persistence precision and any trailing-flush policy. */
   isHistoryCurrent(nativeId: string, capturedAt: number): Promise<boolean>;
+  rename(nativeId: string, name: string, automatic?: true): Promise<boolean>;
+  rewind(nativeId: string, timestamp: string): Promise<void>;
   /** Resolves when the history is already gone. */
   delete(nativeId: string): Promise<void>;
   stop(): Promise<void>;

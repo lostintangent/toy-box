@@ -1,9 +1,9 @@
 import type { CopilotSession, SessionEvent as SdkEvent } from "@microsoft/copilot-sdk";
 import type { ModelConfiguration } from "@providers/model";
 import type { SessionConnection } from "@providers/server/provider";
-import { encodeSystemMessage, systemMessagePrompt } from "@sessions/model/systemMessages";
+import { encodeSystemMessage } from "@sessions/model/systemMessages";
 import { toSdkAttachments } from "./attachments";
-import { createSdkEventProjector } from "./projector";
+import { createCopilotProjector } from "./projector";
 
 /** The first subscriber receives persisted native events, such as start and resume, that precede it. */
 export function holdNativeEvents() {
@@ -39,7 +39,7 @@ export function connectCopilotSession(
   return {
     nativeId: native.sessionId,
     onEvent(listener) {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const forward = (event: SdkEvent) => {
         if (event.type === "session.idle") listener({ type: "end", reason: "idle" });
         else if (event.type === "abort") listener({ type: "end", reason: "error" });
@@ -55,7 +55,7 @@ export function connectCopilotSession(
       sending = native.send({
         ...(message.role === "system"
           ? {
-              prompt: systemMessagePrompt(message.content),
+              prompt: message.prompt,
               displayPrompt: encodeSystemMessage(message.content),
               source: "system",
             }
@@ -97,22 +97,14 @@ export function connectCopilotSession(
       starting?.resolve();
       return native.disconnect();
     },
-    async rename(name, automatic) {
-      if (automatic) return (await native.rpc.name.setAuto({ summary: name })).applied;
-      await native.rpc.name.set({ name });
-      return true;
-    },
-    async rewind(timestamp) {
-      const { points } = await native.rpc.history.listRewindPoints();
-      const point = points.find((candidate) => candidate.timestamp === timestamp);
-      if (!point) throw new Error("That message is no longer available to rewind.");
-      const { eventsRemoved } = await native.rpc.history.rewind({
-        eventId: point.eventId,
-        mode: "conversation",
-      });
-      if (eventsRemoved === undefined) throw new Error("Session rewind failed.");
-    },
+    rename: (name, automatic) => renameCopilotSession(native, name, automatic),
   };
+}
+
+export async function renameCopilotSession(native: CopilotSession, name: string, automatic?: true) {
+  if (automatic) return (await native.rpc.name.setAuto({ summary: name })).applied;
+  await native.rpc.name.set({ name });
+  return true;
 }
 
 /** The CLI takes up a send when it records it. A turn that ends retires one it never took up. */

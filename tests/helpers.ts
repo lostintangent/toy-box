@@ -1,5 +1,5 @@
 import type { SessionEvent as SdkSessionEvent } from "@microsoft/copilot-sdk";
-import { createSdkEventProjector } from "@providers/server/copilot/projector";
+import { createCopilotProjector } from "@providers/server/copilot/projector";
 import { replaySessionHistory } from "@sessions/model/reducer";
 import { createToolCallProjector } from "@sessions/server/toolProjection";
 
@@ -7,7 +7,7 @@ import { createToolCallProjector } from "@sessions/server/toolProjection";
  *  used by the snapshot loader. */
 export async function replayCopilotHistory(sessionId: string, events: SdkSessionEvent[]) {
   return replaySessionHistory(
-    events.flatMap(createSdkEventProjector()).flatMap(createToolCallProjector(sessionId)),
+    events.flatMap(createCopilotProjector()).flatMap(createToolCallProjector(sessionId)),
   );
 }
 

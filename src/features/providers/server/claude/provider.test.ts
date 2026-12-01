@@ -63,7 +63,7 @@ test("an account using an API key has no subscription", () => {
   ).toBeUndefined();
 });
 
-test("deleting a history that is already gone resolves, and other failures propagate", async () => {
+async function createClaudeHistory() {
   const configDirectory = await mkdtemp(join(tmpdir(), "toy-box-claude-"));
   const previous = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = configDirectory;
@@ -75,9 +75,23 @@ test("deleting a history that is already gone resolves, and other failures propa
   const nativeId = crypto.randomUUID();
   const transcript = join(configDirectory, "projects", "-project", `${nativeId}.jsonl`);
   await Bun.write(transcript, Bun.file(new URL("./transcript.fixture.jsonl", import.meta.url)));
+  return { nativeId, transcript };
+}
+
+test("deleting a history that is already gone resolves, and other failures propagate", async () => {
+  const { nativeId, transcript } = await createClaudeHistory();
 
   await claudeProvider.delete(nativeId);
   await claudeProvider.delete(nativeId);
   expect(await Bun.file(transcript).exists()).toBe(false);
   await expect(claudeProvider.delete("not-a-session-id")).rejects.toThrow("Invalid sessionId");
+});
+
+test("rename updates durable history without starting a CLI and preserves explicit titles on auto", async () => {
+  const { nativeId } = await createClaudeHistory();
+
+  expect(await claudeProvider.rename(nativeId, "Initial title", true)).toBe(true);
+  expect(await claudeProvider.rename(nativeId, "Ignored auto title", true)).toBe(false);
+  expect(await claudeProvider.rename(nativeId, "Explicit title")).toBe(true);
+  expect((await claudeProvider.readSession(nativeId))?.title).toBe("Explicit title");
 });

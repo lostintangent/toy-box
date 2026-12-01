@@ -7,12 +7,8 @@ import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Textarea } from "@/shared/ui/textarea";
 import { cronSchema } from "@/shared/cron";
-import { SessionDirectoryPicker } from "@sessions/components/location/directory/SessionDirectoryPicker";
-import {
-  normalizeModelConfiguration,
-  type ModelInfo,
-  type ModelConfiguration,
-} from "@providers/model";
+import { SessionLocationPicker } from "@sessions/components/location/SessionLocationPicker";
+import { normalizeModelConfiguration, type Model, type ModelConfiguration } from "@providers/model";
 import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
 import { useModels } from "@providers/useModels";
 import { automationMutations } from "../mutations";
@@ -145,7 +141,7 @@ export function AutomationDialog({
 
 function createAutomationForm(
   automation: Automation | undefined,
-  models: ModelInfo[],
+  models: Model[],
   defaultModel: ModelConfiguration | null,
 ): AutomationForm {
   if (automation) {
@@ -197,7 +193,7 @@ function AutomationDirectoryPicker({
     <div className="space-y-1">
       <p className="text-sm font-medium">Working directory (optional)</p>
       <div className="flex items-center gap-2 rounded-md border border-border/70 bg-muted/20 p-1">
-        <SessionDirectoryPicker
+        <SessionLocationPicker
           value={value ?? null}
           onValueChange={(cwd) => onChange(cwd ?? undefined)}
           className="h-8 min-w-0 flex-1 max-w-none justify-start px-2 text-sm"

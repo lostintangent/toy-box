@@ -1,11 +1,9 @@
-import {
-  getSessionInfo,
-  renameSession,
-  type CanUseTool,
-  type EffortLevel,
-  type Query,
-  type SDKMessage,
-  type SDKUserMessage,
+import type {
+  CanUseTool,
+  EffortLevel,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AskUserQuestionInput } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 import type { ModelConfiguration } from "@providers/model";
@@ -35,6 +33,8 @@ export class ClaudeConnection implements SessionConnection {
   #questions = new Map<string, (answer: string | undefined) => void>();
   // Native frames omit effort, so live model changes carry the last one applied.
   #reasoningEffort: ModelConfiguration["reasoningEffort"];
+  // Live `local_bash` ids. Each `background_tasks_changed` lists every live task, not a delta.
+  #backgroundShells = new Set<string>();
 
   private constructor(
     readonly nativeId: string,
@@ -121,6 +121,7 @@ export class ClaudeConnection implements SessionConnection {
     const content = encodeInput(message);
     // "next" folds steering into the active turn at its next model step, but as text only, so an
     // immediate message with images waits for the turn to end ("later") rather than lose them.
+    // "now" would move running tools to the background.
     const hasImages = message.role === "user" && Boolean(message.attachments?.length);
     const uuid = crypto.randomUUID();
     this.#pendingInputs.set(uuid, message.clientId);
@@ -141,6 +142,7 @@ export class ClaudeConnection implements SessionConnection {
 
   async setModel(model: ModelConfiguration): Promise<void> {
     if (!this.#native) throw new SessionConnectionUnavailableError("Claude Agent disconnected.");
+    // Flag settings merge, so a model switch keeps autoCompactEnabled.
     await this.#native.applyFlagSettings({
       model: model.name,
       effortLevel: (model.reasoningEffort as EffortLevel | undefined) ?? null,
@@ -155,16 +157,25 @@ export class ClaudeConnection implements SessionConnection {
     return true;
   }
 
-  /** Stops the turn and cancels the steers it has not reached. */
+  /** Stops the turn, cancels unread steers, and asks Claude to stop background shells. */
   async abort(): Promise<void> {
     // The interrupt cancels every send the CLI has read but not taken up, so the send that starts a
     // turn stays in history only once taken up. Steers need only have been read.
     await this.#starting?.promise;
     await this.#written?.promise;
-    // Workaround (Claude Agent SDK 0.3.328; listed in providers/AGENTS.md): `Query.interrupt()`
+    // Workaround (Claude Agent SDK 0.3.333; listed in providers/AGENTS.md): `Query.interrupt()`
     // sends `cancelQueued` as the protocol's `cancel_queued`, but its type omits the option.
     // @ts-expect-error
     await this.#native?.interrupt({ cancelQueued: true });
+    const native = this.#native;
+    if (!native) return;
+    // Workaround (Claude CLI 2.1.328; listed in providers/AGENTS.md): interrupt leaves
+    // `local_bash` shells running. Remove once interrupt ends them.
+    for (const taskId of this.#backgroundShells) {
+      void native.stopTask(taskId).catch((error) => {
+        console.warn(`Claude task ${taskId}: failed to stop background shell:`, error);
+      });
+    }
   }
 
   async disconnect(): Promise<void> {
@@ -177,21 +188,18 @@ export class ClaudeConnection implements SessionConnection {
     await closeClaudeQuery(native);
   }
 
-  async rename(name: string, automatic?: true): Promise<boolean> {
-    if (automatic && (await getSessionInfo(this.nativeId))?.customTitle) return false;
-    await renameSession(this.nativeId, name);
-    return true;
-  }
-
-  async rewind(_timestamp: string): Promise<void> {
-    throw new Error("Claude Agent does not support in-place conversation rewind.");
-  }
-
   async #read(native: Query): Promise<void> {
     const project = createClaudeProjector();
     let error = "Claude Agent disconnected.";
     try {
       for await (const message of native) {
+        if (message.type === "system" && message.subtype === "background_tasks_changed") {
+          this.#backgroundShells = new Set(
+            message.tasks
+              .filter((task) => task.task_type === "local_bash")
+              .map((task) => task.task_id),
+          );
+        }
         if (this.#starting && takesUp(message, this.#starting.uuid)) {
           this.#starting.resolve();
           this.#starting = undefined;

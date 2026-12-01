@@ -24,30 +24,32 @@ export type ContextTier = {
   tokenWindow: number;
 };
 
-export type ModelOptionInfo = {
+export type Model = {
+  id: string;
+  name: string;
+  provider: string;
+  providerName?: string;
   supportedReasoningEfforts?: readonly string[];
   defaultReasoningEffort?: string;
   /** Ordered with the model's default tier first. */
   supportedContextTiers?: readonly ContextTier[];
 };
 
-export type ModelInfo = ModelOptionInfo & {
+export type Provider = {
   id: string;
   name: string;
-  provider: string;
-  providerName?: string;
+  /**
+   * Only a ready provider contributes models; a signed-out one still lists its history, and only
+   * a failed one carries its native discovery `error`.
+   */
+  status: "unavailable" | "signedOut" | "ready" | "failed";
+  error?: string;
 };
 
-/**
- * Only a ready provider contributes models; a signed-out one still lists its history, and only a
- * failed one carries its native discovery `error`.
- */
-export type SessionProviderStatus = "unavailable" | "signedOut" | "ready" | "failed";
-
-export type ProviderCatalog = {
-  providers: { id: string; name: string; status: SessionProviderStatus; error?: string }[];
-  models: ModelInfo[];
-};
+/** An installed provider is enabled unless the owner turns it off. */
+export function isProviderEnabled(id: string, installed: boolean, disabled: readonly string[]) {
+  return installed && !disabled.includes(id);
+}
 
 declare module "@workspace/model/events" {
   interface WorkspaceEvents {
@@ -63,7 +65,6 @@ export type ProviderSubscription = {
   limits: { name: string; usedPercent: number; resetsAt?: number }[];
 };
 
-type ModelCatalogInfo = ModelOptionInfo & { id: string; provider: string };
 /** Native model names are unique only within their provider. */
 export function modelCatalogKey(model: { id: string; provider: string }): string {
   return `${model.provider}:${model.id}`;
@@ -99,7 +100,7 @@ export function areModelConfigurationsEqual(
 
 /** `model`'s configuration, keeping the seed's options it supports and defaulting the rest. */
 export function modelConfiguration(
-  model: ModelCatalogInfo,
+  model: Model,
   seed?: Pick<ModelConfiguration, "reasoningEffort" | "contextTier"> | null,
 ): ModelConfiguration {
   const efforts = model.supportedReasoningEfforts ?? [];
@@ -118,7 +119,7 @@ export function modelConfiguration(
 }
 
 export function normalizeModelConfiguration(
-  models: readonly ModelCatalogInfo[],
+  models: readonly Model[],
   configuration?: ModelConfiguration | null,
 ): ModelConfiguration | null {
   if (models.length === 0) return configuration ?? null;

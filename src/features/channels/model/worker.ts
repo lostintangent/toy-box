@@ -41,7 +41,8 @@ export function channelMemberFromWorker(
   worker: Extract<Worker, { type: "channel" }>,
   metadata = channelAgentMetadataSchema.parse(worker.metadata),
 ): ChannelMember {
-  if (!worker.name) throw new Error("Channel members require a name.");
-  const { seenThrough: _seenThrough, wakeCommand: _wakeCommand, ...profile } = metadata;
-  return { channelId: worker.channelId, id: worker.sessionId, name: worker.name, ...profile };
+  const { channelId, sessionId: id, name } = worker;
+  const { seenThrough: _seenThrough, wakeCommand: _wakeCommand, model, ...profile } = metadata;
+  if (!name || !model) throw new Error("Channel members require a name and a model.");
+  return { channelId, id, name, model, ...profile };
 }

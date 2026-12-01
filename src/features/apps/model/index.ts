@@ -8,7 +8,7 @@ import { createPane } from "@workspace/model/panes";
 
 export type { AppStateDefinition } from "@apps/model/state";
 
-export const DEFAULT_APP_COLOR = "#71717a" satisfies HexColor;
+const DEFAULT_APP_COLOR = "#71717a" satisfies HexColor;
 
 export const appDefinitionIdSchema = z
   .string()
@@ -16,7 +16,7 @@ export const appDefinitionIdSchema = z
   .regex(/^[a-z0-9][a-z0-9-]*$/, "Lowercase letters, digits, and hyphens only.")
   .max(64);
 
-export const appTitleSchema = z.string().trim().min(1).max(100);
+const appTitleSchema = z.string().trim().min(1).max(100);
 
 export const appIdInputSchema = z.object({
   appId: z.string().trim().min(1).max(255).describe("Saved app instance ID."),

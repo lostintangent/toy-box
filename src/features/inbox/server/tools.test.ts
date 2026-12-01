@@ -31,7 +31,7 @@ test("send_to_inbox attaches an existing nested file without rewriting it, and c
   const [sendToInbox] = inboxTools;
   expect(sendToInbox.isTerminal).toBe(true);
   const result = await sendToInbox.handler({ message: "Research is ready", artifact }, context);
-  expect(JSON.parse(String(result))).toEqual({ entryId: sessionId });
+  expect(result).toEqual({ entryId: sessionId });
   expect(await Bun.file(path).text()).toBe("# Research");
   expect(Bun.file(path).lastModified).toBe(0);
   expect(await getInboxEntry(sessionId)).toEqual({

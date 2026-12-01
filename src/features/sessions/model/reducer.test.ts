@@ -143,21 +143,18 @@ describe("session reducer", () => {
       expect(assistantAt(state, 1)).toEqual({ role: "assistant", content: "Second" });
     });
 
-    test.each([undefined, "message-1"])(
-      "a committed message replaces its streamed preview, including shorter text (ID: %s)",
-      (messageId) => {
-        const state = reduceEvents([
-          { type: "status", status: "thinking" },
-          { type: "delta", messageId, content: "Final answer draft" },
-          { type: "assistant_message", messageId, content: "Final answer" },
-        ]);
+    test("a committed message replaces its streamed preview, including shorter text", () => {
+      const state = reduceEvents([
+        { type: "status", status: "thinking" },
+        { type: "delta", messageId: "message-1", content: "Final answer draft" },
+        { type: "assistant_message", messageId: "message-1", content: "Final answer" },
+      ]);
 
-        expect(state.messages).toEqual([
-          { role: "assistant", ...(messageId ? { messageId } : {}), content: "Final answer" },
-        ]);
-        expect(state.status).toBe("responding");
-      },
-    );
+      expect(state.messages).toEqual([
+        { role: "assistant", messageId: "message-1", content: "Final answer" },
+      ]);
+      expect(state.status).toBe("responding");
+    });
 
     test("different native message IDs preserve separate assistant messages", () => {
       const state = reduceEvents([
@@ -248,18 +245,15 @@ describe("session reducer", () => {
       expect(resumed.status).toBe("thinking");
     });
 
-    test.each(["thinking", "retrying"] as const)(
-      "a committed reply replaces the unidentified preview before it (%s)",
-      (status) => {
-        const state = reduceEvents([
-          { type: "delta", content: "Partial" },
-          { type: "status", status },
-          { type: "assistant_message", content: "Full answer" },
-        ]);
+    test("an unidentified committed message never replaces the reply before it", () => {
+      const state = reduceEvents([
+        { type: "delta", content: "Partial" },
+        { type: "status", status: "thinking" },
+        { type: "assistant_message", content: "Full answer" },
+      ]);
 
-        expect(state.messages.map((message) => message.content)).toEqual(["Full answer"]);
-      },
-    );
+      expect(state.messages.map((message) => message.content)).toEqual(["Partial", "Full answer"]);
+    });
 
     test("empty deltas do not create a boundary or lose a tool completion", () => {
       const state = reduceEvents([
@@ -282,10 +276,7 @@ describe("session reducer", () => {
     });
 
     test("system messages remain visible turn boundaries", () => {
-      const content = {
-        type: "file_edited",
-        file: { kind: "session", sessionId: "session-1", path: "plan.md" },
-      } as const;
+      const content = { label: "Edited plan.md" } as const;
       const state = reduceEvents([
         { type: "system_message", content },
         { type: "assistant_message", content: "Reviewed." },
@@ -706,15 +697,18 @@ describe("session reducer", () => {
     });
 
     test("canonical system inputs dequeue by the same client ID", () => {
-      const content = {
-        type: "file_edited",
-        file: { kind: "session", sessionId: "session-1", path: "plan.md" },
-      } as const;
+      const content = { label: "Edited plan.md" } as const;
       const state = reduceEvents(
         [{ type: "system_message", clientId: "system-1", content }],
         createInitialSessionState({
           queuedMessages: [
-            { clientId: "system-1", role: "system", content, status: "submitted" },
+            {
+              clientId: "system-1",
+              role: "system",
+              content,
+              prompt: "Review plan.md.",
+              status: "submitted",
+            },
             { clientId: "user-1", role: "user", content: "keep", status: "queued" },
           ],
         }),

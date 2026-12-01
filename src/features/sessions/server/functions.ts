@@ -36,10 +36,10 @@ import {
   listSkillsInputSchema,
   queuedMessageInputSchema,
   querySessionMessagesInputSchema,
-  renameSessionInputSchema,
   resolveSessionContextInputSchema,
   rewindSessionInputSchema,
   sessionInputSchema,
+  updateSessionInputSchema,
   waitForSessionInputSchema,
 } from "../model/protocol";
 import { readSessionCatalog } from "@/server/managedSessions";
@@ -50,7 +50,7 @@ const REALTIME_MODEL = "gpt-realtime";
 const withSessionId = createMiddleware({ type: "function" }).validator(sessionInputSchema);
 
 /** Fetch durable session list metadata in a single round-trip. */
-export const getSessionsState = createServerFn({ method: "GET" }).handler(() =>
+export const getSessionCatalog = createServerFn({ method: "GET" }).handler(() =>
   readSessionCatalog({
     list: listProviderSessions,
     find: findSessions,
@@ -169,11 +169,11 @@ export const deleteSession = createServerFn({ method: "POST" })
     return true;
   });
 
-/** Rename a session using the SDK's persisted friendly-name metadata. */
-export const renameSession = createServerFn({ method: "POST" })
-  .validator(renameSessionInputSchema)
-  .handler(async ({ data }): Promise<boolean> => {
-    await sessionRegistry.renameSession(data.sessionId, data.name);
+/** Rename a session through its provider's persisted name, or change its group. */
+export const updateSession = createServerFn({ method: "POST" })
+  .validator(updateSessionInputSchema)
+  .handler(async ({ data: { sessionId, ...update } }): Promise<boolean> => {
+    await sessionRegistry.updateSession(sessionId, update);
     return true;
   });
 

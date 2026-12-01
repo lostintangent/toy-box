@@ -16,42 +16,41 @@ import {
   modelCatalogKey,
   modelConfigurationKey,
   type ModelConfiguration,
-  type ModelInfo,
+  type Model,
 } from "../model";
-
-const INHERIT_MODEL_VALUE = "__toy_box_inherit_model__";
 
 const TOKEN_WINDOW_FORMATTER = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 2,
 });
 
+function findModel(models: readonly Model[], configuration: ModelConfiguration) {
+  return models.find((model) => modelCatalogKey(model) === modelConfigurationKey(configuration));
+}
+
 function ModelPicker({
   models,
-  selectedModel,
-  inheritLabel,
-  onModelChange,
+  value,
+  onValueChange,
 }: {
-  models: readonly ModelInfo[];
-  selectedModel?: string;
-  inheritLabel?: string;
-  onModelChange: (modelId: string | undefined) => void;
+  models: readonly Model[];
+  value: ModelConfiguration;
+  onValueChange: (value: ModelConfiguration) => void;
 }) {
   if (models.length === 0) return null;
 
-  const selectedModelName =
-    (selectedModel
-      ? (models.find((model) => modelCatalogKey(model) === selectedModel)?.name ?? selectedModel)
-      : inheritLabel) ?? models[0].name;
-  const selectedValue = selectedModel ?? (inheritLabel ? INHERIT_MODEL_VALUE : undefined);
-  const groups = new Map<string, ModelInfo[]>();
+  const selectedModelName = findModel(models, value)?.name ?? value.name;
+  const selectedValue = modelConfigurationKey(value);
+  const groups = new Map<string, Model[]>();
   for (const model of models) {
     const group = groups.get(model.provider);
     if (group) group.push(model);
     else groups.set(model.provider, [model]);
   }
-  const selectModel = (value: string) =>
-    onModelChange(value === INHERIT_MODEL_VALUE ? undefined : value);
+  const selectModel = (key: string) => {
+    const model = models.find((candidate) => modelCatalogKey(candidate) === key)!;
+    onValueChange(modelConfiguration(model, value));
+  };
 
   return (
     <DropdownMenu modal={false}>
@@ -62,16 +61,9 @@ function ModelPicker({
         <ChevronDown className="h-3 w-3 opacity-50" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        {inheritLabel && (
-          <DropdownMenuRadioGroup value={selectedValue} onValueChange={selectModel}>
-            <DropdownMenuRadioItem value={INHERIT_MODEL_VALUE} className="text-xs">
-              {inheritLabel}
-            </DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        )}
         {[...groups].map(([provider, group], index) => (
           <Fragment key={provider}>
-            {(inheritLabel || index > 0) && <DropdownMenuSeparator />}
+            {index > 0 && <DropdownMenuSeparator />}
             <DropdownMenuRadioGroup value={selectedValue} onValueChange={selectModel}>
               <DropdownMenuLabel className="text-xs text-muted-foreground">
                 {group[0].providerName ?? provider}
@@ -94,14 +86,15 @@ function ModelPicker({
 }
 
 function ModelOptionsPicker({
-  model,
+  models,
   value,
   onValueChange,
 }: {
-  model?: ModelInfo;
+  models: readonly Model[];
   value: ModelConfiguration;
   onValueChange: (value: ModelConfiguration) => void;
 }) {
+  const model = findModel(models, value);
   if (!model) return null;
   const { reasoningEffort, contextTier } = modelConfiguration(model, value);
   const supportedReasoningEfforts = model.supportedReasoningEfforts ?? [];
@@ -160,71 +153,14 @@ export function ModelConfigurationPicker({
   value,
   onValueChange,
 }: {
-  models: readonly ModelInfo[];
+  models: readonly Model[];
   value: ModelConfiguration;
   onValueChange: (value: ModelConfiguration) => void;
 }) {
-  const selectedModel = models.find(
-    (model) => modelCatalogKey(model) === modelConfigurationKey(value),
-  );
-
   return (
     <>
-      <ModelPicker
-        models={models}
-        selectedModel={modelConfigurationKey(value)}
-        onModelChange={(name) => {
-          if (!name) return;
-          const selected = models.find((candidate) => modelCatalogKey(candidate) === name);
-          if (!selected) return;
-          onValueChange(modelConfiguration(selected, value));
-        }}
-      />
-      <ModelOptionsPicker model={selectedModel} value={value} onValueChange={onValueChange} />
-    </>
-  );
-}
-
-/** Pick a durable override while preserving inheritance as an explicit domain state. */
-export function OptionalModelConfigurationPicker({
-  models,
-  value,
-  inheritedValue,
-  onValueChange,
-}: {
-  models: readonly ModelInfo[];
-  value?: ModelConfiguration;
-  inheritedValue?: ModelConfiguration | null;
-  onValueChange: (value: ModelConfiguration | undefined) => void;
-}) {
-  const selectedModel = value
-    ? models.find((model) => modelCatalogKey(model) === modelConfigurationKey(value))
-    : undefined;
-  const inheritedName = inheritedValue
-    ? (models.find((model) => modelCatalogKey(model) === modelConfigurationKey(inheritedValue))
-        ?.name ?? inheritedValue.name)
-    : undefined;
-  const inheritLabel = inheritedName ? `Workspace default · ${inheritedName}` : "Workspace default";
-
-  return (
-    <>
-      <ModelPicker
-        models={models}
-        selectedModel={value ? modelConfigurationKey(value) : undefined}
-        inheritLabel={inheritLabel}
-        onModelChange={(name) => {
-          if (!name) {
-            onValueChange(undefined);
-            return;
-          }
-          const selected = models.find((candidate) => modelCatalogKey(candidate) === name);
-          if (!selected) return;
-          onValueChange(modelConfiguration(selected, value ?? inheritedValue));
-        }}
-      />
-      {value && (
-        <ModelOptionsPicker model={selectedModel} value={value} onValueChange={onValueChange} />
-      )}
+      <ModelPicker models={models} value={value} onValueChange={onValueChange} />
+      <ModelOptionsPicker models={models} value={value} onValueChange={onValueChange} />
     </>
   );
 }

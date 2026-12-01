@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { sessionFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
@@ -14,18 +14,18 @@ export function useEditorAutoFocus(surface: WorkspaceSurface, panes: WorkspacePa
   const autoFocusArtifacts = useWorkspaceSelector(
     (workspace) => workspace.settings.autoFocusArtifacts,
   );
-  const { data: automationSessionIds } = useSuspenseQuery({
-    ...sessionQueries.state,
-    select: selectAutomationSessionIds,
-  });
-  const { data: initialEditorPaneIds = [] } = useQuery({
-    ...sessionQueries.state,
-    select: (state) =>
-      state.sessions.flatMap((session) =>
+  const {
+    data: { automationSessionIds, initialEditorPaneIds },
+  } = useSuspenseQuery({
+    ...sessionQueries.catalog,
+    select: (state) => ({
+      automationSessionIds: selectAutomationSessionIds(state),
+      initialEditorPaneIds: state.sessions.flatMap((session) =>
         !session.provider && session.artifactPath
           ? [createEditorPane(sessionFile(session.id, session.artifactPath)).id]
           : [],
       ),
+    }),
   });
   const seenPaneIdsRef = useRef<ReadonlySet<string> | null>(null);
 

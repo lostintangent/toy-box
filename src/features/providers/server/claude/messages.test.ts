@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { SessionMessage } from "@sessions/model";
 import type { Attachment } from "@/shared/attachments/model";
+import { encodeSystemMessage } from "@sessions/model/systemMessages";
 import { decodeInput, encodeInput } from "./messages";
 
 test("images and system notifications round trip through native message content", () => {
@@ -24,8 +25,13 @@ test("images and system notifications round trip through native message content"
   const notification: SessionMessage = {
     role: "system",
     clientId: "edit",
-    content: { type: "file_edited", file: { kind: "session", sessionId: "test", path: "note.md" } },
+    content: { label: "Edited note.md" },
+    prompt: "Review note.md.",
   };
+  expect(encodeInput(notification)).toEqual([
+    { type: "text", text: encodeSystemMessage(notification.content) },
+    { type: "text", text: notification.prompt },
+  ]);
   expect(decodeInput(encodeInput(notification), "edit", "time")).toEqual({
     type: "system_message",
     content: notification.content,

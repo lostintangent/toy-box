@@ -475,10 +475,10 @@ export type FlowExhibit = z.infer<typeof flowExhibit>;
 export type TreeChange = z.infer<typeof treeChange>;
 export type FileTreeEntry = z.infer<typeof fileTreeEntry>;
 export type DomainTreeEntry = z.infer<typeof domainTreeEntry>;
+export type TreeEntry = { name: string; change?: TreeChange; children?: readonly TreeEntry[] };
 export type TreeExhibit = z.infer<typeof treeExhibit>;
 export type BriefExhibit = z.infer<typeof briefExhibit>;
 export type ExhibitsSection = z.infer<typeof exhibitsSection>;
-export type DefinitionSection = z.infer<typeof definitionSection>;
 
 export type Question = z.infer<typeof question>;
 export type DecisionOption = z.infer<typeof decisionOption>;
@@ -486,7 +486,6 @@ export type DecisionChoice = z.infer<typeof decisionChoice>;
 export type DecisionStatus = "open" | DecisionChoice["status"];
 export type OptionStatus = "inactive" | DecisionChoice["status"];
 export type Decision = z.infer<typeof decision>;
-export type ResolutionSection = z.infer<typeof resolutionSection>;
 
 export type SpecSection = z.infer<typeof specSection>;
 
@@ -496,7 +495,6 @@ export type PlanPhase = z.infer<typeof planPhase>;
 export type PlanSection = z.infer<typeof planSection>;
 
 export type BriefSection = z.infer<typeof briefSection>;
-export type BriefTab = z.infer<typeof briefTab>;
 
 const briefDocumentBase = z
   .object({

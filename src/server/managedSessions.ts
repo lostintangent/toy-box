@@ -2,8 +2,9 @@
 // Sessions supplies execution and teardown; managing features supply ownership
 // and presentation policy without entering the Session kernel.
 
-import type { SessionOwnership, SessionsState } from "@sessions/model";
+import type { SessionOwnership, SessionCatalog } from "@sessions/model";
 import { getSessionsActivity } from "@sessions/server/state/activity";
+import { readGroupedSessionIds } from "@sessions/server/state/sessions";
 import { workerParentSessionId } from "@workers/model";
 import { draftSessionId, type DraftKey } from "@workspace/model/state/drafts";
 import { getSavedDrafts } from "@workspace/server/state/drafts";
@@ -14,17 +15,21 @@ const RECENT_SESSION_LIMIT = 250;
 /** Read the public Session catalog with feature-owned visibility and relationships. */
 export async function readSessionCatalog(source: {
   /** At least each provider's newest `limit` Sessions, plus drafts. */
-  list(limit: number): Promise<SessionsState["sessions"]>;
+  list(limit: number): Promise<SessionCatalog["sessions"]>;
   /** The Sessions with these public IDs, omitting any that no longer exist. */
-  find(sessionIds: string[]): Promise<SessionsState["sessions"]>;
-}): Promise<SessionsState> {
+  find(sessionIds: string[]): Promise<SessionCatalog["sessions"]>;
+}): Promise<SessionCatalog> {
   // Ownership precedes SDK creation and outlives SDK deletion. Read it on both
   // sides so a concurrent change cannot expose a backing Session as ordinary.
-  const [ownershipBefore, settings] = await Promise.all([readSessionOwnership(), getSettings()]);
+  const [ownershipBefore, groupedSessionIds, { hyperSessionId }] = await Promise.all([
+    readSessionOwnership(),
+    readGroupedSessionIds(),
+    getSettings(),
+  ]);
   const exemptSessionIds = new Set([
     ...Object.keys(ownershipBefore),
-    ...settings.pinnedSessionIds,
-    ...(settings.hyperSessionId ? [settings.hyperSessionId] : []),
+    ...groupedSessionIds,
+    ...(hyperSessionId ? [hyperSessionId] : []),
   ]);
   // Fewer than 250 ordinary Sessions precede any of the newest 250, so each lies
   // within its own provider's newest 250 plus the exempt Sessions.
@@ -32,7 +37,7 @@ export async function readSessionCatalog(source: {
   const ownershipAfter = await readSessionOwnership();
   const ownership = { ...ownershipBefore, ...ownershipAfter };
   const retainedSessionIds = new Set([...exemptSessionIds, ...Object.keys(ownershipAfter)]);
-  // Managed sessions and pins do not consume the ordinary-history budget.
+  // Managed and grouped sessions do not consume the ordinary-history budget.
   const recentSessions = listedSessions
     .filter(({ id }) => !retainedSessionIds.has(id))
     .sort(
@@ -85,13 +90,13 @@ export async function detachManagedSession(sessionId: string): Promise<void> {
   } else if (worker) await detachWorker(sessionId);
 }
 
-async function readSessionOwnership(): Promise<SessionsState["ownership"]> {
+async function readSessionOwnership(): Promise<SessionCatalog["ownership"]> {
   const [{ listAutomations }, { listWorkers }] = await Promise.all([
     import("@automations/server"),
     import("@workers/server"),
   ]);
   const [automations, workers] = await Promise.all([listAutomations(), listWorkers()]);
-  const ownership: SessionsState["ownership"] = {};
+  const ownership: SessionCatalog["ownership"] = {};
   const own = (sessionId: string, owner: SessionOwnership) => {
     const previous = ownership[sessionId];
     if (previous) {

@@ -1,7 +1,7 @@
 import { useId } from "react";
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { FileText, Inbox as InboxIcon, Info, Trash2, TriangleAlert } from "lucide-react";
-import { SessionPreview, useSessionPreview } from "@sessions/components/SessionPreview";
+import { SessionPreview } from "@sessions/components/SessionPreview";
 import { Button } from "@/shared/ui/button";
 import { Markdown } from "@/shared/ui/markdown";
 import { Skeleton } from "@/shared/ui/skeleton";
@@ -9,9 +9,9 @@ import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfi
 import { openDialog } from "@/shared/dialogs/DialogHost";
 import { SidebarStatusMark } from "@/shared/sidebar/SidebarStatus";
 import { cn } from "@/shared/utils";
-import type { Session } from "@sessions/model";
 import { sessionAttention } from "@sessions/model/activity";
 import { sessionMutations } from "@sessions/mutations";
+import { sessionQueries } from "@sessions/queries";
 import { useSessionActivity, useSessionsActivity } from "@sessions/useSessionActivity";
 import { workerQueries } from "@workers/queries";
 import type { InboxEntry } from "../model";
@@ -20,12 +20,10 @@ import { isInboxTaskRunning, sortInboxEntries } from "../queries";
 
 export function InboxEntries({
   entries,
-  sessions,
   linkedEntryId,
   onSelect,
 }: {
   entries: InboxEntry[];
-  sessions: Session[];
   linkedEntryId?: string;
   onSelect: (entry: InboxEntry) => void;
 }) {
@@ -33,7 +31,6 @@ export function InboxEntries({
   const sortedEntries = useSessionsActivity((activities) =>
     sortInboxEntries(entries, activities, workers),
   );
-  const sessionsById = new Map(sessions.map((session) => [session.id, session]));
 
   return (
     <section aria-labelledby="workspace-inbox-heading" className="space-y-2">
@@ -53,7 +50,6 @@ export function InboxEntries({
             <InboxEntryRow
               key={entry.id}
               entry={entry}
-              session={sessionsById.get(entry.id)}
               linked={linkedEntryId === entry.id}
               onSelect={() => onSelect(entry)}
             />
@@ -66,25 +62,24 @@ export function InboxEntries({
 
 function InboxEntryRow({
   entry,
-  session,
   linked,
   onSelect,
 }: {
   entry: InboxEntry;
-  session?: Session;
   linked: boolean;
   onSelect: () => void;
 }) {
   const { mutate: deleteEntry } = useMutation(inboxMutations.deleteEntry(entry.id));
+  const { data: session } = useQuery({
+    ...sessionQueries.catalog,
+    select: (catalog) => catalog.sessions.find(({ id }) => id === entry.id),
+  });
   const { unread, waiting, status } = useSessionActivity(entry.id);
   const { data: workers } = useSuspenseQuery(workerQueries.active);
-  const running = useSessionsActivity((activities) =>
-    isInboxTaskRunning(activities, workers, entry.id),
-  );
+  const running = isInboxTaskRunning(status, workers, entry.id);
   const mark = running && !waiting ? "running" : sessionAttention(status, false);
   const { mutate: markRead } = useMutation(sessionMutations.markRead(entry.id));
   const pending = entry.kind === "pending";
-  const preview = useSessionPreview(!pending || !session);
   const label =
     entry.kind === "result"
       ? entry.message
@@ -92,7 +87,6 @@ function InboxEntryRow({
   const labelId = useId();
 
   function handleSelect() {
-    preview.close();
     if (unread) markRead();
     onSelect();
   }
@@ -116,12 +110,8 @@ function InboxEntryRow({
           <span className="min-w-0 break-words text-destructive">{entry.error}</span>
         </button>
       ) : (
-        <div
-          onMouseEnter={preview.onMouseEnter}
-          onMouseLeave={preview.onMouseLeave}
-          className="relative flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
-        >
-          <SessionPreview sessionId={entry.id} {...preview}>
+        <SessionPreview sessionId={entry.id} disabled={!pending || !session}>
+          <div className="relative flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left">
             <button
               type="button"
               aria-labelledby={label ? labelId : undefined}
@@ -130,38 +120,39 @@ function InboxEntryRow({
               onClick={handleSelect}
               className="absolute inset-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             />
-          </SessionPreview>
-          {entry.kind === "result" && entry.artifact ? (
-            <FileText
-              className={cn(
-                "pointer-events-none mt-0.5 h-4 w-4 shrink-0 text-muted-foreground",
-                linked && "text-primary",
-              )}
-            />
-          ) : (
-            <Info className="pointer-events-none mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-          )}
-          {label ? (
-            <div
-              id={labelId}
-              className={cn(
-                "pointer-events-none relative z-10 min-w-0 break-words [&_a]:pointer-events-auto",
-                pending && "italic text-muted-foreground",
-              )}
-            >
-              <Markdown preserveLineBreaks linkSafety={{ enabled: false }}>
-                {label}
-              </Markdown>
-            </div>
-          ) : (
-            <Skeleton className="pointer-events-none mt-0.5 h-4 w-3/5 max-w-80" />
-          )}
-        </div>
+            {entry.kind === "result" && entry.artifact ? (
+              <FileText
+                className={cn(
+                  "pointer-events-none mt-0.5 h-4 w-4 shrink-0 text-muted-foreground",
+                  linked && "text-primary",
+                )}
+              />
+            ) : (
+              <Info className="pointer-events-none mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+            {label ? (
+              <div
+                id={labelId}
+                className={cn(
+                  "pointer-events-none relative z-10 min-w-0 break-words [&_a]:pointer-events-auto",
+                  pending && "italic text-muted-foreground",
+                )}
+              >
+                <Markdown preserveLineBreaks linkSafety={{ enabled: false }}>
+                  {label}
+                </Markdown>
+              </div>
+            ) : (
+              <Skeleton className="pointer-events-none mt-0.5 h-4 w-3/5 max-w-80" />
+            )}
+          </div>
+        </SessionPreview>
       )}
       <InboxEntryAction
         label={label}
         status={mark}
         onDelete={() => {
+          // Errors confirm too, since an unreadable result may still have an artifact.
           if (entry.kind === "error" || (entry.kind === "result" && entry.artifact))
             openDialog((dialog) => (
               <DestructiveConfirmationDialog

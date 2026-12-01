@@ -1,12 +1,7 @@
+import type { EntitySection } from "@/shared/entityGroup";
 import type { Session } from "../../model";
 
 type SessionTimeGroupKey = "today" | "yesterday" | "thisWeek" | "thisMonth" | "older";
-
-type SessionGroup = {
-  key: string;
-  label?: string;
-  sessions: Session[];
-};
 
 const GROUP_LABELS: Record<SessionTimeGroupKey, string> = {
   today: "Today",
@@ -16,25 +11,18 @@ const GROUP_LABELS: Record<SessionTimeGroupKey, string> = {
   older: "Older",
 };
 
-export function groupSessions(
+/**
+ * Splits sessions into the sidebar's date sections, newest period first, keeping their order
+ * within each. Today leads even when empty, so the list leaves only Today untitled at its top.
+ */
+export function groupSessionsByTime(
   sessions: Session[],
-  pinnedSessionIds: string[],
-  now: Date,
-): SessionGroup[] {
-  const sortedSessions = [...sessions].sort(
-    (left, right) => right.updatedAt.getTime() - left.updatedAt.getTime(),
-  );
-  const pinnedSessionIdSet = new Set(pinnedSessionIds);
-  const pinnedSessions = sortedSessions.filter((session) => pinnedSessionIdSet.has(session.id));
-  const unpinnedSessions = sortedSessions.filter((session) => !pinnedSessionIdSet.has(session.id));
-  const hasPinnedGroup = pinnedSessions.length > 0;
-  const groups: SessionGroup[] = hasPinnedGroup
-    ? [{ key: "pinned", label: "Pinned", sessions: pinnedSessions }]
-    : [];
-
-  groups.push(...groupSessionsByTime(unpinnedSessions, now, hasPinnedGroup));
-
-  return groups;
+  now: Date = new Date(),
+): EntitySection<Session>[] {
+  return Object.entries(GROUP_LABELS).map(([timeGroup, title]) => ({
+    title,
+    entities: sessions.filter(({ updatedAt }) => getSessionTimeGroup(updatedAt, now) === timeGroup),
+  }));
 }
 
 function startOfDay(date: Date): Date {
@@ -59,31 +47,4 @@ function getSessionTimeGroup(updatedAt: Date, now: Date): SessionTimeGroupKey {
   if (modified >= rollingWeekStart.getTime()) return "thisWeek";
   if (modified >= monthStart.getTime()) return "thisMonth";
   return "older";
-}
-
-export function groupSessionsByTime(
-  sessions: Session[],
-  now: Date = new Date(),
-  labelToday = false,
-): SessionGroup[] {
-  const groups: SessionGroup[] = [];
-  let previousTimeGroup: SessionTimeGroupKey | null = null;
-
-  for (const session of sessions) {
-    const timeGroup = getSessionTimeGroup(session.updatedAt, now);
-    const currentGroup = groups.at(-1);
-    if (timeGroup === previousTimeGroup && currentGroup) {
-      currentGroup.sessions.push(session);
-    } else {
-      groups.push({
-        key: timeGroup,
-        ...(timeGroup === "today" && !labelToday ? {} : { label: GROUP_LABELS[timeGroup] }),
-        sessions: [session],
-      });
-    }
-
-    previousTimeGroup = timeGroup;
-  }
-
-  return groups;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import {
   SidebarListItemAction,
@@ -8,7 +8,7 @@ import {
 } from "@/shared/sidebar/SidebarListItem";
 import type { SidebarStatus } from "@/shared/sidebar/SidebarStatus";
 import { isLiveActivity, sessionAttention, type SessionActivityStatus } from "../../model/activity";
-import { SessionPreview, useSessionPreview } from "../SessionPreview";
+import { SessionPreview } from "../SessionPreview";
 
 type SidebarSessionItemProps = Omit<SidebarListItemProps, "status"> & {
   sessionId: string;
@@ -33,37 +33,17 @@ export function SidebarSessionItem({
   buttonClassName,
   titleClassName,
   disabled,
-  onClick,
-  onMouseEnter,
-  onMouseLeave,
   ...props
 }: SidebarSessionItemProps) {
-  const preview = useSessionPreview(isActive || previewDisabled || disabled);
   const hasDraft = useWorkspaceSelector((workspace) =>
     Boolean(workspace.drafts[`session:${sessionId}`]?.text.trim()),
   );
   const justFinished = useJustFinished(status);
   const sidebarStatus = getSessionListItemStatus(title, status, hasDraft, isActive, justFinished);
 
-  function handleClick(event: MouseEvent<HTMLButtonElement>) {
-    preview.close();
-    onClick?.(event);
-  }
-
-  function handleMouseEnter(event: MouseEvent<HTMLButtonElement>) {
-    onMouseEnter?.(event);
-    preview.onMouseEnter(event);
-  }
-
-  function handleMouseLeave(event: MouseEvent<HTMLButtonElement>) {
-    onMouseLeave?.(event);
-    preview.onMouseLeave();
-  }
-
   return (
     <SidebarListItemLayout
       isActive={isActive}
-      isHighlighted={preview.open}
       className={className}
       action={
         <SidebarListItemAction title={title} status={sidebarStatus} menuDisabled={menuDisabled}>
@@ -71,12 +51,7 @@ export function SidebarSessionItem({
         </SidebarListItemAction>
       }
     >
-      <SessionPreview
-        sessionId={sessionId}
-        open={preview.open}
-        onMouseEnter={preview.onMouseEnter}
-        onMouseLeave={preview.onMouseLeave}
-      >
+      <SessionPreview sessionId={sessionId} disabled={isActive || previewDisabled || disabled}>
         <SidebarListItemButton
           {...props}
           disabled={disabled}
@@ -87,9 +62,6 @@ export function SidebarSessionItem({
           time={time}
           badge={badge}
           isActive={isActive}
-          onClick={handleClick}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={handleMouseLeave}
           buttonClassName={buttonClassName}
           titleClassName={titleClassName}
         />

@@ -26,7 +26,7 @@ export function EditorPane({ pane, variant = "normal" }: EditorPaneProps) {
   const { file, title } = pane;
   const fileId = workspaceFileId(file);
   const { data: automationSessionIds } = useSuspenseQuery({
-    ...sessionQueries.state,
+    ...sessionQueries.catalog,
     select: selectAutomationSessionIds,
   });
   const chosenMode = useSelector(chosenModes, (modes) => modes[fileId]);

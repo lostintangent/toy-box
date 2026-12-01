@@ -37,6 +37,7 @@ browser.contextMenus.onClicked.addListener((info, tab) => {
   if (menuId === MENU.custom) {
     if (typeof tab?.windowId !== "number") return;
 
+    // Browsers may reject openPopup once the click's user gesture crosses an await.
     void browser.action.openPopup({ windowId: tab.windowId }).catch((error) => {
       console.error("Failed to open the Toy Box popup:", error);
     });

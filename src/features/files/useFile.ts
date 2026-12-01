@@ -38,6 +38,10 @@ export type WorkspaceFileState = {
   error: string | null;
   save: (content: string) => void;
   flush: (options?: FileFlushOptions) => Promise<void>;
+  /**
+   * Pending describes a worker's lifecycle, not its effects. A worker may persist its result before
+   * it finishes, so a placeholder for expected content reconciles against the current content.
+   */
   workers: Extract<Worker, { type: "file" }>[];
   spawnWorker?: (request: WorkerRequest) => Promise<{ sessionId: string }>;
   cancelWorker: (workerSessionId: string) => Promise<void>;

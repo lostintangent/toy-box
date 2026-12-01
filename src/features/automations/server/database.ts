@@ -65,6 +65,7 @@ export class AutomationDatabase {
     return rows.length > 0;
   }
 
+  /** Advancing `nextRunAt` inside the claim keeps an overlapping tick from claiming the same run. */
   async claimDue(): Promise<Automation[]> {
     const now = new Date();
     const nowIso = now.toISOString();

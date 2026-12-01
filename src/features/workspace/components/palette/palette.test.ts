@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { EntityGroup } from "@/shared/entityGroup";
 import {
   initialPaletteState,
   rankReadyForYou,
@@ -81,9 +82,9 @@ describe("reducePalette", () => {
 });
 
 describe("triageSessions", () => {
-  const session = (id: string) => ({ id });
+  const session = (id: string, group?: EntityGroup) => ({ id, group });
   const ids = (sessions: readonly { id: string }[]) => sessions.map(({ id }) => id);
-  const none = { activities: {}, pinnedIds: [], openIds: [] };
+  const none = { activities: {}, openIds: [] };
 
   test("running and background sessions are running", () => {
     const sessions = [session("background"), session("running")];
@@ -97,11 +98,20 @@ describe("triageSessions", () => {
     expect(ids(running)).toEqual(["background", "running"]);
   });
 
-  test("pinned sessions keep their pinned order, skipping ones that no longer exist", () => {
-    const sessions = [session("a"), session("b"), session("c")];
-    const { pinned, recent } = triageSessions(sessions, { ...none, pinnedIds: ["c", "gone", "a"] });
-    expect(ids(pinned)).toEqual(["c", "a"]);
+  test("pinned sessions are claimed newest first, ahead of recent ones", () => {
+    const sessions = [session("a", "pinned"), session("b"), session("c", "pinned")];
+    const { pinned, recent } = triageSessions(sessions, none);
+    expect(ids(pinned)).toEqual(["a", "c"]);
     expect(ids(recent)).toEqual(["b"]);
+  });
+
+  test("archived sessions are left out, even while running", () => {
+    const sessions = [session("archived", "archived"), session("recent")];
+    const triage = triageSessions(sessions, {
+      ...none,
+      activities: { archived: { status: "running", since: 0 } },
+    });
+    expect(triage).toEqual({ running: [], pinned: [], recent: [session("recent")] });
   });
 
   test("recent sessions exclude open ones and are capped", () => {

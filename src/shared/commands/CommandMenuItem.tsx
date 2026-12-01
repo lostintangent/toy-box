@@ -39,12 +39,15 @@ export function CommandMenuItem({
   );
 }
 
-/** A subject's actions as menu items, with each destructive one set apart. */
+/** A subject's actions as menu items, with its leading toggles and each destructive one set apart. */
 export function CommandMenuItems({ commands }: { commands: readonly Command[] }) {
-  return commands.map((command) => (
-    <Fragment key={command.id}>
-      {command.destructive && <DropdownMenuSeparator />}
-      <CommandMenuItem command={command} />
-    </Fragment>
-  ));
+  return commands.map((command, index) => {
+    const endsToggles = commands[index - 1]?.checked !== undefined && command.checked === undefined;
+    return (
+      <Fragment key={command.id}>
+        {(endsToggles || command.destructive) && <DropdownMenuSeparator />}
+        <CommandMenuItem command={command} />
+      </Fragment>
+    );
+  });
 }

@@ -7,7 +7,7 @@ import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { cn } from "@/shared/utils";
 import { workerMutations } from "../mutations";
 import type { Worker } from "../model";
-import { SessionPreview, useSessionPreview } from "@sessions/components/SessionPreview";
+import { SessionPreview } from "@sessions/components/SessionPreview";
 import { useSessionActivity } from "@sessions/useSessionActivity";
 import { PANE_OVERLAY_BUTTON_CLASS, PANE_OVERLAY_ICON_CLASS } from "@/shared/panes/paneControls";
 import type { PaneVariant } from "@/shared/panes/PaneSlots";
@@ -73,12 +73,10 @@ function WorkerItem({
 }) {
   const cancelMutation = useMutation(workerMutations.cancel);
   const { running } = useSessionActivity(worker.sessionId);
-  const preview = useSessionPreview(!running);
   const name = worker.name ?? `Worker ${index + 1}`;
   const action = running ? "Stop" : "Delete queued";
 
   function handleCancel() {
-    preview.close();
     cancelMutation.mutate(
       worker.type === "file"
         ? { type: "file", file: worker.file, workerSessionId: worker.sessionId }
@@ -87,11 +85,9 @@ function WorkerItem({
   }
 
   return (
-    <SessionPreview sessionId={worker.sessionId} nativeButton={false} {...preview}>
+    <SessionPreview sessionId={worker.sessionId} disabled={!running}>
       <div
         role="listitem"
-        onMouseEnter={preview.onMouseEnter}
-        onMouseLeave={preview.onMouseLeave}
         className="flex items-center gap-2 rounded-sm px-2 py-1 text-xs hover:bg-accent/50 hover:text-accent-foreground"
       >
         {running ? (
@@ -107,14 +103,7 @@ function WorkerItem({
           title={`${action} worker`}
           disabled={cancelMutation.isPending}
           className="size-5"
-          onMouseEnter={(event) => {
-            event.stopPropagation();
-            preview.close();
-          }}
-          onClick={(event) => {
-            event.stopPropagation();
-            handleCancel();
-          }}
+          onClick={handleCancel}
         >
           {cancelMutation.isPending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />

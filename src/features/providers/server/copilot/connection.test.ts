@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import type { CopilotSession, SessionEvent as SdkEvent } from "@microsoft/copilot-sdk";
 import type { SessionEvent } from "@sessions/model";
 import { connectCopilotSession, holdNativeEvents } from "./connection";
-import { encodeSystemMessage, systemMessagePrompt } from "@sessions/model/systemMessages";
+import { encodeSystemMessage } from "@sessions/model/systemMessages";
 
 test("native inputs carry their payloads and client IDs", async () => {
   const send = mock(async () => "native");
@@ -13,15 +13,16 @@ test("native inputs carry their payloads and client IDs", async () => {
     clientId: "client",
     content: "prompt",
   });
-  const content = { type: "channel_message" as const, senderName: "Ada" };
-  await connection.send({ role: "system", clientId: "system", content, immediate: true });
+  const content = { label: "Message from Ada" };
+  const prompt = "Call `read_channel`.";
+  await connection.send({ role: "system", clientId: "system", content, prompt, immediate: true });
   expect(send).toHaveBeenNthCalledWith(1, {
     prompt: "prompt",
     attachments: undefined,
     clientTurnId: "client",
   });
   expect(send).toHaveBeenLastCalledWith({
-    prompt: systemMessagePrompt(content),
+    prompt,
     displayPrompt: encodeSystemMessage(content),
     source: "system",
     mode: "immediate",
@@ -120,27 +121,4 @@ test("a model switch clears the session's effort when the configuration names no
     [{ modelId: "claude-opus-5.5", reasoningEffort: "xhigh" }],
     [{ modelId: "claude-haiku-4.5", reasoningEffort: null }],
   ]);
-});
-
-test("rewind resolves the requested timestamp to a native conversation boundary", async () => {
-  const rewind = mock(async () => ({ eventsRemoved: 5 }));
-  const connection = connectCopilotSession(
-    {
-      on: () => () => {},
-      rpc: {
-        history: {
-          listRewindPoints: async () => ({
-            points: [
-              { eventId: "first", timestamp: "2026-08-14T19:00:00.000Z" },
-              { eventId: "second", timestamp: "2026-08-14T20:00:00.000Z" },
-            ],
-          }),
-          rewind,
-        },
-      },
-    } as unknown as CopilotSession,
-    holdNativeEvents(),
-  );
-  await connection.rewind("2026-08-14T20:00:00.000Z");
-  expect(rewind).toHaveBeenCalledWith({ eventId: "second", mode: "conversation" });
 });

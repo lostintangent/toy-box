@@ -9,15 +9,16 @@ import {
   deliverMessage,
   markSessionRead,
   mergeSessionWorktree,
-  renameSession,
   rewindSession as requestSessionRewind,
   steerQueuedMessage,
+  updateSession,
 } from "./server/functions";
 import { adoptSessionSnapshot, sessionQueries } from "./queries";
 import { applyWorkspaceEvent, optimisticMutation } from "@workspace/sync";
 import { generateUUID } from "@/shared/utils";
 import type { SessionLaunch, SessionState } from "./model";
 import type { SessionQuestionAnswer } from "./model/protocol";
+import type { EntityGroup } from "@/shared/entityGroup";
 
 type CreateSessionVariables = {
   sessionId: string;
@@ -80,17 +81,20 @@ export const sessionMutations = {
       deleteSession({ data: { sessionId } }),
     ),
 
+  setGroup: () =>
+    optimisticMutation(
+      ({ sessionId, group }: { sessionId: string; group: EntityGroup }) => ({
+        type: "session.upserted",
+        session: { id: sessionId, group },
+      }),
+      (input) => updateSession({ data: input }),
+    ),
+
   renameSession: (sessionId: string) =>
-    mutationOptions({
-      mutationFn: (name: string) => renameSession({ data: { sessionId, name } }),
-      onMutate: (name, { client }) => {
-        applyWorkspaceEvent(client, {
-          type: "session.upserted",
-          session: { id: sessionId, title: name },
-        });
-      },
-      onError: (_error, _variables, _context, { client }) => sessionQueries.state.repair(client),
-    }),
+    optimisticMutation(
+      (title: string) => ({ type: "session.upserted", session: { id: sessionId, title } }),
+      (title) => updateSession({ data: { sessionId, title } }),
+    ),
 
   markRead: (sessionId: string) =>
     mutationOptions({
@@ -140,14 +144,14 @@ export const sessionMutations = {
     mutationOptions({
       mutationFn: () => mergeSessionWorktree({ data: { sessionId } }),
       onSuccess: (_result, _variables, _onMutateResult, { client }) =>
-        client.invalidateQueries({ queryKey: sessionQueries.state.queryKey }),
+        client.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey }),
     }),
 
   applyWorktree: (sessionId: string) =>
     mutationOptions({
       mutationFn: () => applySessionWorktree({ data: { sessionId } }),
       onSuccess: (_result, _variables, _onMutateResult, { client }) =>
-        client.invalidateQueries({ queryKey: sessionQueries.state.queryKey }),
+        client.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey }),
     }),
 
   cancelQueuedMessage: (sessionId: string) =>

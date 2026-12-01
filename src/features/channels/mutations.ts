@@ -1,6 +1,7 @@
 import { mutationOptions } from "@tanstack/react-query";
 import type {
   BookmarkChannelMessageInput,
+  ChannelCatalogEntry,
   ChannelConversationMessage,
   CreateChannelMemberInput,
   CreateChannelInput,
@@ -9,7 +10,8 @@ import type {
   UpdateChannelMemberInput,
 } from "@channels/model";
 import { channelQueries, type ChannelQueryData } from "@channels/queries";
-import { applyWorkspaceEvent } from "@workspace/sync";
+import { applyWorkspaceEvent, optimisticMutation } from "@workspace/sync";
+import type { EntityGroup } from "@/shared/entityGroup";
 import {
   bookmarkChannelMessage,
   createChannel,
@@ -29,6 +31,7 @@ export const channelMutations = {
   create: () =>
     mutationOptions({
       mutationFn: (input: CreateChannelInput) => createChannel({ data: input }),
+      // Refresh rather than apply the returned row, which could overwrite a newer live upsert.
       onSuccess: (_channel, _input, _result, { client }) => channelQueries.list.refresh(client),
     }),
   createMember: () =>
@@ -42,8 +45,17 @@ export const channelMutations = {
   edit: () =>
     mutationOptions({
       mutationFn: (input: EditChannelInput) => editChannel({ data: input }),
+      // Refresh rather than apply the returned row, which could overwrite a newer live upsert.
       onSuccess: (_channel, _input, _result, { client }) => channelQueries.list.refresh(client),
     }),
+  setGroup: () =>
+    optimisticMutation(
+      ({ channel, group }: { channel: ChannelCatalogEntry; group: EntityGroup }) => ({
+        type: "channel.upserted",
+        channel: { ...channel, group },
+      }),
+      ({ channel, group }) => editChannel({ data: { channelId: channel.id, group } }),
+    ),
   delete: (channelId: string) =>
     mutationOptions({
       mutationFn: () => deleteChannel({ data: { channelId } }),
@@ -94,7 +106,7 @@ export const channelMutations = {
           ...(attachments
             ? {
                 attachments: attachments.map(({ mimeType, base64 }, index) => ({
-                  name: `Image ${index + 1}`,
+                  name: `${mimeType.startsWith("video/") ? "Video" : "Image"} ${index + 1}`,
                   url: `data:${mimeType};base64,${base64}`,
                   mimeType,
                 })),

@@ -30,7 +30,8 @@ export function publishChannelNotification(channel: Channel, message: ChannelMes
       : undefined;
   if (!kind) return;
   void publish(`${kind}s`, async () => {
-    // TODO: replace this wait with client presence reporting.
+    // An open client has three seconds to read the message, so the user isn't notified of what
+    // they've already seen. TODO: replace this wait with client presence reporting.
     await Bun.sleep(3000);
     const channels = new ChannelDatabase(await getStateDatabase());
     const current = await channels.getChannel(channel.id);

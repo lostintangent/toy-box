@@ -12,7 +12,7 @@ import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { CollapsibleSection } from "@/shared/ui/section-heading";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import type { ProviderCatalog } from "../model";
+import type { Provider } from "../model";
 import { providerMutations, providerQueries, type ProviderUpdateResult } from "../queries";
 import { useProviders } from "../useProviders";
 
@@ -102,7 +102,7 @@ function ProviderVersion({ id }: { id: string }) {
 }
 
 /** Why a signed-out or failed provider isn't ready, on hover or tap. */
-function ProviderStatus({ name, status, error }: Omit<ProviderCatalog["providers"][number], "id">) {
+function ProviderStatus({ name, status, error }: Omit<Provider, "id">) {
   if (status !== "signedOut" && status !== "failed") return null;
   const failed = status === "failed";
   return (

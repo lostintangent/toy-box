@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import type { Attachment } from "@/shared/attachments/model";
+import { acceptsType, type Attachment } from "@/shared/attachments/model";
 
-/** Owns the images being assembled for one composer draft. */
-export function useAttachments() {
+/** Owns the files being assembled for one composer draft. It takes the types `accept` lists, as
+ *  a file input does, and refuses any file over `maxBytes` aloud. */
+export function useAttachments({ accept = "image/*", maxBytes = Infinity } = {}) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const [items, setItems] = useState<Attachment[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
+  const [refusals, setRefusals] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
   useEffect(
@@ -21,14 +23,20 @@ export function useAttachments() {
   }
 
   function attachFiles(files: Iterable<File>) {
-    const images = [...files].filter((file) => file.type.startsWith("image/"));
-    if (images.length === 0) return false;
+    const accepted = [...files].filter((file) => acceptsType(accept, file.type));
+    if (accepted.length === 0) return false;
 
+    const fitting = accepted.filter((file) => file.size <= maxBytes);
+    setRefusals(
+      accepted
+        .filter((file) => file.size > maxBytes)
+        .map((file) => `${file.name} is over ${maxBytes / 1_000_000} MB`),
+    );
     const currentGeneration = generation.current;
-    setPendingCount((count) => count + images.length);
-    void Promise.all(images.map(readAttachment)).then((results) => {
+    setPendingCount((count) => count + fitting.length);
+    void Promise.all(fitting.map(readAttachment)).then((results) => {
       if (generation.current !== currentGeneration) return;
-      setPendingCount((count) => count - images.length);
+      setPendingCount((count) => count - fitting.length);
       append(results.filter((attachment) => attachment !== undefined));
     });
     return true;
@@ -42,6 +50,7 @@ export function useAttachments() {
     generation.current += 1;
     setItems([]);
     setPendingCount(0);
+    setRefusals([]);
     setIsDragging(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
@@ -49,17 +58,20 @@ export function useAttachments() {
   return {
     items,
     pendingCount,
+    refusals,
     isDragging,
     append,
     remove: (index: number) =>
       setItems((current) => current.filter((_, position) => position !== index)),
     removeLast: () => setItems((current) => current.slice(0, -1)),
+    dismissRefusal: (index: number) =>
+      setRefusals((current) => current.filter((_, position) => position !== index)),
     clear,
     handlePaste,
     fileInputProps: {
       ref: fileInputRef,
       type: "file" as const,
-      accept: "image/*",
+      accept,
       multiple: true,
       className: "hidden",
       onChange(event: React.ChangeEvent<HTMLInputElement>) {

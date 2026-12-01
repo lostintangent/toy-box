@@ -39,7 +39,10 @@ export function resolveWorkspaceFile(file: WorkspaceFile): string | null {
     : resolveMachineFilePath(file.path);
 }
 
-/** Preserve Session ownership when turning an absolute host path into a file address. */
+/**
+ * Preserve Session ownership when turning an absolute host path into a file address. Only this
+ * server's own session storage counts, so a copy elsewhere, such as a backup, stays a machine file.
+ */
 export function workspaceFileFromAbsolutePath(path: string): WorkspaceFile {
   const absolutePath = resolve(path);
   const sessionStateRoot = resolve(homedir(), SESSION_STORAGE_PATH);

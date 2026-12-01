@@ -1,9 +1,8 @@
 import { Bot } from "lucide-react";
-import type { ToolCallProps } from "./types";
+import { codePlugins, Markdown } from "@/shared/ui/markdown";
+import { ToolCallMessage, type ToolCallProps } from "./ToolCallMessage";
 import { ToolCallCard } from "./ToolCallCard";
 import { TextBlock } from "./TextBlock";
-import { MarkdownBlock } from "./MarkdownBlock";
-import { ToolCallMessage } from "./ToolCallMessage";
 import { ReasoningDisplay } from "../../SessionStatus";
 
 export function AgentToolCall({ toolCall, ...props }: ToolCallProps) {
@@ -16,11 +15,12 @@ export function AgentToolCall({ toolCall, ...props }: ToolCallProps) {
 
   const isBackground = toolCall.arguments.mode === "background";
   const model = toolCall.subagent?.model?.name;
-  const subagentContent = toolCall.subagent?.content;
   const reasoningContent = toolCall.subagent?.reasoningContent;
   const subagentToolCalls = toolCall.subagent?.toolCalls;
   const promptTitle = model ? `Prompt (${model})` : "Prompt";
-  const result = toolCall.result?.content;
+  // A background agent's tool result only acknowledges its launch.
+  const result =
+    toolCall.subagent?.content || (isBackground ? undefined : toolCall.result?.content);
 
   return (
     <ToolCallCard
@@ -50,10 +50,13 @@ export function AgentToolCall({ toolCall, ...props }: ToolCallProps) {
       <TextBlock title={promptTitle} maxHeight="max-h-32">
         {prompt}
       </TextBlock>
-      {subagentContent ? (
-        <MarkdownBlock title="Result">{subagentContent}</MarkdownBlock>
-      ) : (
-        !isBackground && result && <MarkdownBlock title="Result">{result}</MarkdownBlock>
+      {result && (
+        <div>
+          <div className="text-xs text-muted-foreground mb-1">Result</div>
+          <div className="bg-secondary-background text-xs p-2 rounded overflow-x-auto max-h-48">
+            <Markdown plugins={codePlugins}>{result}</Markdown>
+          </div>
+        </div>
       )}
     </ToolCallCard>
   );

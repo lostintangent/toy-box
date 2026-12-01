@@ -6,7 +6,7 @@ import {
   selectTopLevelSessions,
   selectSessionChildren,
 } from "./queries";
-import type { Message, SessionsState } from "./model";
+import type { Message, SessionCatalog } from "./model";
 import { createInitialSessionState } from "./model/reducer";
 
 describe("session detail", () => {
@@ -36,7 +36,7 @@ describe("session list projection", () => {
       "automation",
       "hyper",
     ].map((id) => ({ id, createdAt: new Date(0), updatedAt: new Date(0) }));
-    const state: SessionsState = {
+    const state: SessionCatalog = {
       sessions,
       ownership: {
         child: { type: "worker", parentSessionId: "standard" },
@@ -60,7 +60,7 @@ describe("session list projection", () => {
       id,
       title: "Implementation detail",
     }));
-    const state: SessionsState = {
+    const state: SessionCatalog = {
       sessions: [...workers, standard],
       ownership: Object.fromEntries(
         workers.map(({ id }) => [id, { type: "worker", parentSessionId: null }]),
@@ -72,7 +72,7 @@ describe("session list projection", () => {
   });
 
   test("automation membership does not require a backing session", () => {
-    const state: SessionsState = {
+    const state: SessionCatalog = {
       sessions: [],
       ownership: {
         scheduled: { type: "automation" },
@@ -93,7 +93,7 @@ describe("session list projection", () => {
       "inbox-worker",
       "automation",
     ].map((id) => ({ id, createdAt: new Date(0), updatedAt: new Date(0) }));
-    const state: SessionsState = {
+    const state: SessionCatalog = {
       sessions,
       ownership: {
         child: { type: "worker", parentSessionId: "parent" },

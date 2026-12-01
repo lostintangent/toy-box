@@ -30,6 +30,15 @@ describe("recent directories", () => {
     expect(sessions.map((session) => session.id)).toEqual(["older-repo", "other", "newer-repo"]);
   });
 
+  test("skips archived sessions", () => {
+    const sessions = [
+      createSession("kept", 1, "/kept"),
+      { ...createSession("archived", 2, "/archived"), group: "archived" as const },
+    ];
+
+    expect(getRecentDirectories(sessions).map(({ cwd }) => cwd)).toEqual(["/kept"]);
+  });
+
   test("ignores missing directories and limits the source history", () => {
     const sessions = [
       createSession("missing", 100),

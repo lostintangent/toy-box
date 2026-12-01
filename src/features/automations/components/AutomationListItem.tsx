@@ -26,7 +26,7 @@ export function AutomationListItem({
   const isRunning = activity.running || runMutation.isPending;
   // Every run recreates the session, so its creation is when the last run started.
   const { data: lastRunAt } = useSuspenseQuery({
-    ...sessionQueries.state,
+    ...sessionQueries.catalog,
     select: (state) =>
       state.sessions.find(({ id }) => id === automation.id)?.createdAt.toISOString(),
   });

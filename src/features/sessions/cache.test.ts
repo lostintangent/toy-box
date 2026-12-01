@@ -2,8 +2,9 @@ import { describe, expect, onTestFinished, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import type { Session, SessionState } from "./model";
 import { createInitialSessionState } from "./model/reducer";
-import type { SessionsState } from "./model";
-import { createEmptySessionsState, selectNonWorkerSessions, sessionQueries } from "./queries";
+import type { SessionCatalog, SessionUpdate } from "./model";
+import { selectNonWorkerSessions, sessionQueries } from "./queries";
+import { createEmptySessionCatalog } from "./testFixtures";
 import cache, { repairFailedDraft } from "./cache";
 
 function createSession(sessionId: string): Session {
@@ -15,9 +16,9 @@ function createSession(sessionId: string): Session {
   };
 }
 
-function seedState(queryClient: QueryClient, state: Partial<SessionsState>): void {
-  queryClient.setQueryData(sessionQueries.state.queryKey, {
-    ...createEmptySessionsState(),
+function seedCatalog(queryClient: QueryClient, state: Partial<SessionCatalog>): void {
+  queryClient.setQueryData(sessionQueries.catalog.queryKey, {
+    ...createEmptySessionCatalog(),
     ...state,
   });
 }
@@ -37,15 +38,15 @@ function watchDetail(queryClient: QueryClient, sessionId: string) {
   return observations;
 }
 
-function readState(queryClient: QueryClient): SessionsState {
-  return queryClient.getQueryData(sessionQueries.state.queryKey) ?? createEmptySessionsState();
+function readCatalog(queryClient: QueryClient): SessionCatalog {
+  return queryClient.getQueryData(sessionQueries.catalog.queryKey) ?? createEmptySessionCatalog();
 }
 
 describe("session query cache", () => {
   test("first-turn promotion and renaming retain the session's identity and initial artifact", () => {
     const queryClient = new QueryClient();
     const sessionId = "toy-box-upserted-session";
-    seedState(queryClient, {});
+    seedCatalog(queryClient, {});
 
     cache.applyEvent(queryClient, {
       type: "session.upserted",
@@ -57,7 +58,7 @@ describe("session query cache", () => {
         artifactPath: "document.md",
       },
     });
-    expect(readState(queryClient).sessions[0]?.provider).toBeUndefined();
+    expect(readCatalog(queryClient).sessions[0]?.provider).toBeUndefined();
     cache.applyEvent(queryClient, {
       type: "session.upserted",
       session: {
@@ -75,7 +76,7 @@ describe("session query cache", () => {
       },
     });
 
-    const state = readState(queryClient);
+    const state = readCatalog(queryClient);
     expect(state.sessions).toHaveLength(1);
     expect(state.sessions[0]).toMatchObject({
       id: sessionId,
@@ -91,7 +92,7 @@ describe("session query cache", () => {
   test("worker upserts retain durable metadata and parentage", () => {
     const queryClient = new QueryClient();
     const sessionId = "toy-box-upsert";
-    seedState(queryClient, {
+    seedCatalog(queryClient, {
       sessions: [createSession(sessionId)],
     });
 
@@ -111,7 +112,7 @@ describe("session query cache", () => {
       },
     });
 
-    const state = readState(queryClient);
+    const state = readCatalog(queryClient);
     expect(state.sessions).toHaveLength(1);
     expect(state.sessions[0]).toMatchObject({
       id: sessionId,
@@ -124,7 +125,7 @@ describe("session query cache", () => {
 
   test("retains Channel worker metadata without projecting it as an ordinary session", () => {
     const queryClient = new QueryClient();
-    seedState(queryClient, {});
+    seedCatalog(queryClient, {});
 
     cache.applyEvent(queryClient, {
       type: "session.upserted",
@@ -135,7 +136,7 @@ describe("session query cache", () => {
       },
     });
 
-    const state = readState(queryClient);
+    const state = readCatalog(queryClient);
     expect(state.ownership).toEqual({
       "channel-worker-session": { type: "worker", parentSessionId: null },
     });
@@ -145,7 +146,7 @@ describe("session query cache", () => {
 
   test("does not synthesize a missing session from an unclassified metadata patch", () => {
     const queryClient = new QueryClient();
-    seedState(queryClient, {});
+    seedCatalog(queryClient, {});
 
     cache.applyEvent(queryClient, {
       type: "session.upserted",
@@ -155,13 +156,13 @@ describe("session query cache", () => {
       },
     });
 
-    expect(readState(queryClient)).toEqual(createEmptySessionsState());
+    expect(readCatalog(queryClient)).toEqual(createEmptySessionCatalog());
   });
 
   test("upsert preserves title when omitted", () => {
     const queryClient = new QueryClient();
     const sessionId = "toy-box-title-preserved";
-    seedState(queryClient, {
+    seedCatalog(queryClient, {
       sessions: [createSession(sessionId)],
     });
 
@@ -173,29 +174,50 @@ describe("session query cache", () => {
       },
     });
 
-    const state = readState(queryClient);
+    const state = readCatalog(queryClient);
     expect(state.sessions[0]?.title).toBe("Existing session");
+  });
+
+  test("a group stays until an upsert clears it, and leaves the session's recency alone", () => {
+    const queryClient = new QueryClient();
+    const session = createSession("toy-box-grouped");
+    seedCatalog(queryClient, { sessions: [session] });
+    const upsert = (update: Omit<SessionUpdate, "id">) =>
+      cache.applyEvent(queryClient, {
+        type: "session.upserted",
+        session: { id: session.id, ...update },
+      });
+
+    upsert({ group: "pinned" });
+    upsert({ title: "Renamed" });
+    expect(readCatalog(queryClient).sessions[0]).toMatchObject({
+      group: "pinned",
+      updatedAt: session.updatedAt,
+    });
+
+    upsert({ group: null });
+    expect(readCatalog(queryClient).sessions[0]?.group).toBeNull();
   });
 
   test.each(["running", "waiting", "unread"] as const)(
     "%s activity refreshes an omitted session without refetching known sessions",
     (status) => {
       const client = new QueryClient();
-      seedState(client, { sessions: [createSession("recent")] });
+      seedCatalog(client, { sessions: [createSession("recent")] });
 
       cache.applyEvent(client, {
         type: `session.${status}`,
         sessionId: "recent",
         at: 1,
       });
-      expect(client.getQueryState(sessionQueries.state.queryKey)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(sessionQueries.catalog.queryKey)?.isInvalidated).toBe(false);
 
       cache.applyEvent(client, {
         type: `session.${status}`,
         sessionId: "older",
         at: 1,
       });
-      expect(client.getQueryState(sessionQueries.state.queryKey)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(sessionQueries.catalog.queryKey)?.isInvalidated).toBe(true);
       client.clear();
     },
   );
@@ -203,7 +225,7 @@ describe("session query cache", () => {
   test("delete removes durable session-side structures", () => {
     const queryClient = new QueryClient();
     const sessionId = "toy-box-delete";
-    seedState(queryClient, {
+    seedCatalog(queryClient, {
       sessions: [
         {
           ...createSession(sessionId),
@@ -218,7 +240,7 @@ describe("session query cache", () => {
       sessionId: sessionId,
     });
 
-    const state = readState(queryClient);
+    const state = readCatalog(queryClient);
     expect(state.sessions).toEqual([]);
     expect(state.ownership).toEqual({});
   });
@@ -227,7 +249,7 @@ describe("session query cache", () => {
     const queryClient = new QueryClient();
     const sessionId = "toy-box-touched";
     const otherSessionId = "toy-box-untouched";
-    seedState(queryClient, { sessions: [createSession(sessionId)] });
+    seedCatalog(queryClient, { sessions: [createSession(sessionId)] });
     for (const id of [sessionId, otherSessionId]) {
       queryClient.setQueryData(sessionQueries.detail(id).queryKey, createInitialSessionState());
     }
@@ -236,7 +258,7 @@ describe("session query cache", () => {
       sessionId: sessionId,
     });
 
-    expect(queryClient.getQueryState(sessionQueries.state.queryKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(sessionQueries.catalog.queryKey)?.isInvalidated).toBe(true);
     expect(
       queryClient.getQueryState(sessionQueries.detail(sessionId).queryKey)?.isInvalidated,
     ).toBe(true);
@@ -249,7 +271,7 @@ describe("session query cache", () => {
     const queryClient = new QueryClient();
     onTestFinished(() => queryClient.clear());
     const sessionId = "observed";
-    seedState(queryClient, { sessions: [createSession(sessionId)] });
+    seedCatalog(queryClient, { sessions: [createSession(sessionId)] });
     const observations = watchDetail(queryClient, sessionId);
 
     cache.applyEvent(queryClient, { type: "session.running", sessionId, at: 1 });
@@ -272,13 +294,13 @@ describe("session query cache", () => {
     onTestFinished(() => queryClient.clear());
     const sessionId = "draft";
     // The pane still watches the draft its optimistic send promoted until it renders the repair.
-    seedState(queryClient, { sessions: [createSession(sessionId)] });
+    seedCatalog(queryClient, { sessions: [createSession(sessionId)] });
     const observations = watchDetail(queryClient, sessionId);
 
     await repairFailedDraft(queryClient, sessionId);
     expect(observations).toHaveLength(1);
 
-    seedState(queryClient, {
+    seedCatalog(queryClient, {
       sessions: [{ ...createSession(sessionId), provider: { id: "copilot" } }],
     });
     await repairFailedDraft(queryClient, sessionId);
@@ -291,7 +313,7 @@ describe("session replacement and deletion cache boundary", () => {
     const client = new QueryClient();
     const sessionId = "automation";
     const queryKey = sessionQueries.detail(sessionId).queryKey;
-    seedState(client, {
+    seedCatalog(client, {
       sessions: [
         {
           ...createSession(sessionId),
@@ -330,7 +352,7 @@ describe("session replacement and deletion cache boundary", () => {
     expect(retired.artifacts).toEqual([]);
     expect(retired.model).toBeUndefined();
     expect(retired.revision).toBe(0);
-    expect(readState(client).sessions).toEqual([
+    expect(readCatalog(client).sessions).toEqual([
       {
         id: sessionId,
         createdAt: new Date("2026-02-15T00:00:00.000Z"),
@@ -341,7 +363,7 @@ describe("session replacement and deletion cache boundary", () => {
         artifactPath: undefined,
       },
     ]);
-    expect(readState(client).ownership).toEqual({ [sessionId]: { type: "automation" } });
+    expect(readCatalog(client).ownership).toEqual({ [sessionId]: { type: "automation" } });
 
     history.resolve(previous);
     await read.catch(() => {});
@@ -363,15 +385,15 @@ describe("session replacement and deletion cache boundary", () => {
     test("ownership precedes the session and survives metadata changes and backing-session deletion", () => {
       const client = new QueryClient();
       onTestFinished(() => client.clear());
-      seedState(client, {});
+      seedCatalog(client, {});
       const event = {
         type: "automation.upserted",
         automation,
       } as const;
       cache.applyEvent(client, event);
-      const owned = readState(client);
+      const owned = readCatalog(client);
       cache.applyEvent(client, event);
-      expect(readState(client)).toBe(owned);
+      expect(readCatalog(client)).toBe(owned);
       expect(owned.sessions).toEqual([]);
       expect(owned.ownership).toEqual({ automation: { type: "automation" } });
       cache.applyEvent(client, {
@@ -386,12 +408,12 @@ describe("session replacement and deletion cache boundary", () => {
         type: "session.deleted",
         sessionId: automation.id,
       });
-      expect(readState(client)).toEqual(owned);
+      expect(readCatalog(client)).toEqual(owned);
       cache.applyEvent(client, {
         type: "automation.deleted",
         automationId: automation.id,
       });
-      expect(readState(client)).toEqual(createEmptySessionsState());
+      expect(readCatalog(client)).toEqual(createEmptySessionCatalog());
     });
   });
 

@@ -1,5 +1,5 @@
 /**
- * Keeps xterm fitted to its container.
+ * Measures the grid that fits xterm's container.
  *
  * Pointer drags, panel open/close animations and window resizes all reach the
  * terminal the same way: as a burst of intermediate container sizes. Refitting
@@ -9,20 +9,15 @@
  * straight away.
  */
 
-import type { Terminal as XTerm } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import { Debouncer } from "@tanstack/pacer/debouncer";
 
 /** How long the container must hold one size before it counts as settled. */
 export const SETTLE_MS = 100;
 
-export type TerminalResizeCallbacks = {
+type TerminalResizeCallbacks = {
   onSizeChanged: (cols: number, rows: number) => void;
 };
-
-function isValidSize(cols: number, rows: number) {
-  return Number.isFinite(cols) && Number.isFinite(rows) && cols >= 2 && rows >= 1;
-}
 
 export class TerminalResize {
   readonly #callbacks: TerminalResizeCallbacks;
@@ -30,7 +25,6 @@ export class TerminalResize {
   #resizeObserver: ResizeObserver | null = null;
 
   #container: HTMLDivElement | null = null;
-  #xterm: XTerm | null = null;
   #fitAddon: FitAddon | null = null;
 
   constructor(callbacks: TerminalResizeCallbacks) {
@@ -38,11 +32,10 @@ export class TerminalResize {
     this.#settle = new Debouncer(() => this.fit(), { wait: SETTLE_MS });
   }
 
-  install(container: HTMLDivElement, xterm: XTerm, fitAddon: FitAddon) {
+  install(container: HTMLDivElement, fitAddon: FitAddon) {
     this.uninstall();
 
     this.#container = container;
-    this.#xterm = xterm;
     this.#fitAddon = fitAddon;
 
     this.#resizeObserver = new ResizeObserver(() => this.#settle.maybeExecute());
@@ -55,25 +48,17 @@ export class TerminalResize {
     this.#settle.cancel();
 
     this.#container = null;
-    this.#xterm = null;
     this.#fitAddon = null;
   }
 
-  /** Fit the grid to the container as it stands now. */
+  /** Reports the grid that fits the container as it stands now. */
   fit() {
-    if (!this.#container || !this.#xterm || !this.#fitAddon) return;
+    if (!this.#container || !this.#fitAddon) return;
 
     const { width, height } = this.#container.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
 
     const dimensions = this.#fitAddon.proposeDimensions();
-    if (!dimensions) return;
-
-    const cols = Math.floor(dimensions.cols);
-    const rows = Math.floor(dimensions.rows);
-    if (!isValidSize(cols, rows)) return;
-
-    if (this.#xterm.cols !== cols || this.#xterm.rows !== rows) this.#fitAddon.fit();
-    this.#callbacks.onSizeChanged(cols, rows);
+    if (dimensions) this.#callbacks.onSizeChanged(dimensions.cols, dimensions.rows);
   }
 }

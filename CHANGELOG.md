@@ -1,11 +1,18 @@
-## 📅 v0.4.10 (11/18/26)
+## 📅 v0.4.10 (11/30/26)
 
+- Toy Box now runs on Linux and WSL2 (preview), from its own `@lostintangent/toy-box-linux-x64` and `-linux-arm64` packages.
+- Sessions and channels can now be pinned or archived from their menus and the command palette, and every client sees the change right away.
+- The web client's sidebar filters now persist across reloads.
+- Channel messages can now carry videos as well as images, up to 20 MB each, from the web and the Mac and iPhone apps.
+- The terminal keeps its screen on the server with Thrush 0.7.1's emulator, so reloading, reconnecting or switching devices restores exactly what was showing.
+- A terminal that falls behind catches up with a fresh screen, and a detached shell lives 30 minutes past its last output.
+- Channel members keep the model they were created with, so changing the workspace default no longer switches them.
+- Renaming an idle Claude or Codex session no longer starts its CLI.
+- The Mac and iPhone apps can update a provider through `POST /api/v1/providers/:id/update`.
+- The Inbox shows the directory it actually uses, and a brief's contents open on hover and pin on click.
 - Channel requests now show attachments when the lead adds them.
-- Upgraded the GitHub Copilot SDK to use the new Microsoft Copilot SDK (your CLI setup remains the same)
 - File/artifact links in channel messages can now open the respective artifact on click
-- Automations in the sidebar show when their last run started, and one whose run failed to start no longer opens a session that was already deleted. A finished run no longer moves its automation to the top of the list.
 - The automation schedule editor now opens more cron expressions, such as weekday ranges, in its Daily and Interval modes.
-- Stopping and deleting sessions now works more correctly across providers
 
 ## 📅 v0.4.9 (11/17/26)
 

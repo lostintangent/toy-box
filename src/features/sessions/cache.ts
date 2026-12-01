@@ -7,7 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { WorkspaceCache } from "@workspace/sync";
 import { draftSessionId } from "@workspace/model/state/drafts";
-import type { SessionsState } from "./model";
+import type { SessionCatalog } from "./model";
 import { isSessionReplacement } from "./model/catalog";
 import { sessionQueries } from "./queries";
 import { createInitialSessionState } from "./model/reducer";
@@ -15,7 +15,7 @@ import { createInitialSessionState } from "./model/reducer";
 export default {
   preload: (queryClient) =>
     Promise.all([
-      queryClient.ensureQueryData(sessionQueries.state),
+      queryClient.ensureQueryData(sessionQueries.catalog),
       queryClient.ensureQueryData(sessionQueries.activity),
     ]),
   applyEvent(queryClient, event) {
@@ -28,18 +28,18 @@ export default {
         if (isSessionReplacement(current, event.session)) {
           retireSessionDetail(queryClient, event.session.id);
         }
-        sessionQueries.state.apply(queryClient, event);
+        sessionQueries.catalog.apply(queryClient, event);
         return;
       }
       case "session.deleted":
-        sessionQueries.state.apply(queryClient, event);
+        sessionQueries.catalog.apply(queryClient, event);
         retireSessionDetail(queryClient, event.sessionId);
         return;
       case "automation.upserted":
-        sessionQueries.state.apply(queryClient, event);
+        sessionQueries.catalog.apply(queryClient, event);
         return;
       case "automation.deleted":
-        sessionQueries.state.apply(queryClient, event);
+        sessionQueries.catalog.apply(queryClient, event);
         retireSessionDetail(queryClient, event.automationId);
         return;
       case "session.touched":
@@ -62,7 +62,7 @@ export default {
   async refresh(queryClient) {
     resumeSessionSubscriptions(queryClient);
     await Promise.all([
-      sessionQueries.state.refresh(queryClient),
+      sessionQueries.catalog.refresh(queryClient),
       sessionQueries.activity.refresh(queryClient),
     ]);
   },
@@ -70,7 +70,7 @@ export default {
 
 /** Reconcile a session's catalog entry and transcript after a lifecycle change. */
 function invalidateSessionQueries(queryClient: QueryClient, sessionId: string): void {
-  void queryClient.invalidateQueries({ queryKey: sessionQueries.state.queryKey, exact: true });
+  void queryClient.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey, exact: true });
   void queryClient.invalidateQueries({
     queryKey: sessionQueries.detail(sessionId).queryKey,
     exact: true,
@@ -97,7 +97,7 @@ export async function repairFailedDraft(queryClient: QueryClient, sessionId: str
   const { queryKey } = sessionQueries.detail(sessionId);
   void queryClient.cancelQueries({ queryKey, exact: true });
   await Promise.all([
-    sessionQueries.state.repair(queryClient),
+    sessionQueries.catalog.repair(queryClient),
     sessionQueries.activity.repair(queryClient),
   ]);
   // The pane watches until it renders the repair, so the catalog decides, not its observer.
@@ -106,8 +106,8 @@ export async function repairFailedDraft(queryClient: QueryClient, sessionId: str
   }
 }
 
-function readCatalog(queryClient: QueryClient): SessionsState | undefined {
-  return queryClient.getQueryData(sessionQueries.state.queryKey);
+function readCatalog(queryClient: QueryClient): SessionCatalog | undefined {
+  return queryClient.getQueryData(sessionQueries.catalog.queryKey);
 }
 
 function retireSessionDetail(queryClient: QueryClient, sessionId: string): void {
@@ -123,6 +123,6 @@ function retireSessionDetail(queryClient: QueryClient, sessionId: string): void 
 /** Activity, including an unsent draft, can bring an older session back into the browsing window. */
 function refetchIfOutsideCatalog(queryClient: QueryClient, sessionId: string): void {
   if (!readCatalog(queryClient)?.sessions.some(({ id }) => id === sessionId)) {
-    void queryClient.invalidateQueries({ queryKey: sessionQueries.state.queryKey, exact: true });
+    void queryClient.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey, exact: true });
   }
 }

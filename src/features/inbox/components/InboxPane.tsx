@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
 import { SessionComposer } from "@sessions/components/composer/SessionComposer";
 import type { SessionLocationPickerProps } from "@sessions/components/location/SessionLocationPicker";
-import { getRecentDirectories } from "@sessions/model/recentDirectories";
+import { useDirectorySelection } from "@sessions/components/location/useDirectorySelection";
 import { useModels } from "@providers/useModels";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { useWorkspaceSurface } from "@workspace/hooks/layout/surface";
@@ -11,11 +11,10 @@ import { sessionFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
 import { createSessionPane } from "@sessions/model/panes";
 import { sessionMutations } from "@sessions/mutations";
-import { sessionQueries } from "@sessions/queries";
 import type { UserMessage } from "@sessions/model";
 import { INBOX_PANE, type InboxEntry } from "../model";
 import { inboxMutations } from "../mutations";
-import { inboxQueries, selectInboxSessions } from "../queries";
+import { inboxQueries } from "../queries";
 import { InkCloud, type Ink, type Traveler } from "@/shared/ink-cloud/InkCloud";
 import { InboxEntries } from "./InboxEntries";
 
@@ -34,26 +33,17 @@ export function InboxPane({ onFocusPane }: { onFocusPane?: (paneId: string) => v
   const createSessionMutation = useMutation(sessionMutations.startSession());
   const { panePublications } = useWorkspaceSurface();
   const { data: entries } = useSuspenseQuery(inboxQueries.list);
-  const { data: sessions = [] } = useQuery({
-    ...sessionQueries.state,
-    select: (state) => selectInboxSessions(state, entries),
-  });
   const defaultUseWorktree = useWorkspaceSelector((workspace) => workspace.settings.useWorktree);
   const { models, hasModels, defaultModel, setDefaultModel } = useModels();
   const linkedPane = useSelector(
     panePublications,
     (linkedPanes) => linkedPanes[INBOX_PANE.id]?.[0],
   );
-  // An untouched selection follows the latest directory; null preserves an explicit clear.
-  const [directorySelection, setDirectorySelection] = useState<string | null>();
+  const { directory, ...directorySelection } = useDirectorySelection();
   const [useWorktree, setUseWorktree] = useState(defaultUseWorktree);
-  const recentDirectory = getRecentDirectories(sessions)[0]?.cwd;
-  const directory =
-    directorySelection === undefined ? recentDirectory : (directorySelection ?? undefined);
 
   const locationPicker: SessionLocationPickerProps = {
-    value: directorySelection,
-    onValueChange: setDirectorySelection,
+    ...directorySelection,
     useWorktree,
     onUseWorktreeChange: setUseWorktree,
   };
@@ -122,7 +112,6 @@ export function InboxPane({ onFocusPane }: { onFocusPane?: (paneId: string) => v
           </div>
           <InboxEntries
             entries={entries}
-            sessions={sessions}
             linkedEntryId={linkedPane?.sessionId}
             onSelect={handleInboxEntrySelect}
           />

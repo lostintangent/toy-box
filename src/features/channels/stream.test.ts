@@ -55,6 +55,7 @@ test.each([undefined, 0])(
       seenThrough: 102,
       revision: 102,
       request: null,
+      group: null,
     };
     stream.client.setQueryData(channelQueries.list.queryKey, {
       channels: [acknowledged],

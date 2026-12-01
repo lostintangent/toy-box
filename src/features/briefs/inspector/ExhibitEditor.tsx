@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Box, Boxes, File, Folder, Plus, Trash2 } from "lucide-react";
+import { Box, File, Folder, Plus, Trash2, type LucideIcon } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
 import { Textarea } from "@/shared/ui/textarea";
+import { cn } from "@/shared/utils";
 import type {
   BriefExhibit,
   DomainTreeEntry,
@@ -11,6 +12,7 @@ import type {
   FileTreeEntry,
   SourcePolicy,
   TreeChange,
+  TreeEntry,
 } from "../model/index";
 import { TREE_CHANGE_LABEL } from "../sections/vocabulary";
 import { ChangeField, EditorForm, LabeledEditorField, SourceField } from "./EditorForm";
@@ -92,7 +94,8 @@ export function ExhibitEditor({
           }
         />
       ) : draft.kind === "tree" && draft.type === "files" ? (
-        <FileTreeFields
+        <TreeFields
+          tree={FILE_TREE}
           roots={draft.roots}
           onChange={(roots) =>
             setDraft((current) =>
@@ -101,7 +104,8 @@ export function ExhibitEditor({
           }
         />
       ) : draft.kind === "tree" ? (
-        <DomainTreeFields
+        <TreeFields
+          tree={DOMAIN_TREE}
           roots={draft.roots}
           onChange={(roots) =>
             setDraft((current) =>
@@ -227,28 +231,78 @@ function PseudocodeFields({
   );
 }
 
+/** An entry type a tree offers, named by its own add button. */
+type TreeEntryKind<Entry> = {
+  label: string;
+  Icon: LucideIcon;
+  placeholder: string;
+  create: () => Entry;
+};
+
+type TreeEditing<Entry extends TreeEntry> = {
+  legend: string;
+  hint: string;
+  kinds: TreeEntryKind<Entry>[];
+  kindOf: (entry: Entry) => TreeEntryKind<Entry>;
+  /** An entry's children, or undefined when it can't hold any. */
+  children: (entry: Entry) => readonly Entry[] | undefined;
+  nameClassName?: string;
+};
+
+const FOLDER: TreeEntryKind<FileTreeEntry> = {
+  label: "Folder",
+  Icon: Folder,
+  placeholder: "Folder name or root path",
+  create: () => ({ kind: "folder", name: "", children: [] }),
+};
+const FILE: TreeEntryKind<FileTreeEntry> = {
+  label: "File",
+  Icon: File,
+  placeholder: "File name or path",
+  create: () => ({ kind: "file", name: "" }),
+};
+const FILE_TREE: TreeEditing<FileTreeEntry> = {
+  legend: "File trees",
+  hint: "Use separate roots when the target paths do not need a shared ancestor.",
+  kinds: [FOLDER, FILE],
+  kindOf: (entry) => (entry.kind === "folder" ? FOLDER : FILE),
+  children: (entry) => (entry.kind === "folder" ? entry.children : undefined),
+  nameClassName: "font-mono",
+};
+
+const CONCEPT: TreeEntryKind<DomainTreeEntry> = {
+  label: "Concept",
+  Icon: Box,
+  placeholder: "Domain concept",
+  create: () => ({ name: "" }),
+};
+const DOMAIN_TREE: TreeEditing<DomainTreeEntry> = {
+  legend: "Domain trees",
+  hint: "Use separate roots for independent conceptual hierarchies.",
+  kinds: [CONCEPT],
+  kindOf: () => CONCEPT,
+  children: (entry) => entry.children ?? [],
+};
+
 /* oxlint-disable react/no-array-index-key -- Tree entries are controlled authored detail, not identity-bearing entities. */
-function FileTreeFields({
+function TreeFields<Entry extends TreeEntry>({
+  tree,
   roots,
   onChange,
 }: {
-  roots: FileTreeEntry[];
-  onChange: (roots: FileTreeEntry[]) => void;
+  tree: TreeEditing<Entry>;
+  roots: Entry[];
+  onChange: (roots: Entry[]) => void;
 }) {
-  function addRoot(kind: FileTreeEntry["kind"]) {
-    onChange([...roots, newFileTreeEntry(kind)]);
-  }
-
   return (
     <fieldset className="space-y-2.5">
-      <legend className="text-xs font-medium">File trees</legend>
-      <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-        Use separate roots when the target paths do not need a shared ancestor.
-      </p>
+      <legend className="text-xs font-medium">{tree.legend}</legend>
+      <p className="text-[10.5px] leading-relaxed text-muted-foreground">{tree.hint}</p>
       <div className="space-y-2">
         {roots.map((root, index) => (
-          <FileTreeEntryFields
+          <TreeEntryFields
             key={index}
+            tree={tree}
             entry={root}
             location={`Root ${index + 1}`}
             canRemove={roots.length > 1}
@@ -264,67 +318,55 @@ function FileTreeFields({
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => addRoot("folder")}>
-          <Folder className="size-3.5" />
-          Add folder root
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => addRoot("file")}>
-          <File className="size-3.5" />
-          Add file root
-        </Button>
+        {tree.kinds.map((kind) => (
+          <Button
+            key={kind.label}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange([...roots, kind.create()])}
+          >
+            <kind.Icon className="size-3.5" />
+            {`Add ${kind.label.toLowerCase()} root`}
+          </Button>
+        ))}
       </div>
     </fieldset>
   );
 }
 
-function FileTreeEntryFields({
+function TreeEntryFields<Entry extends TreeEntry>({
+  tree,
   entry,
   location,
   canRemove,
   onChange,
   onRemove,
 }: {
-  entry: FileTreeEntry;
+  tree: TreeEditing<Entry>;
+  entry: Entry;
   location: string;
   canRemove: boolean;
-  onChange: (entry: FileTreeEntry) => void;
+  onChange: (entry: Entry) => void;
   onRemove: () => void;
 }) {
-  const EntryIcon = entry.kind === "folder" ? Folder : File;
+  const kind = tree.kindOf(entry);
+  const children = tree.children(entry);
 
-  function updateChild(index: number, child: FileTreeEntry) {
-    if (entry.kind !== "folder") return;
-    onChange({
-      ...entry,
-      children: entry.children.map((candidate, candidateIndex) =>
-        candidateIndex === index ? child : candidate,
-      ),
-    });
-  }
-
-  function removeChild(index: number) {
-    if (entry.kind !== "folder") return;
-    onChange({
-      ...entry,
-      children: entry.children.filter((_, candidateIndex) => candidateIndex !== index),
-    });
-  }
-
-  function addChild(kind: FileTreeEntry["kind"]) {
-    if (entry.kind !== "folder") return;
-    onChange({ ...entry, children: [...entry.children, newFileTreeEntry(kind)] });
+  function changeChildren(next: Entry[]) {
+    onChange({ ...entry, children: next });
   }
 
   return (
     <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/10 p-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        <EntryIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <kind.Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <Input
-          aria-label={`${location} ${entry.kind} name`}
+          aria-label={`${location} ${kind.label.toLowerCase()} name`}
           value={entry.name}
           onChange={(event) => onChange({ ...entry, name: event.target.value })}
-          placeholder={entry.kind === "folder" ? "Folder name or root path" : "File name or path"}
-          className="min-w-0 flex-1 font-mono text-xs"
+          placeholder={kind.placeholder}
+          className={cn("min-w-0 flex-1", tree.nameClassName, "text-xs")}
           required
         />
         <TreeChangeSelect
@@ -336,152 +378,43 @@ function FileTreeEntryFields({
           <Trash2 className="size-3" />
         </StepButton>
       </div>
-      {entry.kind === "folder" && (
+      {children && (
         <div className="ml-[0.4375rem] space-y-1.5 border-l border-border/70 pl-[0.8125rem]">
-          {entry.children.map((child, index) => (
-            <FileTreeEntryFields
+          {children.map((child, index) => (
+            <TreeEntryFields
               key={index}
+              tree={tree}
               entry={child}
               location={`${location}, item ${index + 1}`}
               canRemove
-              onChange={(next) => updateChild(index, next)}
-              onRemove={() => removeChild(index)}
+              onChange={(next) =>
+                changeChildren(
+                  children.map((candidate, candidateIndex) =>
+                    candidateIndex === index ? next : candidate,
+                  ),
+                )
+              }
+              onRemove={() =>
+                changeChildren(children.filter((_, candidateIndex) => candidateIndex !== index))
+              }
             />
           ))}
           <div className="flex flex-wrap gap-1.5 pt-0.5">
-            <Button type="button" variant="ghost" size="sm" onClick={() => addChild("folder")}>
-              <Plus className="size-3" />
-              Folder
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => addChild("file")}>
-              <Plus className="size-3" />
-              File
-            </Button>
+            {tree.kinds.map((kind) => (
+              <Button
+                key={kind.label}
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => changeChildren([...children, kind.create()])}
+              >
+                <Plus className="size-3" />
+                {kind.label}
+              </Button>
+            ))}
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function DomainTreeFields({
-  roots,
-  onChange,
-}: {
-  roots: DomainTreeEntry[];
-  onChange: (roots: DomainTreeEntry[]) => void;
-}) {
-  return (
-    <fieldset className="space-y-2.5">
-      <legend className="text-xs font-medium">Domain trees</legend>
-      <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-        Use separate roots for independent conceptual hierarchies.
-      </p>
-      <div className="space-y-2">
-        {roots.map((root, index) => (
-          <DomainTreeEntryFields
-            key={index}
-            entry={root}
-            location={`Root ${index + 1}`}
-            canRemove={roots.length > 1}
-            onChange={(next) =>
-              onChange(
-                roots.map((candidate, candidateIndex) =>
-                  candidateIndex === index ? next : candidate,
-                ),
-              )
-            }
-            onRemove={() => onChange(roots.filter((_, candidateIndex) => candidateIndex !== index))}
-          />
-        ))}
-      </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => onChange([...roots, newDomainTreeEntry()])}
-      >
-        <Boxes className="size-3.5" />
-        Add domain root
-      </Button>
-    </fieldset>
-  );
-}
-
-function DomainTreeEntryFields({
-  entry,
-  location,
-  canRemove,
-  onChange,
-  onRemove,
-}: {
-  entry: DomainTreeEntry;
-  location: string;
-  canRemove: boolean;
-  onChange: (entry: DomainTreeEntry) => void;
-  onRemove: () => void;
-}) {
-  function updateChild(index: number, child: DomainTreeEntry) {
-    onChange({
-      ...entry,
-      children: (entry.children ?? []).map((candidate, candidateIndex) =>
-        candidateIndex === index ? child : candidate,
-      ),
-    });
-  }
-
-  return (
-    <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/10 p-2">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <Box className="size-3.5 shrink-0 text-muted-foreground" />
-        <Input
-          aria-label={`${location} domain name`}
-          value={entry.name}
-          onChange={(event) => onChange({ ...entry, name: event.target.value })}
-          placeholder="Domain concept"
-          className="min-w-0 flex-1 text-xs"
-          required
-        />
-        <TreeChangeSelect
-          location={location}
-          change={entry.change}
-          onChange={(change) => onChange({ ...entry, change })}
-        />
-        <StepButton label={`Remove ${location}`} disabled={!canRemove} onClick={onRemove}>
-          <Trash2 className="size-3" />
-        </StepButton>
-      </div>
-      <div className="ml-[0.4375rem] space-y-1.5 border-l border-border/70 pl-[0.8125rem]">
-        {(entry.children ?? []).map((child, index) => (
-          <DomainTreeEntryFields
-            key={index}
-            entry={child}
-            location={`${location}, item ${index + 1}`}
-            canRemove
-            onChange={(next) => updateChild(index, next)}
-            onRemove={() =>
-              onChange({
-                ...entry,
-                children: entry.children?.filter((_, candidateIndex) => candidateIndex !== index),
-              })
-            }
-          />
-        ))}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() =>
-            onChange({
-              ...entry,
-              children: [...(entry.children ?? []), newDomainTreeEntry()],
-            })
-          }
-        >
-          <Plus className="size-3" />
-          Concept
-        </Button>
-      </div>
     </div>
   );
 }
@@ -609,16 +542,6 @@ function normalizeExhibit(draft: ExhibitUpdate): ExhibitUpdate {
         };
   }
   return draft;
-}
-
-function newFileTreeEntry(kind: FileTreeEntry["kind"]): FileTreeEntry {
-  return kind === "folder"
-    ? { kind: "folder", name: "", children: [] }
-    : { kind: "file", name: "" };
-}
-
-function newDomainTreeEntry(): DomainTreeEntry {
-  return { name: "" };
 }
 
 function normalizeFileTreeEntry(entry: FileTreeEntry): FileTreeEntry {

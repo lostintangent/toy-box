@@ -1,0 +1,5 @@
+{
+  "scrollback": 1000,
+  "allowProposedApi": true,
+  "vtExtensions": { "kittyKeyboard": true }
+}

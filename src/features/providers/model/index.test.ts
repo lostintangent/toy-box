@@ -6,15 +6,17 @@ import {
   normalizeModelConfiguration,
   parseSerializedModelConfiguration,
   type ContextTier,
+  type Model,
 } from "./index";
 
 function model(
   supportedReasoningEfforts: string[],
   defaultReasoningEffort?: string,
   supportedContextTiers: ContextTier[] = [],
-): Parameters<typeof modelConfiguration>[0] {
+): Model {
   return {
     id: "gpt-5",
+    name: "GPT-5",
     provider: "copilot",
     supportedReasoningEfforts,
     defaultReasoningEffort,
@@ -32,8 +34,8 @@ describe("model configuration", () => {
   });
   test("identical native model names remain distinct across providers", () => {
     const catalog = [
-      { id: "shared", provider: "copilot" },
-      { id: "shared", provider: "codex" },
+      { id: "shared", name: "Shared", provider: "copilot" },
+      { id: "shared", name: "Shared", provider: "codex" },
     ];
     expect(
       normalizeModelConfiguration(catalog, { name: "shared", provider: "codex" })?.provider,
@@ -45,7 +47,7 @@ describe("model configuration", () => {
       ),
     ).toBe(false);
     expect(
-      normalizeModelConfiguration([{ id: "shared", provider: "copilot" }], {
+      normalizeModelConfiguration([{ id: "shared", name: "Shared", provider: "copilot" }], {
         name: "shared",
         provider: "codex",
       })?.provider,
@@ -129,6 +131,7 @@ describe("model configuration", () => {
       [
         {
           id: "gpt-5",
+          name: "GPT-5",
           provider: "copilot",
           supportedReasoningEfforts: ["low"],
           defaultReasoningEffort: "low",
@@ -136,6 +139,7 @@ describe("model configuration", () => {
         },
         {
           id: "gpt-5.5",
+          name: "GPT-5.5",
           provider: "copilot",
           supportedReasoningEfforts: ["max"],
           defaultReasoningEffort: "max",

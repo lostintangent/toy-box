@@ -3,7 +3,7 @@ import type { SessionEvent as SdkSessionEvent } from "@microsoft/copilot-sdk";
 import type { JSONType } from "zod";
 import { encodeSystemMessage } from "@sessions/model/systemMessages";
 import { replaySessionHistory } from "@sessions/model/reducer";
-import { createSdkEventProjector } from "@providers/server/copilot/projector";
+import { createCopilotProjector } from "@providers/server/copilot/projector";
 import type { SessionEvent } from "@sessions/model";
 
 function sdkEvent(event: unknown): SdkSessionEvent {
@@ -154,7 +154,7 @@ function userInputCompleted(
 }
 
 function expectHiddenToolLifecycle(
-  project: ReturnType<typeof createSdkEventProjector>,
+  project: ReturnType<typeof createCopilotProjector>,
   options: {
     toolName: string;
     toolCallId: string;
@@ -187,7 +187,7 @@ describe("projector", () => {
 
   describe("streaming: visible tool calls", () => {
     test("projects normal tool calls into visible tool lifecycle events", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const args = { filePath: "notes.md" };
 
       expect(project(toolExecutionStart("write_file", "tool-write", args))).toEqual([
@@ -202,7 +202,7 @@ describe("projector", () => {
     });
 
     test("native output images become attachments while model-only images do not", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const image = { type: "image", data: "aW1hZ2U=", mimeType: "image/png" };
       const complete = (toolCallId: string, result: object) =>
         sdkEvent({
@@ -229,7 +229,7 @@ describe("projector", () => {
     });
 
     test("failed tool calls surface the error message as the result", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       project(toolExecutionStart("bash", "tool-fail", { command: "exit 1" }));
 
       expect(
@@ -259,7 +259,7 @@ describe("projector", () => {
         .map((line) => sdkEvent(JSON.parse(line)));
 
       for (const completion of [live, persisted]) {
-        const project = createSdkEventProjector();
+        const project = createCopilotProjector();
         project(start);
         expect(project(completion)).toEqual([
           {
@@ -274,7 +274,7 @@ describe("projector", () => {
     });
 
     test("projects apply_patch as patch with freeform arguments and detailed completion diffs", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(project(toolExecutionStart("apply_patch", "tool-patch", PATCH_TEXT))).toEqual([
         {
@@ -305,7 +305,7 @@ describe("projector", () => {
     });
 
     test("keeps open_canvas visible and projects typed canvas-opened events", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const args = {
         extensionId: "user:documint",
         canvasId: "documint-markdown-agent",
@@ -381,7 +381,7 @@ describe("projector", () => {
     });
 
     test("drops canvas-opened events without a renderable URL", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       expect(
         project(
           sdkEvent({
@@ -400,7 +400,7 @@ describe("projector", () => {
 
   describe("streaming: user questions", () => {
     test("projects a live question and suppresses duplicate durable resolution", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const question = "Which database should I use?";
       const choices = ["SQLite", "PostgreSQL"];
 
@@ -453,7 +453,7 @@ describe("projector", () => {
         ["question-choice", "User selected: SQLite", "SQLite"],
         ["question-freeform", "User responded: Deploy after 5 PM", "Deploy after 5 PM"],
       ] as const) {
-        const project = createSdkEventProjector();
+        const project = createCopilotProjector();
         project(
           toolExecutionStart("ask_user", toolCallId, {
             question: "How should I proceed?",
@@ -481,7 +481,7 @@ describe("projector", () => {
 
   describe("streaming: subagents", () => {
     test("nests native subagent replies and work beneath the spawning agent call", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const nativeAgentId = "native-agent-9";
       const parentToolCallId = "call-task-9";
       const state = replaySessionHistory(
@@ -524,7 +524,7 @@ describe("projector", () => {
     });
 
     test("background agent calls suppress the early tool_end and complete via subagent.completed", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(
@@ -556,7 +556,7 @@ describe("projector", () => {
     });
 
     test("failed background agents emit a failed tool_end via subagent.failed", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       project(toolExecutionStart("task", "call-bg-2", { mode: "background" }));
       project(toolExecutionComplete("call-bg-2", { success: true }));
 
@@ -568,7 +568,7 @@ describe("projector", () => {
 
   describe("streaming: hidden tools", () => {
     test("names aliased tools canonically, so Sessions' tool policies apply to them", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const args = { path: "/tmp/report.md" };
 
       expect(
@@ -583,7 +583,7 @@ describe("projector", () => {
 
     test("native bookkeeping tools stay hidden through progress and completion, even when they fail", () => {
       for (const toolName of ["skill", "read_agent", "write_agent", "list_agents"]) {
-        expectHiddenToolLifecycle(createSdkEventProjector(), {
+        expectHiddenToolLifecycle(createCopilotProjector(), {
           toolName,
           toolCallId: `tool-${toolName}`,
           completionSuccess: false,
@@ -595,7 +595,7 @@ describe("projector", () => {
 
   describe("streaming: todo SQL", () => {
     test("sql mutations publish todo patches on start and keep them when the call fails", () => {
-      expectHiddenToolLifecycle(createSdkEventProjector(), {
+      expectHiddenToolLifecycle(createCopilotProjector(), {
         toolName: "sql",
         toolCallId: "tool-insert",
         argumentsRecord: {
@@ -627,7 +627,7 @@ describe("projector", () => {
     });
 
     test("sql reads of todo tables are hidden without publishing todo patches", () => {
-      expectHiddenToolLifecycle(createSdkEventProjector(), {
+      expectHiddenToolLifecycle(createCopilotProjector(), {
         toolName: "sql",
         toolCallId: "tool-select",
         argumentsRecord: { query: "SELECT id, title, status FROM todos;" },
@@ -644,7 +644,7 @@ describe("projector", () => {
         data: { toolCallId: "call-bash", sequence: 0, text: "12 pass\n" },
       });
 
-      expect(createSdkEventProjector()(shellOutput)).toEqual([
+      expect(createCopilotProjector()(shellOutput)).toEqual([
         { type: "tool_output_delta", toolCallId: "call-bash", content: "12 pass\n" },
       ]);
     });
@@ -668,13 +668,13 @@ describe("projector", () => {
         ...history,
       ];
       const replay = (events: SdkSessionEvent[]) =>
-        replaySessionHistory(events.flatMap(createSdkEventProjector())).messages;
+        replaySessionHistory(events.flatMap(createCopilotProjector())).messages;
       expect(replay(live)).toEqual([{ role: "assistant", messageId: "answer", content: "Done." }]);
       expect(replay(history)).toEqual(replay(live));
     });
 
     test("projects committed user and assistant messages", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(
@@ -732,7 +732,7 @@ describe("projector", () => {
     });
 
     test("identifies inputs by the client turn ID the CLI echoes", () => {
-      const content = { type: "channel_message" as const, senderName: "Ada" };
+      const content = { label: "Message from Ada" };
       // Sanitized from CLI 1.0.108-1 history; the live events are identical.
       const events = [
         sdkEvent({
@@ -758,7 +758,7 @@ describe("projector", () => {
         }),
       ];
 
-      expect(events.flatMap(createSdkEventProjector())).toEqual([
+      expect(events.flatMap(createCopilotProjector())).toEqual([
         {
           type: "user_message",
           content: "Reply with only: ok",
@@ -775,7 +775,7 @@ describe("projector", () => {
     });
 
     test("drops agent-scoped, system-source, and skill-source user messages", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const events = [
         sdkEvent({
           type: "user.message",
@@ -802,7 +802,7 @@ describe("projector", () => {
 
     test("projects invoked skills as completed calls containing the skill path", () => {
       expect(
-        createSdkEventProjector()(
+        createCopilotProjector()(
           sdkEvent({
             type: "skill.invoked",
             id: "skill-event-1",
@@ -834,7 +834,7 @@ describe("projector", () => {
 
     test("keeps context-loaded skills out of the transcript", () => {
       expect(
-        createSdkEventProjector()(
+        createCopilotProjector()(
           sdkEvent({
             type: "skill.invoked",
             id: "skill-event-1",
@@ -850,18 +850,15 @@ describe("projector", () => {
     });
 
     test("decodes system messages at the SDK boundary", () => {
-      const content = encodeSystemMessage({
-        type: "file_edited",
-        file: { kind: "session", sessionId: "session-1", path: "plan.md" },
-      });
+      const display = { label: "Edited plan.md" } as const;
 
       expect(
-        createSdkEventProjector()(
+        createCopilotProjector()(
           sdkEvent({
             type: "user.message",
             timestamp: "2026-01-01T00:00:00.000Z",
             data: {
-              content,
+              content: encodeSystemMessage(display),
               source: "system",
               delivery: "steering",
             },
@@ -870,17 +867,14 @@ describe("projector", () => {
       ).toEqual([
         {
           type: "system_message",
-          content: {
-            type: "file_edited",
-            file: { kind: "session", sessionId: "session-1", path: "plan.md" },
-          },
+          content: display,
           timestamp: "2026-01-01T00:00:00.000Z",
         },
       ]);
     });
 
     test("drops empty-content deltas at the source", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(sdkEvent({ type: "assistant.message_delta", data: { deltaContent: "" } })),
@@ -903,7 +897,7 @@ describe("projector", () => {
     });
 
     test("drops transient subagent text deltas", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(
@@ -929,7 +923,7 @@ describe("projector", () => {
           data: { content: "", reasoningText, toolRequests: [{ toolCallId: "t", name: "view" }] },
         });
       const subagentReasoning = (events: SdkSessionEvent[]) => {
-        const project = createSdkEventProjector();
+        const project = createCopilotProjector();
         const state = replaySessionHistory(
           [
             toolExecutionStart("task", parentToolCallId, { description: "Inspect" }),
@@ -967,7 +961,7 @@ describe("projector", () => {
 
   describe("streaming: session events", () => {
     test("reports only the root agent's context usage", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
       const usageInfo = (agentId?: string) =>
         sdkEvent({
           type: "session.usage_info",
@@ -983,7 +977,7 @@ describe("projector", () => {
     });
 
     test("drops subagent status events so they do not mutate root status", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(project(sdkEvent({ type: "assistant.idle", data: {} }))).toEqual([
         { type: "status", status: "background" },
@@ -1036,7 +1030,7 @@ describe("projector", () => {
     });
 
     test("projects native model, title, and failure transitions", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(
@@ -1125,7 +1119,7 @@ describe("projector", () => {
     });
 
     test("projects subagent start model as a scoped model change", () => {
-      const project = createSdkEventProjector();
+      const project = createCopilotProjector();
 
       expect(
         project(
@@ -1151,7 +1145,7 @@ describe("projector", () => {
     });
 
     test("returns no events for unknown SDK event types", () => {
-      expect(createSdkEventProjector()(sdkEvent({ type: "unknown.event", data: {} }))).toEqual([]);
+      expect(createCopilotProjector()(sdkEvent({ type: "unknown.event", data: {} }))).toEqual([]);
     });
   });
 });

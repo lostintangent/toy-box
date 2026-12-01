@@ -39,17 +39,28 @@ export async function deleteSessionWorktree(sessionId: string): Promise<void> {
 
 /** Merge a session's worktree into its base branch, then release it. */
 export async function mergeSessionWorktree(sessionId: string): Promise<void> {
-  await finishSessionWorktree(sessionId, mergeWorktreeBranch);
+  await finishSessionWorktree(sessionId, (branch) => [
+    ["merge", "--no-ff", branch, "-m", `Merge session ${branch}`],
+  ]);
 }
 
 /** Apply a session's worktree to its base branch as uncommitted changes, then release it. */
 export async function applySessionWorktree(sessionId: string): Promise<void> {
-  await finishSessionWorktree(sessionId, applyWorktreeBranch);
+  await finishSessionWorktree(
+    sessionId,
+    (branch) => [
+      ["merge", "--squash", branch],
+      ["reset", "HEAD"],
+    ],
+    // A failed squash can leave its staged changes behind after the abort.
+    ["reset", "--merge"],
+  );
 }
 
 async function finishSessionWorktree(
   sessionId: string,
-  action: (gitRoot: string, worktree: SessionWorktree) => Promise<void>,
+  integrate: (branch: string) => string[][],
+  restoreIndex?: string[],
 ): Promise<void> {
   const worktree = await getSessionWorktree(sessionId);
   if (!worktree) return;
@@ -61,7 +72,7 @@ async function finishSessionWorktree(
   const gitRoot = await detectMainGitRoot(worktree.path);
   if (!gitRoot) return;
 
-  await action(gitRoot, worktree);
+  await integrateWorktreeBranch(gitRoot, worktree, integrate(worktree.branch), restoreIndex);
   await cleanupGitWorktree(worktree).catch(console.error);
   await deleteSessionWorktreeRecord(sessionId);
 }
@@ -164,66 +175,36 @@ async function detectMainGitRoot(directory: string): Promise<string | null> {
   }
 }
 
-async function mergeWorktreeBranch(gitRoot: string, worktree: SessionWorktree): Promise<void> {
+/** Run integration commands on the base branch, rolling back a failure and restoring the original checkout. */
+async function integrateWorktreeBranch(
+  gitRoot: string,
+  worktree: SessionWorktree,
+  commands: string[][],
+  restoreIndex?: string[],
+): Promise<void> {
   try {
     await git(gitRoot, "diff", "--quiet", `${worktree.baseBranch}...${worktree.branch}`);
     return;
   } catch {
-    // A non-zero exit means there are changes to merge.
+    // A non-zero exit means there are changes to integrate.
   }
 
   const originalBranch = await git(gitRoot, "rev-parse", "--abbrev-ref", "HEAD");
   try {
     await git(gitRoot, "checkout", worktree.baseBranch);
-    await git(
-      gitRoot,
-      "merge",
-      "--no-ff",
-      worktree.branch,
-      "-m",
-      `Merge session ${worktree.branch}`,
-    );
+    for (const command of commands) await git(gitRoot, ...command);
   } catch (error) {
     try {
       await git(gitRoot, "merge", "--abort");
     } catch {
       // No merge may be in progress.
     }
-    throw error;
-  } finally {
-    if (originalBranch !== worktree.baseBranch) {
+    if (restoreIndex) {
       try {
-        await git(gitRoot, "checkout", originalBranch);
+        await git(gitRoot, ...restoreIndex);
       } catch {
-        // Restoring the original branch is best effort.
+        // Restoring a clean index is best effort.
       }
-    }
-  }
-}
-
-async function applyWorktreeBranch(gitRoot: string, worktree: SessionWorktree): Promise<void> {
-  try {
-    await git(gitRoot, "diff", "--quiet", `${worktree.baseBranch}...${worktree.branch}`);
-    return;
-  } catch {
-    // A non-zero exit means there are changes to apply.
-  }
-
-  const originalBranch = await git(gitRoot, "rev-parse", "--abbrev-ref", "HEAD");
-  try {
-    await git(gitRoot, "checkout", worktree.baseBranch);
-    await git(gitRoot, "merge", "--squash", worktree.branch);
-    await git(gitRoot, "reset", "HEAD");
-  } catch (error) {
-    try {
-      await git(gitRoot, "merge", "--abort");
-    } catch {
-      // No merge may be in progress.
-    }
-    try {
-      await git(gitRoot, "reset", "--merge");
-    } catch {
-      // Restoring a clean index is best effort.
     }
     throw error;
   } finally {

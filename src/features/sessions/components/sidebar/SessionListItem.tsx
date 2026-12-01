@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { ChevronRight, Pin } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useReducedMotionConfig } from "motion/react";
 import { Typewriter } from "motion-plus/react";
 import { Badge } from "@/shared/ui/badge";
+import type { EntityGroup } from "@/shared/entityGroup";
 import { cn } from "@/shared/utils";
 import { RelativeTime } from "@/shared/ui/relative-time";
 import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
@@ -11,14 +12,13 @@ import { SidebarSessionItem } from "./SidebarSessionItem";
 import type { Session } from "../../model";
 import { getSessionLabel } from "../../model/label";
 import { sessionCommands } from "../../commands";
-import { SessionMetadataBadges } from "../location/SessionMetadataBadges";
+import { SessionLocationBadge } from "../location/SessionLocationBadge";
 
 type SessionListItemProps = {
   session: Session;
   onSelect: (sessionId: string, toggleInWorkspace: boolean) => void;
-  onPinToggle?: (sessionId: string) => void;
+  setGroup?: (group: EntityGroup) => void;
   isActive?: boolean;
-  isPinned?: boolean;
   childCount: number;
   renderChildren?: () => ReactNode;
 };
@@ -26,9 +26,8 @@ type SessionListItemProps = {
 export function SessionListItem({
   session,
   onSelect,
-  onPinToggle,
+  setGroup,
   isActive = false,
-  isPinned = false,
   childCount,
   renderChildren,
 }: SessionListItemProps) {
@@ -74,7 +73,7 @@ export function SessionListItem({
             </Badge>
           )
         }
-        icon={isPinned ? <Pin className="size-3.5 shrink-0 text-accent" aria-hidden /> : undefined}
+        group={session.group}
         time={
           !isDraft &&
           (activity.waiting ? (
@@ -89,7 +88,7 @@ export function SessionListItem({
         }
         badge={
           directory && (
-            <SessionMetadataBadges
+            <SessionLocationBadge
               cwd={directory}
               repository={session.context?.repository}
               gitRoot={session.context?.gitRoot}
@@ -97,14 +96,7 @@ export function SessionListItem({
             />
           )
         }
-        menuItems={
-          <CommandMenuItems
-            commands={sessionCommands(
-              session,
-              onPinToggle && { isPinned, toggle: () => onPinToggle(session.id) },
-            )}
-          />
-        }
+        menuItems={<CommandMenuItems commands={sessionCommands(session, setGroup)} />}
         isActive={isActive}
         previewDisabled={isDraft}
         onClick={handleClick}

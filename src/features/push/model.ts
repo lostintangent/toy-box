@@ -39,11 +39,13 @@ export type NotificationEvent = {
 };
 export type UpdateEvent = {
   type: "update";
+  /** Timeless content that decides whether an update changed. Times enter only through `render`,
+   *  or every flush would count as a change and spend Apple's update budget. */
   value: object;
   attention?: string | number;
   ending: boolean;
   dismissImmediately?: boolean;
   render(timestamp: number, byteLimit: number): object | undefined;
 };
-export type PushEvent = NotificationEvent | UpdateEvent;
+type PushEvent = NotificationEvent | UpdateEvent;
 export type PushPublication = PushEvent | (() => Promise<PushEvent | undefined>);

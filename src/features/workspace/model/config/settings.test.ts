@@ -19,7 +19,6 @@ describe("settings", () => {
       useWorktree: true,
       autoFocusArtifacts: "sessions",
       disabledProviders: ["claude"],
-      pinnedSessionIds: ["session-a", "session-b"],
       hyperSessionId: "session-c",
       serverName: "Studio",
       serverId: "6f1c2a4e-0b7d-4c3a-9e58-2d41f0a7b9c3",
@@ -27,14 +26,6 @@ describe("settings", () => {
 
     expect(normalizeSettings(settings)).toEqual(settings);
     expect(settingsSchema.safeParse(settings).success).toBe(true);
-  });
-
-  test("canonicalizes pinned session IDs as a set", () => {
-    expect(
-      normalizeSettings({ pinnedSessionIds: ["session-b", "session-a", "session-b"] }),
-    ).toMatchObject({
-      pinnedSessionIds: ["session-a", "session-b"],
-    });
   });
 
   test("defaults invalid persisted fields independently", () => {
@@ -48,7 +39,7 @@ describe("settings", () => {
         terminalShell: 42,
         useWorktree: "yes",
         autoFocusArtifacts: "occasionally",
-        pinnedSessionIds: [42],
+        disabledProviders: [42],
       }),
     ).toEqual(defaults);
   });
@@ -99,11 +90,11 @@ describe("settings", () => {
       settingsUpdateSchema.safeParse({
         accentColor: "#FACC15",
         terminalShell: "/bin/fish",
-        pinnedSessionIds: ["session-a"],
+        disabledProviders: ["codex"],
       }).success,
     ).toBe(true);
     expect(settingsUpdateSchema.safeParse({ accentColor: "#fff" }).success).toBe(false);
-    expect(settingsUpdateSchema.safeParse({ pinnedSessionIds: [42] }).success).toBe(false);
+    expect(settingsUpdateSchema.safeParse({ disabledProviders: [42] }).success).toBe(false);
     const jsonSchema = z.toJSONSchema(settingsUpdateSchema);
     expect(jsonSchema).toMatchObject({
       properties: {
@@ -111,7 +102,7 @@ describe("settings", () => {
           type: "string",
           pattern: "^#[0-9a-fA-F]{6}$",
         },
-        pinnedSessionIds: {
+        disabledProviders: {
           type: "array",
           items: { type: "string" },
         },
@@ -124,20 +115,20 @@ describe("settings", () => {
     const settings = {
       ...normalizeSettings({}),
       defaultModel: { provider: "copilot", name: "gpt-5", reasoningEffort: "high" },
-      pinnedSessionIds: ["session-a"],
+      disabledProviders: ["codex"],
     };
     expect(
       areSettingsEqual(settings, {
         ...settings,
         defaultModel: { ...settings.defaultModel },
-        pinnedSessionIds: ["session-a", "session-a"],
+        disabledProviders: ["codex", "codex"],
       }),
     ).toBe(true);
     expect(areSettingsEqual(settings, { ...settings, useWorktree: true })).toBe(false);
     expect(
       areSettingsEqual(settings, {
         ...settings,
-        pinnedSessionIds: ["session-b"],
+        disabledProviders: ["claude"],
       }),
     ).toBe(false);
     expect(

@@ -13,7 +13,9 @@ type PendingUpdate = {
   reject(error: unknown): void;
 };
 
-/** One mounted app's reactive state and optimistic, conflict-aware durable writes. */
+/** One mounted app's reactive state and optimistic, conflict-aware durable writes. It's an
+ *  imperative store rather than a mutation because it owns debouncing, conflict replay, and
+ *  rollback across writes. */
 export class AppStateStore {
   readonly store: Store<AppInstance>;
 

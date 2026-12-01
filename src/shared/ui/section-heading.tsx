@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import { Collapsible } from "@base-ui/react/collapsible";
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import { Badge } from "./badge";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./collapsible";
 
 type SectionHeadingProps = {
   title: string;
@@ -40,9 +40,9 @@ export function SectionHeading({
     >
       {/* The trigger's overlay covers the row, and positioned controls paint above it. */}
       {collapsible ? (
-        <CollapsibleTrigger className="peer flex cursor-pointer items-center gap-1.5 rounded-sm outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring">
+        <Collapsible.Trigger className="peer flex cursor-pointer items-center gap-1.5 rounded-sm outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring">
           {label}
-        </CollapsibleTrigger>
+        </Collapsible.Trigger>
       ) : (
         label
       )}
@@ -89,9 +89,13 @@ export function CollapsibleSection({
   ...heading
 }: SectionHeadingProps & { defaultOpen?: boolean; children: ReactNode }) {
   return (
-    <Collapsible defaultOpen={defaultOpen} render={<section />} className="grid grid-cols-1 gap-3">
+    <Collapsible.Root
+      defaultOpen={defaultOpen}
+      render={<section />}
+      className="grid grid-cols-1 gap-3"
+    >
       <SectionHeading {...heading} collapsible />
-      <CollapsibleContent>{children}</CollapsibleContent>
-    </Collapsible>
+      <Collapsible.Panel>{children}</Collapsible.Panel>
+    </Collapsible.Root>
   );
 }

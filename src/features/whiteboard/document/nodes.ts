@@ -184,7 +184,8 @@ export function updateSvgShape(
   element.setAttribute("ry", formatNumber(height / 2));
 }
 
-/** Creates a self-sizing native mask and content group for one eraser stroke. */
+/** Creates a self-sizing native mask and content group for one eraser stroke. A mask, unlike a
+ *  background-colored stroke, works on any theme and reopens as plain SVG. */
 export function createSvgEraserNodes(
   root: SVGSVGElement,
   page: Rect,

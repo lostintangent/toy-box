@@ -1,5 +1,7 @@
 // Session snapshot cache and cold-path loader. Live executions own active state;
 // idle sessions resolve from this in-memory snapshot first, then provider history.
+// Readers share a cached snapshot without copying, since the reducer replaces every
+// branch it changes.
 //
 // Providers decide whether their durable history still matches a captured
 // snapshot; the cache owns retention and lifetime, not native persistence timing.

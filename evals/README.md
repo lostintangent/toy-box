@@ -63,4 +63,4 @@ When a run ends, however it ends, the adapter ends the server and every process 
 - **A criterion or measure** is one entry in its scorecard. Return a string saying why it missed rather than false, then rescore old results to see what it says about runs you already have.
 - **A scenario** is a script file and a scorecard file in `scenarios/`. Channels decides what the channel scenarios and their criteria mean, so changes to `channel-lead` go through them.
 - **A project** copies `harness/` unchanged and writes an adapter: `build` a tree once, `start` a system in a run's sandbox (or return why the arm can't run as asked), and `view` a finished run in its scorecards' words. Its scenarios and experiments import only `harness/index.ts` and the adapter.
-- **Tests** cover the parts every run depends on: how a transcript splits into turns, a run's lifecycle against a fake system, ending only the processes a server started, and the scoring and pooling rules (`bun test evals`).
+- **Tests** cover the parts every run depends on: how a transcript splits into turns and ending only the processes a server started (`bun test evals`).

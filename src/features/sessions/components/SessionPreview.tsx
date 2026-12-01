@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState, type ReactElement } from "react";
-import { useDebouncer } from "@tanstack/react-pacer/debouncer";
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { lazy, Suspense, useRef, type ReactElement } from "react";
+import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
+import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { useViewport } from "@/shared/hooks/useViewport";
 import { VIEWPORT_OVERLAY_BOUNDS } from "@workspace/components/overlayWindow";
 
@@ -8,69 +8,57 @@ const PreviewSessionPane = lazy(() =>
   import("./SessionPane").then(({ SessionPane }) => ({ default: SessionPane })),
 );
 
-export function useSessionPreview(disabled = false) {
-  const { isMobile } = useViewport();
-  const [open, setOpen] = useState(false);
-  const openTask = useDebouncer((nextOpen: boolean) => setOpen(nextOpen), {
-    wait: (debouncer) => (debouncer.store.state.lastArgs?.[0] ? 750 : 200),
-  });
-
-  const onMouseEnter = (event: React.MouseEvent) => {
-    openTask.cancel();
-    if (open || disabled || isMobile || event.metaKey || event.ctrlKey) return;
-    openTask.maybeExecute(true);
-  };
-
-  const onMouseLeave = () => {
-    openTask.maybeExecute(false);
-  };
-
-  const close = () => {
-    openTask.cancel();
-    setOpen(false);
-  };
-
-  return { open, close, onMouseEnter, onMouseLeave };
-}
-
+/** Shows a session's live transcript while the pointer rests on its trigger. Only mouse hover
+ *  opens it, never focus or a Cmd/Ctrl-hover, and pressing the trigger dismisses it. */
 export function SessionPreview({
   sessionId,
-  open,
+  disabled = false,
   side = "right",
   align = "start",
   sideOffset = 5,
-  onMouseEnter,
-  onMouseLeave,
-  nativeButton = true,
   children,
 }: {
   sessionId: string;
-  open: boolean;
+  disabled?: boolean;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
   sideOffset?: number;
-  onMouseEnter: (event: React.MouseEvent) => void;
-  onMouseLeave: () => void;
-  nativeButton?: boolean;
   children: ReactElement;
 }) {
+  const { isMobile } = useViewport();
+  const enabled = !disabled && !isMobile;
+  const actionsRef = useRef<PreviewCardPrimitive.Root.Actions>(null);
+
+  function handleOpenChange(
+    nextOpen: boolean,
+    details: PreviewCardPrimitive.Root.ChangeEventDetails,
+  ) {
+    if (
+      nextOpen &&
+      (!enabled || details.reason !== "trigger-hover" || isModifierHover(details.event))
+    ) {
+      details.cancel();
+    }
+  }
+
   return (
-    <Popover open={open}>
-      <PopoverTrigger nativeButton={nativeButton} render={children} />
-      <PopoverContent
+    <PreviewCard onOpenChange={handleOpenChange} actionsRef={actionsRef}>
+      <PreviewCardTrigger
+        delay={750}
+        closeDelay={200}
+        render={children}
+        onClick={() => actionsRef.current?.close()}
+      />
+      <PreviewCardContent
         side={side}
         align={align}
         sideOffset={sideOffset}
         className="hidden overflow-hidden p-0 md:block"
         style={VIEWPORT_OVERLAY_BOUNDS}
-        initialFocus={false}
-        finalFocus={false}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
       >
         <SessionPreviewPane sessionId={sessionId} />
-      </PopoverContent>
-    </Popover>
+      </PreviewCardContent>
+    </PreviewCard>
   );
 }
 
@@ -81,4 +69,8 @@ export function SessionPreviewPane({ sessionId }: { sessionId: string }) {
       <PreviewSessionPane key={sessionId} sessionId={sessionId} mode="passive" />
     </Suspense>
   );
+}
+
+function isModifierHover(event: Event) {
+  return event instanceof MouseEvent && (event.metaKey || event.ctrlKey);
 }

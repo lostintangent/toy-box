@@ -116,6 +116,7 @@ function publicSession(
     },
     ...(record?.artifactPath ? { artifactPath: record.artifactPath } : {}),
     ...(record?.worktree ? { worktree: record.worktree } : {}),
+    ...(record?.group ? { group: record.group } : {}),
   };
 }
 
@@ -250,4 +251,14 @@ export async function readSessionHistory(sessionId: string) {
 export async function isHistoryCurrent(sessionId: string, capturedAt: number) {
   const { provider, nativeId } = await resolveSession(sessionId);
   return provider.isHistoryCurrent(nativeId, capturedAt);
+}
+
+export async function renameSession(sessionId: string, name: string, automatic?: true) {
+  const { provider, nativeId } = await resolveSession(sessionId);
+  return provider.rename(nativeId, name, automatic);
+}
+
+export async function rewindSession(sessionId: string, timestamp: string) {
+  const { provider, nativeId } = await resolveSession(sessionId);
+  await provider.rewind(nativeId, timestamp);
 }

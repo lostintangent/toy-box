@@ -28,7 +28,7 @@ export function reduceChannelState(
     if (state.request) state.request = reduceChannelReaction(state.request, event);
   } else if (event.type === "message") {
     const { message } = event;
-    state.messages = upsertMessage(state.messages, keepSentImages(state.messages, message));
+    state.messages = upsertMessage(state.messages, message);
     const content = isChannelSystemMessage(message) ? message.content : undefined;
     switch (content?.type) {
       case "artifact_shared":
@@ -188,16 +188,6 @@ function upsertMessage(messages: ChannelMessage[], message: ChannelMessage): Cha
   const index = next.findIndex(({ sequence }) => sequence >= message.sequence);
   if (index === -1) return [...next, message];
   return [...next.slice(0, index), message, ...next.slice(index)];
-}
-
-/** An echo keeps the local image bytes its sender shows, so sending doesn't refetch them. */
-function keepSentImages(messages: ChannelMessage[], message: ChannelMessage): ChannelMessage {
-  const sent = message.attachments && messages.find(({ id }) => id === message.id)?.attachments;
-  if (!sent || isChannelSystemMessage(message)) return message;
-  const attachments = message.attachments?.map((attachment, index) =>
-    sent[index]?.url.startsWith("data:") ? { ...attachment, url: sent[index].url } : attachment,
-  );
-  return { ...message, attachments };
 }
 
 /** Adds a routine, or changes one in place so the list keeps its order. */

@@ -22,6 +22,8 @@ export async function createServeResponse(
   if (!stats.isFile()) return new Response("Requested path is not a file.", { status: 404 });
 
   const { size, mtimeMs } = stats;
+  // Every load revalidates against file metadata, so an edit always shows while unchanged bytes
+  // come from the browser cache.
   const etag = `W/"${size}-${mtimeMs}"`;
   const headers = {
     "Cache-Control": "private, no-cache",

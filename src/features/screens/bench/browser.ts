@@ -1,3 +1,18 @@
+/**
+ * Measures Screens delivery from headed native capture of a benchmark page, and saves the report
+ * even when a budget fails: `bun run src/features/screens/bench/browser.ts [report.json] [flags]`.
+ * Keep the desktop idle while it runs, since browser chrome and other activity are captured
+ * changes. Without `--compare` or `--display`, it also clicks the page through native input, so
+ * leave the mouse and keyboard alone. It measures frame receipt, not browser draw or scanout.
+ *
+ * - `--compare` runs the full block scan and adaptive dirty bounds on the same captured buffers
+ *   and fails on any difference in their output. Its CPU and total comparison time count both
+ *   detectors, so compare `blockComparisonMs` with `adaptiveComparisonMs` instead.
+ * - `--display=display:<id>` captures a display instead of the window, since display damage can
+ *   be precise when Chromium's window damage is full-frame. The motion byte budget scales by area.
+ * - `--compare --stall-ms=350` stalls capture to check damage coverage through backpressure. Its
+ *   `coverage-stress` report checks capture errors and output equality, not performance.
+ */
 import { $ } from "bun";
 import { strict as assert } from "node:assert";
 import { mkdtemp, rm } from "node:fs/promises";

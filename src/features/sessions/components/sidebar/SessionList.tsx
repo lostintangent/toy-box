@@ -1,41 +1,38 @@
 import { useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Badge } from "@/shared/ui/badge";
-import { SidebarList as AnimatedSidebarList } from "@/shared/sidebar/SidebarList";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { groupEntities } from "@/shared/entityGroup";
+import {
+  SidebarList as AnimatedSidebarList,
+  SidebarListHeading,
+} from "@/shared/sidebar/SidebarList";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
-import { useUpdateWorkspaceSetting, useWorkspaceSelector } from "@workspace/hooks/state";
 import type { Session } from "../../model";
 import { createSessionPane } from "../../model/panes";
+import { sessionMutations } from "../../mutations";
 import { selectSessionChildren, sessionQueries } from "../../queries";
 import { SessionListItem } from "./SessionListItem";
-import { groupSessions } from "./sessionGrouping";
+import { groupSessionsByTime } from "./sessionGrouping";
 
 type SessionListProps = {
   className?: string;
+  /** Newest first. */
   sessions: Session[];
   emptyMessage?: string;
+  showArchived: boolean;
 };
 
-export function SessionList({ className, sessions, emptyMessage }: SessionListProps) {
+export function SessionList({ className, sessions, emptyMessage, showArchived }: SessionListProps) {
   const { selectRoot, isOpen } = useWorkspaceRoots();
   const { data: childrenByParent } = useQuery({
-    ...sessionQueries.state,
+    ...sessionQueries.catalog,
     select: selectSessionChildren,
   });
-  const pinnedSessionIds = useWorkspaceSelector((workspace) => workspace.settings.pinnedSessionIds);
-  const updateSetting = useUpdateWorkspaceSetting();
-  const pinnedSessionIdSet = new Set(pinnedSessionIds);
+  const { mutate: setGroup } = useMutation(sessionMutations.setGroup());
   const [now] = useState(() => new Date());
-  const sessionGroups = groupSessions(sessions, pinnedSessionIds, now);
-
-  function handleSessionPinToggle(sessionId: string) {
-    updateSetting(
-      "pinnedSessionIds",
-      pinnedSessionIdSet.has(sessionId)
-        ? pinnedSessionIds.filter((pinnedSessionId) => pinnedSessionId !== sessionId)
-        : [...pinnedSessionIds, sessionId],
-    );
-  }
+  const sections = groupEntities(sessions, {
+    groupRest: (rest) => groupSessionsByTime(rest, now),
+    showArchived,
+  });
 
   function handleSessionSelect(sessionId: string, toggleInWorkspace: boolean) {
     selectRoot(createSessionPane(sessionId), toggleInWorkspace);
@@ -48,9 +45,8 @@ export function SessionList({ className, sessions, emptyMessage }: SessionListPr
         key={`session:${session.id}`}
         session={session}
         onSelect={handleSessionSelect}
-        onPinToggle={isChild ? undefined : handleSessionPinToggle}
+        setGroup={isChild ? undefined : (group) => setGroup({ sessionId: session.id, group })}
         isActive={isOpen(createSessionPane(session.id))}
-        isPinned={!isChild && pinnedSessionIdSet.has(session.id)}
         childCount={children.length}
         renderChildren={
           children.length > 0
@@ -74,17 +70,11 @@ export function SessionList({ className, sessions, emptyMessage }: SessionListPr
         </p>
       }
     >
-      {sessionGroups.flatMap((group) => [
-        group.label ? (
-          <div key={`group:${group.key}`} className="pt-3 pb-1">
-            <div className="flex items-center gap-2 px-2">
-              <span className="section-heading">{group.label}</span>
-              <Badge variant="count">{group.sessions.length}</Badge>
-              <div className="h-px flex-1 bg-border" />
-            </div>
-          </div>
-        ) : null,
-        ...group.sessions.map((session) => renderSession(session)),
+      {sections.flatMap(({ title, entities }) => [
+        title && (
+          <SidebarListHeading key={`section:${title}`} title={title} count={entities.length} />
+        ),
+        ...entities.map((session) => renderSession(session)),
       ])}
     </AnimatedSidebarList>
   );

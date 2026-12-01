@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import { copilotProvider } from "./copilot/provider";
 import { codexProvider } from "./codex/provider";
+import { claudeProvider } from "./claude/provider";
 import * as cli from "./cli";
-import type { ModelInfo } from "../model";
+import type { Model } from "../model";
 import * as workspaceSettings from "@workspace/server/state/settings";
 import { DEFAULT_SETTINGS } from "@workspace/model/config/settings";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
-import { invokeRoute } from "@/server/testFixtures";
-import { Route as ModelsRoute } from "../routes/v1/models";
 import {
   getProviderCatalog,
   listModels,
+  listProviders,
   listSessions,
   readSession,
   sessionProviders,
@@ -18,7 +18,7 @@ import {
   updateProvider,
 } from "./index";
 
-const MODEL: ModelInfo = { id: "model", name: "Available model", provider: "codex" };
+const MODEL: Model = { id: "model", name: "Available model", provider: "codex" };
 
 beforeEach(() => {
   spyOn(workspaceSettings, "getSettings").mockResolvedValue({
@@ -49,16 +49,27 @@ test("no installed providers returns empty catalogs without starting a provider"
   for (const reader of readers) expect(reader).not.toHaveBeenCalled();
 });
 
-test("the public models route returns model choices without caching", async () => {
-  spyOn(cli, "isInstalled").mockImplementation((id) => id === "codex");
-  spyOn(codexProvider, "listModels").mockResolvedValue([MODEL]);
-  const response = await invokeRoute(ModelsRoute, new Request("http://toy-box.test/api/v1/models"));
-  expect(response.status).toBe(200);
-  expect(response.headers.get("Cache-Control")).toBe("no-store");
-  expect(await response.json()).toEqual({
-    models: [{ ...MODEL, providerName: codexProvider.name }],
-    defaultModel: { provider: MODEL.provider, name: MODEL.id },
+test("provider rows carry installed versions and enablement", async () => {
+  spyOn(cli, "isInstalled").mockImplementation((id) => id !== "claude");
+  spyOn(cli, "readVersion").mockImplementation(async (id) => {
+    if (id === "codex") throw new Error("unreadable");
+    return "1.0.0";
   });
+  spyOn(workspaceSettings, "getSettings").mockResolvedValue({
+    ...DEFAULT_SETTINGS,
+    disabledProviders: ["codex"],
+  });
+  expect(await listProviders()).toEqual([
+    { id: "copilot", name: copilotProvider.name, status: "ready", version: "1.0.0", enabled: true },
+    { id: "codex", name: codexProvider.name, status: "ready", version: undefined, enabled: false },
+    {
+      id: "claude",
+      name: claudeProvider.name,
+      status: "unavailable",
+      version: undefined,
+      enabled: false,
+    },
+  ]);
 });
 
 test("failed discovery reports its error without retrying until an update rediscovers it", async () => {
@@ -92,7 +103,7 @@ test("failed discovery reports its error without retrying until an update redisc
 
 test("catalog reads don't wait for discovery, which broadcasts once it completes", async () => {
   spyOn(cli, "isInstalled").mockImplementation((id) => id === "codex");
-  const discovery = Promise.withResolvers<ModelInfo[]>();
+  const discovery = Promise.withResolvers<Model[]>();
   spyOn(codexProvider, "listModels").mockReturnValue(discovery.promise);
   const events = mock();
   onTestFinished(subscribeWorkspaceEvents(events));
@@ -157,7 +168,7 @@ test("a session read names its provider, and an unavailable or failing provider 
 
 test("concurrent discovery is shared and later reads reuse the cached catalog", async () => {
   spyOn(cli, "isInstalled").mockImplementation((id) => id === "codex");
-  const discovery = Promise.withResolvers<ModelInfo[]>();
+  const discovery = Promise.withResolvers<Model[]>();
   const read = spyOn(codexProvider, "listModels").mockReturnValue(discovery.promise);
   const first = listModels();
   const concurrent = listModels();

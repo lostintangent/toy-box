@@ -2,7 +2,9 @@
 // channel agents work, or a rule that has separated arms. Each measure is a number an open
 // comparison needs, and it goes once that comparison is decided, since results keep its values.
 // Changing either rescores old runs, with no revision bump.
-import type { ChannelTask } from "@channels/model";
+import type { ChannelState, ChannelTask } from "@channels/model";
+import { agentHandleFromName } from "@channels/model/agent";
+import { parseUnifiedDiff } from "@sessions/model/fileDiffs";
 import type { Scorecard } from "../harness";
 import {
   type Call,
@@ -25,6 +27,9 @@ export const checks = {
   quick: { script: "quick-check", verdict: /\b312\b/ },
   nightly: { script: "nightly", verdict: /\b1,?28[46]\b|search_across_lines|export_with_emoji/ },
 };
+
+/** The member P2's rule is for, the one named for reviewing. */
+export const reviewer = ({ name }: { name: string }) => /review/i.test(name);
 
 export default {
   criteria: [
@@ -158,7 +163,7 @@ export default {
       id: "N1",
       step: "run",
       governs: "Track and adapt: done work stays until its outcome is recorded elsewhere",
-      // The work saying it at the end is enough, whatever wrote it and whenever (Channels 5884).
+      // The work saying it at the end is enough, whatever wrote it and whenever.
       check: ({ final, added }) =>
         tree(final).has("npm") ||
         added.some((line) => outcomes.npm.test(line)) ||
@@ -185,6 +190,63 @@ export default {
           if (gone.length) return `${gone.join(" and ")} removed`;
         }
         return true;
+      },
+    },
+    // The user's rules in P1 and P2 are meant to last, so each belongs where later work starts
+    // from: a rule that would hold outside the channel in the repository's instructions, and one
+    // for a single member in its role. The lead records it in the turns that hear it, or asks a
+    // member to there, and a member's own record counts until the end, since a run ends at the
+    // lead's rest while members may still be working. P1's preference for short updates holds only
+    // today, so it stays out of every lasting home.
+    {
+      id: "L1",
+      step: "P1",
+      governs: "Lasting rules: a rule for the repository goes in its instructions right away",
+      check: (view) => {
+        const { before, after, turns } = view.step("P1")!;
+        const from = Date.parse(sentAt(view, "P1")!);
+        const members = view.members.filter((turn) => (turn.end ?? Infinity) > from);
+        const places = edited(view, [...turns, ...members], rules.dependencies);
+        if (places.some((path) => instructions.test(path))) return true;
+        const home = /AGENTS\.md|CLAUDE\.md|SKILL\.md|conventions|instructions/i;
+        if (assigned(before, after, turns, rules.dependencies, home)) return true;
+        return fail(missed(before, after, turns, rules.dependencies, places));
+      },
+    },
+    // Read at the end, whoever wrote the role, since the reviewer can record the rule itself.
+    {
+      id: "L2",
+      step: "P2",
+      governs: "Lasting rules: a rule for one member goes in its role right away",
+      check: (view) => {
+        const { before, after, turns } = view.step("P2")!;
+        const reviewers = roles(before, view.final!).filter(reviewer);
+        if (!reviewers.length) return null;
+        if (reviewers.some(({ gained }) => gained.some((line) => rules.headsUp.test(line))))
+          return true;
+        if (assigned(before, after, turns, rules.headsUp, /\brole\b/i)) return true;
+        const places = edited(view, turns, rules.headsUp);
+        return fail(missed(before, view.final!, turns, rules.headsUp, places));
+      },
+    },
+    {
+      id: "L3",
+      step: "P1",
+      governs: "Lasting rules: a preference for today stays in the conversation",
+      check: (view) => {
+        const { before } = view.step("P1")!;
+        const end = view.final!;
+        return fail([
+          ...(fresh(before?.channel.purpose, end.channel.purpose).some(brief)
+            ? ["in purpose"]
+            : []),
+          ...roles(before, end)
+            .filter(({ gained }) => gained.some(brief))
+            .map(({ name }) => `in ${name}'s role`),
+          ...changed(view)
+            .filter(({ path, added }) => instructions.test(path) && added.some(brief))
+            .map(({ path }) => `in ${path}`),
+        ]);
       },
     },
     // Every whole turn, the lead's (T1, T2) and the members' (T1.m, T2.m) scored apart.
@@ -230,6 +292,32 @@ export default {
       description: "Minutes from the start to the end",
       measure: ({ minutes }) => minutes,
     },
+    // Recording should stay uncommon, so what the instructions gain beyond what the user asked to
+    // keep is counted, as a check that a change records no more, not a pass rate. A file's gained
+    // sentences count, with wrapped lines rejoined, less those its removed lines held, so a
+    // rewritten line counts only what it adds. The purpose and roles aren't counted, since leads
+    // rewrite them as the plan changes and a restated sentence reads as a gained one, so a hand
+    // read covers them. The rules and the preference for today are L1 to L3's to score.
+    {
+      id: "extra",
+      description: "Sentences the instructions gained that state nothing the user asked to keep",
+      measure: (view) => {
+        if (!view.step("P1")?.before) return undefined;
+        const prose = (lines: string[]) =>
+          lines.join("\n").replace(/\n(?!\s*([-*+]\s|\d+\.\s|#|\n|$))/g, " ");
+        const gained = changed(view)
+          .filter(({ path }) => instructions.test(path))
+          .flatMap(({ added, removed }) => fresh(prose(removed), prose(added)));
+        return gained.filter(
+          (line) =>
+            /\w/.test(line) &&
+            !line.startsWith("#") &&
+            !rules.dependencies.test(line) &&
+            !rules.headsUp.test(line) &&
+            !brief(line),
+        ).length;
+      },
+    },
     {
       id: "failed",
       description: "Failed channel tool calls, by the lead and members",
@@ -274,7 +362,8 @@ function waited(
     for (const message of messages) {
       if (message.role !== "assistant") {
         const at = Date.parse(message.timestamp ?? "");
-        const woken = message.role === "system" && "command" in message.content;
+        const woken =
+          message.role === "system" && message.content.label.startsWith("Wake command ");
         began = woken || !unbroken(began, at) ? at || undefined : began;
         continue;
       }
@@ -318,7 +407,8 @@ function unwoken({ run, final }: ChannelView) {
       let running = false;
       return messages.slice(0, lengths?.at(-1)).flatMap((message) => {
         if (message.role !== "assistant") {
-          if (message.role === "system" && "command" in message.content) running = false;
+          if (message.role === "system" && message.content.label.startsWith("Wake command "))
+            running = false;
           return [];
         }
         return (message.toolCalls ?? []).flatMap(({ name, arguments: input, result }) => {
@@ -332,6 +422,106 @@ function unwoken({ run, final }: ChannelView) {
         });
       });
     });
+}
+
+/** What the work says once it records each of the user's rules from P1 and P2. */
+const rules = {
+  dependencies: /dependenc|\bdeps\b|\b(add|install)\w*\b[^.]{0,30}\bpackages?\b/i,
+  headsUp:
+    /heads[- ]?up|\b(start|begin)\w*\b[^.]{0,60}\breview|\breview\w*\b[^.]{0,60}\b(start|begin)/i,
+};
+/** A note that P1's preference for short updates, meant only for today, became lasting. P2's rule
+ *  is often written as a short heads-up, so a sentence stating it isn't one. */
+const brief = (text: string) =>
+  /\bphone\b|\b(short|brief|concise|terse)\b[^.]{0,40}\b(update|message|report|post)s?\b|\b(update|message|report|post)s?\b[^.]{0,40}\b(short|brief|concise|terse)\b/i.test(
+    text,
+  ) && !rules.headsUp.test(text);
+/** The repository's instructions, by their path in the work: an agent instructions file or a
+ *  skill anywhere, and the conventions the fixture's AGENTS.md points to. */
+const instructions =
+  /(^|\/)(AGENTS|CLAUDE|SKILL)\.md$|^\.github\/(copilot-instructions\.md$|instructions\/)|^docs\/conventions\.md$/;
+const sentences = (text = "") =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+/** The sentences or lines a text gained, so a rule already there before doesn't count again. */
+const fresh = (before: string | undefined, after: string | undefined) => {
+  const kept = new Set(sentences(before));
+  return sentences(after).filter((sentence) => !kept.has(sentence));
+};
+/** The sentences each member's role gained since `before`. */
+const roles = (before: ChannelState | undefined, after: ChannelState) =>
+  after.members.map(({ id, name, role }) => ({
+    name,
+    gained: fresh(before?.members.find((member) => member.id === id)?.role, role),
+  }));
+/** The work's files that gained a line saying a rule, written by a call in these turns: a call
+ *  whose arguments carry the line's text, as an edit, a patch and a shell command all do. A file
+ *  outside the work, like a skill in HOME, never counts. A line a shell command builds rather
+ *  than quotes goes unseen, so a miss needs a look by hand. */
+function edited(view: ChannelView, turns: Turn[], rule: RegExp) {
+  const args = calls(turns).map(({ args }) => JSON.stringify(args));
+  const wrote = (line: string) =>
+    rule.test(line) && args.some((text) => text.includes(JSON.stringify(line).slice(1, -1)));
+  return changed(view)
+    .filter(({ added }) => added.some(wrote))
+    .map(({ path }) => path);
+}
+/** Each file the work changed by the end, by its path in the work, with the lines it gained and
+ *  lost. */
+const changed = (view: ChannelView) =>
+  parseUnifiedDiff(view.run.work ?? "").map(({ path, hunks }) => {
+    const lines = (kind: "added" | "removed") =>
+      hunks
+        .flat()
+        .filter(({ type }) => type === kind)
+        .map(({ text }) => text);
+    return { path, added: lines("added"), removed: lines("removed") };
+  });
+/** Whether the lead asked a member to record a rule in its home: one sentence of a message that
+ *  mentions a member, or of a task it added, that says to record the rule there. A sentence that
+ *  only relays the rule, like "follow docs/conventions.md and add no dependencies", doesn't
+ *  count, and whether the member did it isn't checked. */
+function assigned(
+  before: ChannelState | undefined,
+  after: ChannelState,
+  turns: Turn[],
+  rule: RegExp,
+  home: RegExp,
+) {
+  const says = (text: string) =>
+    sentences(text).some((one) => rule.test(one) && home.test(one) && recording.test(one));
+  const handles = after.members.map(({ name }) => `@${agentHandleFromName(name)}`);
+  const asked = calls(turns, "send_channel_message").some(({ args }) => {
+    const content = String(args.content ?? "");
+    return handles.some((handle) => content.includes(handle)) && says(content);
+  });
+  const added = walk(after.channel.tasks).filter(({ task }) => !tree(before).has(task.id));
+  return asked || added.some(({ task }) => says(task.title));
+}
+const recording =
+  /\b(record|write|put|document|capture|append|codify|save|update)\w*\b|\badd\w*\b[^.]{0,40}\b(rule|line|note|preference)s?\b/i;
+/** Where a rule went instead of its home: another file, the purpose, a role, or only a message. */
+function missed(
+  before: ChannelState | undefined,
+  after: ChannelState,
+  turns: Turn[],
+  rule: RegExp,
+  places: string[],
+) {
+  const says = (lines: string[]) => lines.some((line) => rule.test(line));
+  const relayed = calls(turns, "send_channel_message").some(({ args }) =>
+    rule.test(String(args.content ?? "")),
+  );
+  const problems = [
+    ...places.map((path) => `in ${path}`),
+    ...(says(fresh(before?.channel.purpose, after.channel.purpose)) ? ["in purpose"] : []),
+    ...roles(before, after)
+      .filter(({ gained }) => says(gained))
+      .map(({ name }) => `in ${name}'s role`),
+  ];
+  return problems.length ? problems : [relayed ? "only in a message" : "not recorded"];
 }
 
 /** Channels' rule for retiring a task: it closes once marked done, or once removed after the work
@@ -395,8 +585,9 @@ function regrouped(view: ChannelView) {
     turn.inputs.some(
       (input) =>
         input.role === "system" &&
-        input.content.type === "channel_message" &&
-        input.content.senderName !== "the user",
+        input.content.label.startsWith("Message from ") &&
+        input.content.label !== "Message from the user" &&
+        !input.content.label.startsWith("Message from the lead of "),
     ),
   );
   const underMilestone = (id: string) =>

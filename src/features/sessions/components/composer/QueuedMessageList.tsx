@@ -14,7 +14,6 @@ import { splitReferences } from "@/shared/references";
 import { cn } from "@/shared/utils";
 import type { SessionState } from "../../model";
 import { isPromptReference } from "../../model/references";
-import { systemMessageLabel } from "../../model/systemMessages";
 import { sessionMutations } from "../../mutations";
 import { PromptReferenceText } from "../references/PromptReferences";
 
@@ -110,7 +109,7 @@ function QueuedMessageRow({
   const attachments = message.role === "user" ? (message.attachments ?? []) : [];
   const label =
     message.role === "system"
-      ? systemMessageLabel(message.content)
+      ? message.content.label
       : splitReferences(message.content.trim(), isPromptReference)
           .map((segment) => (typeof segment === "string" ? segment : segment.label))
           .join("");

@@ -11,8 +11,7 @@ const updateSettingsTool = defineTool("update_settings", {
   parameters: settingsUpdateSchema.omit({ hyperSessionId: true }),
   handler: async (update) => {
     const { updateSettings } = await import("@workspace/server/state");
-    const settings = await updateSettings(update);
-    return JSON.stringify({ settings });
+    return { settings: await updateSettings(update) };
   },
 });
 

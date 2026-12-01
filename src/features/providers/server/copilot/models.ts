@@ -1,7 +1,7 @@
 import type { Model as SdkModel } from "@microsoft/copilot-sdk";
-import type { ContextTier, ModelInfo } from "@providers/model";
+import type { ContextTier, Model } from "@providers/model";
 
-export function toModelInfo(model: SdkModel): ModelInfo {
+export function toModel(model: SdkModel): Model {
   return {
     id: model.id,
     name: model.name,

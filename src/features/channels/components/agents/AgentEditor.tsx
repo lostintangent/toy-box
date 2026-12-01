@@ -1,11 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { updateChannelMemberInputSchema, type ChannelMember } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
-import { OptionalModelConfigurationPicker } from "@providers/components/ModelPicker";
-import { areModelConfigurationsEqual, type ModelConfiguration } from "@providers/model";
-import { sessionQueries } from "@sessions/queries";
+import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
+import { areModelConfigurationsEqual } from "@providers/model";
 import { useModels } from "@providers/useModels";
 import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfirmationDialog";
 import { Button } from "@/shared/ui/button";
@@ -35,15 +34,9 @@ export function AgentEditor({
 function AgentForm({ agent, onClose }: { agent: ChannelMember; onClose: () => void }) {
   const [name, setName] = useState(agent.name);
   const [role, setRole] = useState(agent.role ?? "");
-  const [model, setModel] = useState<ModelConfiguration | undefined>(agent.model);
+  const [model, setModel] = useState(agent.model);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const { data: sessionProvider } = useQuery({
-    ...sessionQueries.state,
-    select: (state) => state.sessions.find(({ id }) => id === agent.id)?.provider?.id,
-  });
-  const provider = sessionProvider ?? agent.model?.provider;
-  const { models, defaultModel } = useModels(provider);
-  const inheritedModel = !provider || defaultModel?.provider === provider ? defaultModel : null;
+  const { models } = useModels(agent.model.provider);
   const update = useMutation(channelMutations.updateMember());
   const nextName = name.trim();
   const nextRole = role.trim();
@@ -51,7 +44,7 @@ function AgentForm({ agent, onClose }: { agent: ChannelMember; onClose: () => vo
     agentId: agent.id,
     ...(nextName !== agent.name ? { name: nextName } : {}),
     ...(nextRole !== (agent.role ?? "") ? { role: nextRole } : {}),
-    ...(!areModelConfigurationsEqual(model, agent.model) ? { model: model ?? null } : {}),
+    ...(!areModelConfigurationsEqual(model, agent.model) ? { model } : {}),
   });
   const canSubmit = input.success && !update.isPending;
 
@@ -87,12 +80,7 @@ function AgentForm({ agent, onClose }: { agent: ChannelMember; onClose: () => vo
         <div className="grid gap-1.5 text-sm font-medium">
           <span>Model</span>
           <div className="flex min-h-10 items-center gap-1 rounded-md border px-1.5">
-            <OptionalModelConfigurationPicker
-              models={models}
-              value={model}
-              inheritedValue={inheritedModel}
-              onValueChange={setModel}
-            />
+            <ModelConfigurationPicker models={models} value={model} onValueChange={setModel} />
           </div>
         </div>
         {update.error && <p className="text-sm text-destructive">{update.error.message}</p>}

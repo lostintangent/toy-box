@@ -16,6 +16,7 @@ import {
   codexHistoryEvents,
   codexModel,
   createCodexProjector,
+  itemTimestamp,
   subagentThreadId,
 } from "./projector";
 import type {
@@ -130,7 +131,7 @@ export const codexProvider: SessionProvider = {
       skills,
     );
     try {
-      if (configuration.name) await connection.rename(configuration.name);
+      if (configuration.name) await codexProvider.rename(result.thread.id, configuration.name);
       return connection;
     } catch (error) {
       await connection.disconnect();
@@ -162,6 +163,35 @@ export const codexProvider: SessionProvider = {
     // precede the capture. Native timestamps have second precision, so only a
     // write in a later second is known to follow it.
     return thread.updatedAt * 1000 <= capturedAt;
+  },
+  async rename(nativeId, name, automatic) {
+    const rpc = await startCodexClient();
+    if (automatic) {
+      const { thread } = await rpc.request("thread/read", { threadId: nativeId });
+      if (thread.name) return false;
+    }
+    await rpc.request("thread/name/set", { threadId: nativeId, name });
+    return true;
+  },
+  async rewind(nativeId, timestamp) {
+    const rpc = await startCodexClient();
+    const thread = await readThreadHistory(rpc, nativeId);
+    const turn = thread.turns.find((t) =>
+      t.items.some((item, i) => item.type === "userMessage" && itemTimestamp(t, i) === timestamp),
+    );
+    if (!turn) throw new Error("That message is no longer available to rewind.");
+    const firstInput = turn.items.findIndex((item) => item.type === "userMessage");
+    if (itemTimestamp(turn, firstInput) !== timestamp)
+      throw new Error(
+        "Codex can rewind to the start of a turn. Choose the first message in this turn.",
+      );
+    const unloaded = thread.status?.type === "notLoaded";
+    if (unloaded) await rpc.request("thread/resume", { threadId: nativeId, excludeTurns: true });
+    try {
+      await rpc.request("thread/revert", { threadId: nativeId, beforeTurnId: turn.id });
+    } finally {
+      if (unloaded) await rpc.request("thread/unsubscribe", { threadId: nativeId }).catch(() => {});
+    }
   },
   async delete(nativeId) {
     const rpc = await startCodexClient();
@@ -280,6 +310,7 @@ async function listSkills(
 
 function toSession(thread: Thread) {
   return {
+    // Not thread.sessionId, which every thread in a fork or spawn tree shares.
     nativeId: thread.id,
     createdAt: new Date(thread.createdAt * 1000),
     updatedAt: new Date(thread.updatedAt * 1000),

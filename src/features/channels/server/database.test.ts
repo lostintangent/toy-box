@@ -439,7 +439,9 @@ describe("channel database", () => {
     expect(first.attachments?.map(({ name }) => name)).toEqual(attachments);
     expect(second.channel).toEqual((await channels.getChannel(channel.id))!);
     expect(await channels.listMembers(channel.id)).toEqual([member]);
-    expect((await channels.listChannels()).members).toEqual([member]);
+    expect((await channels.listChannels()).members).toEqual([
+      { id: member.id, channelId: channel.id, name: "Critic" },
+    ]);
     expect((await channels.getChannel(channel.id))?.latestSequence).toBe(3);
     const messages = await channels.listMessagesAfter(channel.id);
     expect(messages.slice(0, 2)).toEqual([joined, first]);
@@ -491,6 +493,17 @@ describe("channel database", () => {
     expect((await channels.getChannel(channel.id))?.latestSequence).toBe(12);
     expect((await channels.listMessagesAfter(channel.id)).map(({ sequence }) => sequence)).toEqual(
       expectedSequences,
+    );
+  });
+
+  test("a message ID taken in one Channel is refused in another", async () => {
+    const channels = await openChannels();
+    const first = await createStoredChannel(channels, { name: "First", ...CHANNEL_DEFAULTS });
+    const second = await createStoredChannel(channels, { name: "Second", ...CHANNEL_DEFAULTS });
+    const message = { id: "taken", sender: { type: "user" }, content: "Hi" } as const;
+    await channels.appendMessage({ ...message, channelId: first.id });
+    await expect(channels.appendMessage({ ...message, channelId: second.id })).rejects.toThrow(
+      new RefusalError("Message ID already exists."),
     );
   });
 
@@ -698,10 +711,6 @@ describe("channel database", () => {
       }),
     ).toEqual({ channelId: channel.id, events: [], member: change.member });
     expect((await channels.getRoster(channel.id))?.revision).toBe(revision);
-
-    const inherited = await channels.updateMember(member.id, { model: null });
-    expect(inherited.member.model).toBeUndefined();
-    expect(inherited.member.role).toBe(change.member.role);
     expect((await channels.getChannel(channel.id))?.latestSequence).toBe(1);
   });
 
@@ -873,6 +882,22 @@ describe("channel database", () => {
       { type: "channel_avatar_changed", actor, avatar },
     ]);
     expect((await channels.updateChannel(channel.id, { avatar: { ...image } })).events).toEqual([]);
+  });
+
+  test("rejecting a member's provider change leaves the member unchanged", async () => {
+    const channels = await openChannels();
+    const channel = await createStoredChannel(channels, { name: "Models", ...CHANNEL_DEFAULTS });
+    const { member } = await channels.createMember(channelAgent(channel.id, "builder", "Builder"));
+    await expect(
+      channels.updateMember(member.id, {
+        name: "Rejected",
+        model: { provider: "codex", name: "gpt-6" },
+      }),
+    ).rejects.toThrow("A member's provider cannot change without losing its session history.");
+    expect(await channels.getMember(member.id)).toMatchObject({
+      name: "Builder",
+      model: member.model,
+    });
   });
 
   test("rejecting a provider change leaves all channel fields unchanged", async () => {

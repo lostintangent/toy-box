@@ -47,6 +47,8 @@ const main = defineCommand({
   async run({ args }) {
     process.env.NODE_ENV = "production";
 
+    // Loopback by default, so only this machine reaches the server directly, and phones and peers
+    // come through `tailscale serve`. `--host 0.0.0.0` opts into direct LAN access.
     process.env.NITRO_PORT = args.port;
     process.env.NITRO_HOST = args.host;
 
@@ -57,6 +59,8 @@ const main = defineCommand({
     }
 
     // Lets the server restart into another release of this command, with this run's flags.
+    // Replacing this process keeps its ID, terminal, working directory and environment, so no
+    // supervisor has to bring it back.
     const flags = ["--port", args.port, "--host", args.host, "--no-open"];
     const relaunch = (command: string) => process.execve!(command, [command, ...flags]);
     getProcessValue("relaunch", () => relaunch);

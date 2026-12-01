@@ -5,14 +5,14 @@ import {
   skipToken,
 } from "@tanstack/react-query";
 import { reducedQuery } from "@/shared/query";
-import type { SessionState, SessionsState, SessionSubscriptionEvent } from "./model";
+import type { SessionState, SessionCatalog, SessionSubscriptionEvent } from "./model";
 import { reduceSessionsActivity } from "./model/activity";
 import { applySessionEvent, createInitialSessionState } from "./model/reducer";
-import { reduceSessionsState } from "./model/catalog";
+import { reduceSessionCatalog } from "./model/catalog";
 import { joinPreviousMessages } from "./model/transcriptPages";
 import {
   getSessionsActivity,
-  getSessionsState,
+  getSessionCatalog,
   listSkills,
   querySessionMessages,
   resolveSessionContext,
@@ -24,10 +24,10 @@ export const sessionQueries = {
 
   // Durable sidebar/list snapshot, reconciled with live and optimistic events. Live
   // activity has its own query below, and composer drafts live in the workspace state query.
-  state: reducedQuery({
-    queryKey: ["sessions", "state"],
-    fetch: ({ signal }) => getSessionsState({ signal }),
-    reduce: reduceSessionsState,
+  catalog: reducedQuery({
+    queryKey: ["sessions", "catalog"],
+    fetch: ({ signal }) => getSessionCatalog({ signal }),
+    reduce: reduceSessionCatalog,
   }),
 
   // Every session's shared activity. Live events update it, and the shared SSE
@@ -105,31 +105,24 @@ function applySubscriptionEvent(state: SessionState, event: SessionSubscriptionE
   }
 }
 
-export function createEmptySessionsState(): SessionsState {
-  return {
-    sessions: [],
-    ownership: {},
-  };
-}
-
 /** Exclude Worker backing Sessions while preserving their metadata for owning surfaces. */
-export function selectNonWorkerSessions(state: SessionsState): SessionsState["sessions"] {
+export function selectNonWorkerSessions(state: SessionCatalog): SessionCatalog["sessions"] {
   return state.sessions.filter(({ id }) => state.ownership[id]?.type !== "worker");
 }
 
 /** The sidebar's root population, before its local search and display limit. */
 export function selectTopLevelSessions(
-  state: Pick<SessionsState, "sessions" | "ownership">,
+  state: SessionCatalog,
   hyperSessionId: string | null,
-): SessionsState["sessions"] {
+): SessionCatalog["sessions"] {
   return state.sessions.filter(({ id }) => !state.ownership[id] && id !== hyperSessionId);
 }
 
 /** Index child sessions by their durable parent, including retained and nested workers. */
 export function selectSessionChildren(
-  state: SessionsState,
-): Record<string, SessionsState["sessions"]> {
-  const childrenByParent: Record<string, SessionsState["sessions"]> = {};
+  state: SessionCatalog,
+): Record<string, SessionCatalog["sessions"]> {
+  const childrenByParent: Record<string, SessionCatalog["sessions"]> = {};
   for (const session of state.sessions) {
     const owner = state.ownership[session.id];
     if (owner?.type !== "worker" || !owner.parentSessionId) continue;
@@ -138,7 +131,7 @@ export function selectSessionChildren(
   return childrenByParent;
 }
 
-export function selectAutomationSessionIds(state: SessionsState): string[] {
+export function selectAutomationSessionIds(state: SessionCatalog): string[] {
   return Object.keys(state.ownership).filter((id) => state.ownership[id]?.type === "automation");
 }
 

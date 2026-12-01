@@ -48,7 +48,7 @@ describe("workspace state reducer", () => {
       ...initial.settings,
       accentColor: "#123abc" as const,
       defaultModel: { provider: "copilot", name: "gpt-5", reasoningEffort: "high" },
-      pinnedSessionIds: ["session-a"],
+      disabledProviders: ["codex"],
     };
     const state = reduceWorkspaceState(initial, { type: "settings.changed", settings });
 
@@ -59,7 +59,7 @@ describe("workspace state reducer", () => {
         settings: {
           ...settings,
           defaultModel: { ...settings.defaultModel },
-          pinnedSessionIds: [...settings.pinnedSessionIds],
+          disabledProviders: [...settings.disabledProviders],
         },
       }),
     ).toBe(state);

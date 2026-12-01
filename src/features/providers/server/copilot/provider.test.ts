@@ -345,3 +345,40 @@ test("deleting a history that is already gone resolves, and other failures propa
   expect(histories.size).toBe(0);
   await expect(copilotProvider.delete("locked")).rejects.toThrow("Permission denied");
 });
+
+test("cold rename and rewind load a minimal session and disconnect afterward", async () => {
+  const set = mock(async (_params: { name: string }) => ({}));
+  const setAuto = mock(async (_params: { summary: string }) => ({ applied: false }));
+  const rewind = mock(async () => ({ eventsRemoved: 5 }));
+  const disconnect = mock(async () => {});
+  const resumeSession = mock(async (sessionId: string) => ({
+    sessionId,
+    on: () => () => {},
+    disconnect,
+    rpc: {
+      name: { set, setAuto },
+      history: {
+        listRewindPoints: async () => ({
+          points: [{ eventId: "second", timestamp: "2026-08-14T20:00:00.000Z" }],
+        }),
+        rewind,
+      },
+    },
+  }));
+  const start = spyOn(client, "startCopilotClient").mockResolvedValue({
+    resumeSession,
+  } as unknown as CopilotClient);
+  onTestFinished(() => start.mockRestore());
+
+  expect(await copilotProvider.rename("native", "Cold title")).toBe(true);
+  expect(await copilotProvider.rename("native", "Auto title", true)).toBe(false);
+  await copilotProvider.rewind("native", "2026-08-14T20:00:00.000Z");
+  expect(resumeSession).toHaveBeenCalledWith(
+    "native",
+    expect.objectContaining({ enableConfigDiscovery: false, skills: { enabled: false } }),
+  );
+  expect(set).toHaveBeenCalledWith({ name: "Cold title" });
+  expect(setAuto).toHaveBeenCalledWith({ summary: "Auto title" });
+  expect(rewind).toHaveBeenCalledWith({ eventId: "second", mode: "conversation" });
+  expect(disconnect).toHaveBeenCalledTimes(3);
+});

@@ -10,6 +10,7 @@ import {
   Shapes,
 } from "lucide-react";
 import { ALTERNATE_SHORTCUT, type Command } from "@/shared/commands/command";
+import type { EntityGroup } from "@/shared/entityGroup";
 import { SidebarStatusMark, type SidebarStatus } from "@/shared/sidebar/SidebarStatus";
 import { RelativeTime } from "@/shared/ui/relative-time";
 import { appCommands } from "@apps/commands";
@@ -19,11 +20,11 @@ import { automationCommands } from "@automations/commands";
 import type { Automation } from "@automations/model";
 import { channelCommands } from "@channels/commands";
 import { ChannelAvatar } from "@channels/components/ChannelAvatar";
-import { channelAttention, createChannelPane, type Channel } from "@channels/model";
+import { channelAttention, createChannelPane, type ChannelCatalogEntry } from "@channels/model";
 import { machineFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
 import { getPathBasename, getPathDirname, toRelativePath } from "@files/model/paths";
-import { modelCatalogKey, type ModelConfiguration, type ModelInfo } from "@providers/model";
+import { modelCatalogKey, type ModelConfiguration, type Model } from "@providers/model";
 import { sessionCommands } from "@sessions/commands";
 import { resolveSessionLocation } from "@sessions/components/location/locationDisplay";
 import { SessionPreviewPane } from "@sessions/components/SessionPreview";
@@ -58,13 +59,13 @@ export function sessionItem(
   session: Session,
   {
     activity,
-    pin,
+    setGroup,
     roots,
     canAdd,
   }: {
     activity?: SessionActivity;
-    /** A child session's row has no Pin, as in the sidebar. */
-    pin?: { isPinned: boolean; toggle: () => void };
+    /** A child session's row can't be pinned or archived, as in the sidebar. */
+    setGroup?: (group: EntityGroup) => void;
     roots: WorkspaceRoots;
     canAdd: boolean;
   },
@@ -89,7 +90,7 @@ export function sessionItem(
     preview: () => <SessionPreviewPane sessionId={session.id} />,
     actions: [
       ...addToWorkspace(canAdd, () => roots.openRoot(pane)),
-      ...sessionCommands(session, pin),
+      ...sessionCommands(session, setGroup),
     ],
     verb: "Open",
     run: () => roots.selectRoot(pane),
@@ -132,8 +133,12 @@ function Status({ kind, children }: { kind: SidebarStatus["kind"]; children: Rea
 }
 
 export function channelItem(
-  channel: Omit<Channel, "tasks">,
-  { roots, canAdd }: { roots: WorkspaceRoots; canAdd: boolean },
+  channel: ChannelCatalogEntry,
+  {
+    roots,
+    canAdd,
+    setGroup,
+  }: { roots: WorkspaceRoots; canAdd: boolean; setGroup: (group: EntityGroup) => void },
 ): PaletteItem {
   const pane = createChannelPane(channel.id);
   const attention = channelAttention(channel, roots.isOpen(pane));
@@ -148,7 +153,10 @@ export function channelItem(
     ) : (
       updated
     ),
-    actions: [...addToWorkspace(canAdd, () => roots.openRoot(pane)), ...channelCommands(channel)],
+    actions: [
+      ...addToWorkspace(canAdd, () => roots.openRoot(pane)),
+      ...channelCommands(channel, setGroup),
+    ],
     verb: "Open",
     run: () => roots.selectRoot(pane),
   };
@@ -224,7 +232,7 @@ export function fileItem(directory: string, path: string, roots: WorkspaceRoots)
 }
 
 export function modelItem(
-  model: ModelInfo,
+  model: Model,
   { selected, configuration }: { selected: boolean; configuration: ModelConfiguration },
 ): PaletteItem {
   return {

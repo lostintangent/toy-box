@@ -11,10 +11,8 @@ import { buildBriefIndex, isDescriptionSection, type BriefIndex } from "./query/
 import type {
   Change,
   Decision,
-  DomainTreeEntry,
   ExhibitsSection,
   FindingsSection,
-  FileTreeEntry,
   BriefDocument,
   BriefExhibit,
   BriefField,
@@ -25,6 +23,7 @@ import type {
   Question,
   RecordsSection,
   SourcePolicy,
+  TreeEntry,
 } from "./schema";
 import { addFlowIssues } from "./spec/flow";
 
@@ -405,16 +404,12 @@ function addExhibitStructureIssues(
   if (item.kind === "flow") {
     addFlowIssues(item, sharedFlowEntityIds, ctx, itemPath);
   } else if (item.kind === "tree") {
-    if (item.type === "files") {
-      addFileTreeIssues(item.roots, ctx, [...itemPath, "roots"], item.title);
-    } else {
-      addDomainTreeIssues(item.roots, ctx, [...itemPath, "roots"], item.title);
-    }
+    addTreeIssues(item.roots, ctx, [...itemPath, "roots"], item.title);
   }
 }
 
-function addDomainTreeIssues(
-  entries: readonly DomainTreeEntry[],
+function addTreeIssues(
+  entries: readonly TreeEntry[],
   ctx: RefinementContext,
   path: PropertyKey[],
   exhibitTitle: string,
@@ -427,26 +422,7 @@ function addDomainTreeIssues(
   );
   entries.forEach((entry, entryIndex) => {
     if (entry.children) {
-      addDomainTreeIssues(entry.children, ctx, [...path, entryIndex, "children"], exhibitTitle);
-    }
-  });
-}
-
-function addFileTreeIssues(
-  entries: readonly FileTreeEntry[],
-  ctx: RefinementContext,
-  path: PropertyKey[],
-  exhibitTitle: string,
-): void {
-  addDuplicateIssues(
-    entries.map((entry) => entry.name),
-    ctx,
-    path,
-    `Sibling names in "${exhibitTitle}"`,
-  );
-  entries.forEach((entry, entryIndex) => {
-    if (entry.kind === "folder") {
-      addFileTreeIssues(entry.children, ctx, [...path, entryIndex, "children"], exhibitTitle);
+      addTreeIssues(entry.children, ctx, [...path, entryIndex, "children"], exhibitTitle);
     }
   });
 }

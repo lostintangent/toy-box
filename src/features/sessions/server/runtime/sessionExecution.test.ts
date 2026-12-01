@@ -1,6 +1,7 @@
 import { SessionNotFoundError, type SessionConnection } from "@providers/server/provider";
 import { afterAll, describe, expect, jest, mock, onTestFinished, test } from "bun:test";
 import { deleteSessionFiles, writeSessionArtifact } from "../artifacts";
+import * as realSessionProviders from "@sessions/server/providers";
 import * as realSessionRegistry from "@sessions/server/state/registry";
 import * as realSnapshotCache from "@sessions/server/state/snapshots";
 import * as realSessionActivity from "@sessions/server/state/activity";
@@ -15,6 +16,7 @@ import type {
 import { createInitialSessionState } from "@sessions/model/reducer";
 import { latestMessages } from "@sessions/model/transcriptPages";
 
+const realSessionProvidersExports = { ...realSessionProviders };
 const realSessionRegistryExports = { ...realSessionRegistry };
 const realSnapshotCacheExports = { ...realSnapshotCache };
 const realSessionActivityExports = { ...realSessionActivity };
@@ -34,10 +36,9 @@ function fileEdit(
   return {
     clientId,
     role: "system",
-    content: {
-      type: "file_edited",
-      file: { kind: "session", sessionId: "notify-session", path },
-    },
+    content: { label: `Edited ${path}` },
+    prompt: `Review ${path}.`,
+    coalesceKey: `file_edited:${path}`,
   };
 }
 
@@ -98,8 +99,6 @@ function makeFakeSession(overrides: Partial<SessionConnection> = {}): SessionCon
     answerQuestion: async () => false,
     abort: async () => {},
     disconnect: async () => {},
-    rename: async () => true,
-    rewind: async () => {},
     ...overrides,
   };
 }
@@ -121,6 +120,7 @@ function makeControllableSession(overrides: Partial<SessionConnection> = {}) {
 const settle = () => Bun.sleep(0);
 
 type RuntimeModuleMocks = {
+  sessionProviders?: Partial<typeof realSessionProviders>;
   sessionRegistry?: Partial<typeof realSessionRegistry>;
   snapshotCache?: Partial<typeof realSnapshotCache>;
   broadcast?: Partial<typeof realBroadcast>;
@@ -134,6 +134,7 @@ let runtimeModuleMocks: RuntimeModuleMocks | undefined;
  *  and activity behavior they need; the defaults fail loudly if an unexpected path is
  *  taken, and the default snapshot cache is always empty. */
 function mockRuntimeModules({
+  sessionProviders: sessionProvidersOverrides = {},
   sessionRegistry: sessionRegistryOverrides = {},
   snapshotCache: snapshotCacheOverrides = {},
   broadcast: broadcastOverrides = {},
@@ -143,6 +144,12 @@ function mockRuntimeModules({
     runtimeModuleMocks = undefined;
   });
   runtimeModuleMocks = {
+    sessionProviders: {
+      rewindSession: async () => {
+        throw new Error("rewindSession mock was not provided");
+      },
+      ...sessionProvidersOverrides,
+    },
     sessionRegistry: {
       createSession: async () => {
         throw new Error("createSession mock was not provided");
@@ -150,9 +157,7 @@ function mockRuntimeModules({
       acquireConnection: async () => {
         throw new Error("acquireConnection mock was not provided");
       },
-      withConnection: async () => {
-        throw new Error("withConnection mock was not provided");
-      },
+      releaseIdleConnection: async () => {},
       deleteSessionResources: async () => {
         throw new Error("deleteSessionResources mock was not provided");
       },
@@ -187,11 +192,13 @@ function forwardModule(id: string, key: keyof RuntimeModuleMocks, real: object) 
     ),
   );
 }
+forwardModule("@sessions/server/providers", "sessionProviders", realSessionProvidersExports);
 forwardModule("@sessions/server/state/registry", "sessionRegistry", realSessionRegistryExports);
 forwardModule("@sessions/server/state/snapshots", "snapshotCache", realSnapshotCacheExports);
 forwardModule("@sessions/server/state/activity", "activity", realSessionActivityExports);
 forwardModule("@workspace/server/events", "broadcast", realBroadcastExports);
 afterAll(() => {
+  mock.module("@sessions/server/providers", () => realSessionProvidersExports);
   mock.module("@sessions/server/state/registry", () => realSessionRegistryExports);
   mock.module("@sessions/server/state/snapshots", () => realSnapshotCacheExports);
   mock.module("@sessions/server/state/activity", () => realSessionActivityExports);
@@ -1026,19 +1033,7 @@ describe("SessionExecution queued messages", () => {
     expect(await execution.steerQueuedMessage("system-1")).toBe(false);
     expect(sendMock).toHaveBeenCalledTimes(1);
     expect(execution.getSessionState().queuedMessages).toEqual([
-      {
-        clientId: "system-1",
-        role: "system",
-        content: {
-          type: "file_edited",
-          file: {
-            kind: "session",
-            sessionId: "notify-session",
-            path: "plan.md",
-          },
-        },
-        status: "queued",
-      },
+      { ...fileEdit("plan.md", "system-1"), status: "queued" },
     ]);
   });
 
@@ -1729,19 +1724,22 @@ describe("single-flight execution acquisition", () => {
 });
 
 describe("rewindSession", () => {
-  test("delegates rewind and publishes the refreshed snapshot", async () => {
-    const rewind = mock(async (_timestamp: string) => {});
+  test("releases any idle connection before rewinding and publishes the refreshed snapshot", async () => {
+    const order: string[] = [];
+    const rewind = mock(async (_sessionId: string, _timestamp: string) => {
+      order.push("rewind");
+    });
     const snapshot = createInitialSessionState({
       messages: [{ role: "user", content: "retained" }],
     });
     const refreshSessionSnapshot = mock(async () => snapshot);
     const broadcast = mock();
     mockRuntimeModules({
+      sessionProviders: { rewindSession: rewind },
       sessionRegistry: {
-        withConnection: async <T>(
-          _sessionId: string,
-          operation: (connection: SessionConnection) => Promise<T>,
-        ) => operation(makeFakeSession({ rewind })),
+        releaseIdleConnection: async (sessionId: string) => {
+          order.push(`release:${sessionId}`);
+        },
       },
       snapshotCache: { refreshSessionSnapshot },
       broadcast: { broadcast },
@@ -1749,7 +1747,8 @@ describe("rewindSession", () => {
     await expect(rewindSession("session-rewind", "2026-08-14T20:00:00.000Z")).resolves.toEqual(
       snapshot,
     );
-    expect(rewind).toHaveBeenCalledWith("2026-08-14T20:00:00.000Z");
+    expect(order).toEqual(["release:session-rewind", "rewind"]);
+    expect(rewind).toHaveBeenCalledWith("session-rewind", "2026-08-14T20:00:00.000Z");
     expect(broadcast).toHaveBeenCalledWith({
       type: "session.touched",
       sessionId: "session-rewind",

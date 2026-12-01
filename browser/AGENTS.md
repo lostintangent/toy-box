@@ -1,45 +1,42 @@
 # Toy Box Browser Extension
 
-The browser extension lets users dispatch asynchronous tasks to Toy Box's Inbox from any webpage. Every task includes the page URL and the user's instructions, and can optionally include selected text and a screenshot of the visible viewport. This is useful for handing off work such as researching a topic, summarizing content, investigating a claim, or relating a page to local projects while the user keeps browsing and reviews the result later in the Inbox.
+The extension hands a webpage to Toy Box's Inbox as a background task, so the user can delegate
+research, a summary, or a check against local projects and keep browsing. Every task carries the
+page URL and the user's instructions, plus the selected text and a visible-viewport screenshot when
+they're available. Each path submits one task to the
+[Inbox webhook](../src/features/inbox/AGENTS.md#the-webhook) and never observes or controls the
+session afterward. The [README](README.md) covers installing it and which browsers it supports.
 
-A user can compose a custom task from the toolbar or keyboard shortcut, or invoke a context-menu quick action. Every path submits one background task to `/api/v1/inbox`; the extension does not observe or control the session after submission.
+The toolbar, the keyboard shortcut, and the context menu's custom prompt open the popup, while the
+menu's quick actions submit straight from the background and report on the action badge. Both paths
+converge on `inbox.js`, which alone builds the prompt, encodes the screenshot, and sends the
+request, asking `settings.js` for the endpoint at dispatch. `settings.js` owns the server URL and
+its optional host permission, and only the options page changes it.
 
-## Runtime boundaries
+## Policies
 
-- `inbox.js` owns the shared submission contract: visible-viewport capture, prompt construction, screenshot attachment encoding, and the Inbox HTTP request. Both interactive and one-click flows converge here.
-- `settings.js` owns the machine-local Toy Box server URL, normalization, Inbox endpoint construction, and optional host-permission lifecycle. `options/` is the only UI that mutates this setting.
-- `ui.js` owns the two small DOM and error-display primitives shared by the popup and options page. Keep their distinct state and rendering logic with the page that owns it.
-- `background.js` owns background execution: context-menu installation, direct quick actions, and transient badge feedback. Chromium runs it as a disposable service worker; Firefox and Safari can run the same module as a background script. Durable behavior must not depend on module globals or timers in either environment.
-- `popup/` owns the toolbar and custom-prompt experience. It reads the active tab, acquires optional selection and screenshot context, renders the submission state, and closes after a successful send.
-- `manifest.json` declares every runtime entry point, keyboard command, host, and permission. Keep its service-worker and background-script paths synchronized when files move.
+- **No build step.** The extension is plain HTML, CSS, JavaScript modules, and the native
+  `browser.*` namespace, with no framework or polyfill, while the UI stays this small. Chromium
+  exposes `browser.*` from version 148, which the manifest enforces. The extension has no DevTools
+  page, the one Chrome exception that would disable the namespace.
+- **One background module, two runtimes.** The manifest declares both `service_worker` and
+  `scripts`. Chromium ignores `scripts` and runs a disposable service worker, while Firefox and
+  Safari run the same module as a background script. Keep `background.js` valid in both, keep both
+  paths in sync when files move, and never let durable behavior depend on module globals or timers.
+- **Declared data.** The Gecko manifest block declares `browsingActivity` and `websiteContent`.
+  Keep those aligned with what a submission sends to the user's Toy Box server.
+- **Explicit, narrow access.** Page context is sent only after a toolbar, shortcut, or menu action,
+  through `activeTab`, with no content scripts or persistent access to pages. Only a custom
+  server's host is requested, as an optional permission.
+- **Extension origin only.** Requests go from the popup or background, never from an injected
+  script. Toy Box trusts an extension's origin, but an injected script's request carries the
+  page's, which it refuses.
+- **Accessible popup.** Its states stay explicit and keyboard-accessible, and it follows light,
+  dark, forced-color, and reduced-motion preferences.
 
-The extension intentionally uses browser-native HTML, CSS, JavaScript modules, and WebExtension APIs without a build step or framework. Preserve that shape while the UI remains this small.
+## Verifying a change
 
-## Browser baseline
-
-Use the native `browser.*` namespace without a polyfill. Chrome and Chromium expose it from version 148; the manifest enforces that minimum for Chromium browsers. Firefox and Safari expose it natively. This extension has no DevTools page, which is the Chrome exception that would disable the namespace.
-
-The Manifest V3 background declaration intentionally includes both `service_worker` and `scripts`. Chromium 148+ ignores `scripts` and runs the service worker; Firefox 142+ and Safari can use the background-script fallback. Keep `background.js` valid in both contexts. The Gecko manifest block declares the active URL and optional page capture as `browsingActivity` and `websiteContent`; keep those declarations aligned with the data that submissions transmit to the user's Toy Box server.
-
-## Submission flow
-
-Every submission requires instructions and the active-page URL. Page title, selected text, and a visible-viewport JPEG are optional context. `inbox.js` turns those values into one prompt and sends the screenshot as Toy Box's base64 attachment representation. It asks `settings.js` for the complete Inbox endpoint immediately before dispatch; callers never assemble the endpoint themselves.
-
-The toolbar, keyboard shortcut, and custom context-menu action open the popup. Quick actions submit immediately from the background runtime and report pending, success, or failure through the action badge.
-
-## Invariants
-
-- Call `browser.action.openPopup` directly inside the context-menu click listener, before any asynchronous boundary. Browsers treat it as a user-gesture-sensitive API and may reject deferred calls.
-- Treat selection and viewport capture as optional. Script injection and screenshots are unavailable on protected browser pages and can fail without invalidating the page task.
-- Send browser context only after an explicit toolbar, shortcut, or context-menu action. Avoid persistent page injection or broader host permissions without a concrete product requirement.
-- Keep custom server access optional. Request only the configured HTTP or HTTPS host from a direct options-page user action, and release the previous optional host when the setting changes.
-- Keep `inbox.js` aligned with the `/api/v1/inbox` contract: JSON contains a non-empty `prompt` and optional base64 `attachments`.
-- Send to Toy Box only from extension pages, never from an injected script. Toy Box trusts an extension's origin, but an injected script's request carries the page's, which it refuses.
-- Keep popup state transitions explicit, keyboard-accessible, and compatible with light, dark, forced-color, and reduced-motion preferences.
-- Request the narrowest browser permissions that support the current behavior. `activeTab` is preferable to persistent access to every page.
-
-## Verification
-
-After extension changes, reload the unpacked `browser` directory from the target browser's extension manager. Verify the toolbar popup, keyboard shortcut, custom context-menu popup, both direct quick actions, selection removal, screenshot removal, success close, and failure feedback. Changes to manifest paths or background gesture handling require a fresh extension reload, not only reopening the popup.
-
-Run the repository formatting, linting, typecheck, and test commands before handoff.
+Reload the unpacked `browser` directory from the browser's extension manager. Manifest and
+background changes need that fresh reload, not just reopening the popup. Then check the toolbar
+popup, the shortcut, the custom-prompt menu item and both quick actions, removing the selection and
+the screenshot, closing on success, and failure feedback.

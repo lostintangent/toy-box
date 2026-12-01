@@ -20,9 +20,7 @@ const updateSessionTitleTool = defineTool("update_session_title", {
   }),
   handler: async ({ title }, { sessionId }) => {
     const { updateSessionTitle } = await import("@sessions/server/state/registry");
-    return JSON.stringify({
-      applied: await updateSessionTitle(sessionId, title),
-    });
+    return { applied: await updateSessionTitle(sessionId, title) };
   },
 });
 
@@ -81,7 +79,7 @@ const checkSessionStatus = defineTool("check_session_status", {
   }),
   handler: async ({ sessionId }) => {
     const { getSessionRuntimeStatus } = await import("@sessions/server/runtime");
-    return JSON.stringify(getSessionRuntimeStatus(sessionId));
+    return getSessionRuntimeStatus(sessionId);
   },
 });
 
@@ -102,12 +100,12 @@ const waitForSessions = defineTool("wait_for_sessions", {
   handler: async ({ sessionIds, timeoutMs }) => {
     const { waitForSessions } = await import("@sessions/server/runtime");
     const completions = await waitForSessions(sessionIds, timeoutMs);
-    return JSON.stringify({
+    return {
       responses: completions.map((completion, index) => ({
         sessionId: sessionIds[index]!,
         ...completion,
       })),
-    });
+    };
   },
 });
 
@@ -133,7 +131,7 @@ const deliverMessage = defineTool("deliver_message", {
 
     const { disposition } = await deliverSessionMessage(sessionId, { content: message, model });
 
-    return JSON.stringify({ disposition });
+    return { disposition };
   },
 });
 
@@ -176,7 +174,7 @@ const createSessionTool = defineTool("create_session", {
       },
     );
 
-    return JSON.stringify({ sessionId, opened: args.open ?? false });
+    return { sessionId, opened: args.open ?? false };
   },
 });
 
@@ -212,7 +210,7 @@ const deleteSessionTool = defineTool("delete_session", {
     const { deleteSession } = await import("@sessions/server/runtime");
 
     await deleteSession(sessionId);
-    return JSON.stringify({ deleted: true });
+    return { deleted: true };
   },
 });
 

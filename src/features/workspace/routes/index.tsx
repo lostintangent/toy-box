@@ -32,10 +32,7 @@ import { createAppPane } from "@apps/model";
 import { INBOX_PANE } from "@inbox/model";
 import { readWorkspaceLayout } from "@workspace/model/config/layoutPrefs";
 import { LayoutPrefsProvider, useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
-import {
-  filterSessionList,
-  type SessionFilters,
-} from "@sessions/components/sidebar/sessionFilters";
+import { filterSessionList } from "@sessions/components/sidebar/sessionFilters";
 import { selectTopLevelSessions } from "@sessions/queries";
 import { useHasModels } from "@providers/useModels";
 import { channelQueries } from "@channels/queries";
@@ -140,11 +137,8 @@ function WorkspacePage() {
     ...appQueries.list,
     select: (list) => list.apps.map((app) => app.id),
   });
-  const { hyperSessionId: storedHyperSessionId, pinnedSessionIds } = useWorkspaceSelector(
-    (workspace) => ({
-      hyperSessionId: workspace.settings.hyperSessionId,
-      pinnedSessionIds: workspace.settings.pinnedSessionIds,
-    }),
+  const storedHyperSessionId = useWorkspaceSelector(
+    (workspace) => workspace.settings.hyperSessionId,
   );
   useWorkspaceSync(workspaceRevision);
   const { sessions, ownership, createSession } = useSessions();
@@ -182,11 +176,9 @@ function WorkspacePage() {
     });
   }, [appIds, automations, channels, disabledProviders, navigate, selectedRoots, sessions]);
 
-  const [filter, setFilter] = useState<SessionFilters>({
-    query: "",
-    hiddenProviders: [],
-    showExternalSessions: true,
-  });
+  const [query, setQuery] = useState("");
+  const [hiddenProviders] = useLayoutPref("hiddenProviders");
+  const [showExternalSessions] = useLayoutPref("showExternalSessions");
   const toggleSidebar = () => setIsSidebarCollapsed(!isSidebarCollapsed);
 
   function toggleTerminal() {
@@ -197,21 +189,17 @@ function WorkspacePage() {
     setIsTerminalOpen(false);
   }
 
-  const deferredFilter = useDeferredValue(filter.query);
+  const deferredQuery = useDeferredValue(query);
 
   const listedSessions = selectTopLevelSessions({ sessions, ownership }, storedHyperSessionId);
 
   useWarmSessionSnapshots();
 
-  const filteredSessions = filterSessionList(
-    listedSessions,
-    {
-      ...filter,
-      hiddenProviders: [...filter.hiddenProviders, ...disabledProviders],
-      query: deferredFilter,
-    },
-    pinnedSessionIds,
-  );
+  const filteredSessions = filterSessionList(listedSessions, {
+    query: deferredQuery,
+    hiddenProviders: [...hiddenProviders, ...disabledProviders],
+    showExternalSessions,
+  });
 
   // The setting can outlive a session deleted outside Toy Box.
   const hyperSessionId = sessions.find(({ id }) => id === storedHyperSessionId)?.id;
@@ -282,11 +270,11 @@ function WorkspacePage() {
 
   // Shared sidebar props for both mobile and desktop.
   const sidebarProps = {
-    filter,
-    onFilterChange: setFilter,
+    query,
+    onQueryChange: setQuery,
     sessions: filteredSessions,
     emptyMessage:
-      deferredFilter || filter.hiddenProviders.length || !filter.showExternalSessions
+      deferredQuery || hiddenProviders.length || !showExternalSessions
         ? "No sessions match your filters"
         : undefined,
     onAppOpenInHyper: handleAppOpenInHyper,

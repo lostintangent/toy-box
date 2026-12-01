@@ -4,26 +4,34 @@ import { tmpdir } from "node:os";
 import ts from "app-typescript";
 import { APP_DEPENDENCIES } from "../../features/apps/runtime";
 import { readCompilerOptions } from "../../features/apps/server/compiler/config";
-import { buildScreenNative, SCREEN_NATIVE_DIRECTORY } from "../../features/screens/native/build";
+import {
+  buildScreenNative,
+  SCREEN_NATIVE_DIRECTORY,
+  SCREEN_NATIVE_SUPPORTED,
+} from "../../features/screens/native/build";
 
 async function buildCli(): Promise<void> {
   const projectRoot = resolve(Bun.fileURLToPath(new URL("../../../", import.meta.url)));
   const temporaryDirectory = await mkdtemp(join(tmpdir(), "toy-box-build-"));
+  // The standalone app compiler finds this basename below Bun's virtual root (`typecheck.ts`).
   const appTypeLibrary = join(temporaryDirectory, "app-type-library");
   const screenNative = join(temporaryDirectory, SCREEN_NATIVE_DIRECTORY);
 
   try {
     await writeAppTypeLibrary(projectRoot, appTypeLibrary);
-    await buildScreenNative(screenNative);
+    if (SCREEN_NATIVE_SUPPORTED) await buildScreenNative(screenNative);
 
     const result = await Bun.build({
       entrypoints: [join(projectRoot, "src/cli/index.ts")],
       minify: true,
       throw: false,
       compile: {
-        target: "bun-darwin-arm64",
         outfile: join(projectRoot, "toy-box"),
-        assets: [join(projectRoot, ".output/server/public"), appTypeLibrary, screenNative],
+        assets: [
+          join(projectRoot, ".output/server/public"),
+          appTypeLibrary,
+          ...(SCREEN_NATIVE_SUPPORTED ? [screenNative] : []),
+        ],
       },
     });
 

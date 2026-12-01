@@ -1,11 +1,12 @@
 import {
+  isProviderEnabled,
   normalizeModelConfiguration,
-  type ModelInfo,
-  type ProviderCatalog,
-  type SessionProviderStatus,
+  type Model,
+  type Provider,
 } from "@providers/model";
 import { getSettings } from "@workspace/server/state/settings";
 import { broadcast } from "@workspace/server/events";
+import { NotFoundError, RefusalError } from "@/shared/server/http";
 import { sharedMap } from "@/shared/server/processState";
 import type { SessionProvider } from "./provider";
 import * as cli from "./cli";
@@ -19,17 +20,42 @@ export const sessionProviders: readonly SessionProvider[] = [
   claudeProvider,
 ];
 
-type Discovery = { status: SessionProviderStatus; error?: string; models: ModelInfo[] };
+type Discovery = { status: Provider["status"]; error?: string; models: Model[] };
 const discoveryByProvider = sharedMap<Promise<Discovery>>("provider-discovery");
 
 export function getSessionProvider(id: string): SessionProvider {
   const provider = sessionProviders.find((candidate) => candidate.id === id);
-  if (!provider) throw new Error(`Unknown session provider: ${id}.`);
+  if (!provider) throw new NotFoundError("Provider");
   return provider;
 }
 
+/** Installed CLI versions. A provider whose version cannot be read is present with no value. */
+export async function getProviderVersions(): Promise<Record<string, string | undefined>> {
+  return Object.fromEntries(
+    await Promise.all(
+      sessionProviders
+        .filter(({ id }) => cli.isInstalled(id))
+        .map(async ({ id }) => [id, await cli.readVersion(id).catch(() => undefined)]),
+    ),
+  );
+}
+
+/** Catalog rows with each installed CLI's version and whether the owner has it enabled. */
+export async function listProviders() {
+  const [{ providers }, versions, { disabledProviders }] = await Promise.all([
+    getProviderCatalog(),
+    getProviderVersions(),
+    getSettings(),
+  ]);
+  return providers.map((provider) => ({
+    ...provider,
+    version: versions[provider.id],
+    enabled: isProviderEnabled(provider.id, provider.status !== "unavailable", disabledProviders),
+  }));
+}
+
 /** Reads what discovery knows now, so a provider still being discovered is ready without models. */
-export async function getProviderCatalog(): Promise<ProviderCatalog> {
+export async function getProviderCatalog() {
   const enabled = await enabledProviders();
   // Disabled providers aren't started just to check their account.
   const discoveries = sessionProviders.map((provider) => {
@@ -37,7 +63,7 @@ export async function getProviderCatalog(): Promise<ProviderCatalog> {
     return discovery instanceof Promise ? undefined : discovery;
   });
   return {
-    providers: sessionProviders.map(({ id, name }, index) => ({
+    providers: sessionProviders.map(({ id, name }, index): Provider => ({
       id,
       name,
       status: discoveries[index]?.status ?? (cli.isInstalled(id) ? "ready" : "unavailable"),
@@ -57,13 +83,14 @@ export async function getModelChoices(provider?: string) {
   };
 }
 
-export async function listModels(): Promise<ModelInfo[]> {
+export async function listModels(): Promise<Model[]> {
   const discoveries = await Promise.all((await enabledProviders()).map(discover));
   return discoveries.flatMap((discovery) => discovery.models);
 }
 
 export async function updateProvider(providerId: string) {
-  const { id } = getSessionProvider(providerId);
+  const { id, name } = getSessionProvider(providerId);
+  if (!cli.isInstalled(id)) throw new RefusalError(`${name} isn't installed.`);
   const result = await cli.updateProvider(id);
   // Refresh even when unchanged: the CLI may have been upgraded outside Toy Box. Waiting makes
   // discovery's broadcast the one hint, so no client refetches mid-rediscovery.
@@ -97,13 +124,19 @@ function discover(provider: SessionProvider): Promise<Discovery> {
 }
 
 /** Native sessions keep their native IDs; Sessions maps them to public IDs. */
-export function listSessions(limit?: number) {
-  return collectAvailable(async (provider) =>
-    (await provider.listSessions(limit)).map((session) => ({
-      ...session,
-      providerId: provider.id,
-    })),
+export async function listSessions(limit?: number) {
+  const providers = await enabledProviders();
+  const results = await Promise.allSettled(
+    providers.map((provider) => provider.listSessions(limit)),
   );
+  return results.flatMap((result, index) => {
+    const provider = providers[index]!;
+    if (result.status === "fulfilled") {
+      return result.value.map((session) => ({ ...session, providerId: provider.id }));
+    }
+    console.error(`Unable to list ${provider.name} sessions:`, result.reason);
+    return [];
+  });
 }
 
 /** A disabled provider or failed read has no session to report. */
@@ -124,21 +157,7 @@ export async function stopProviders(): Promise<void> {
 /** Installed providers the owner hasn't disabled. */
 async function enabledProviders(): Promise<SessionProvider[]> {
   const { disabledProviders } = await getSettings();
-  return sessionProviders.filter(
-    (provider) => cli.isInstalled(provider.id) && !disabledProviders.includes(provider.id),
+  return sessionProviders.filter(({ id }) =>
+    isProviderEnabled(id, cli.isInstalled(id), disabledProviders),
   );
-}
-
-async function collectAvailable<T>(
-  read: (provider: SessionProvider) => Promise<T[]>,
-): Promise<T[]> {
-  const providers = await enabledProviders();
-  const results = await Promise.allSettled(providers.map(read));
-  const values: T[] = [];
-  for (const [index, result] of results.entries()) {
-    if (result.status === "fulfilled") {
-      values.push(...result.value);
-    } else console.error(`Unable to discover ${providers[index]!.name}:`, result.reason);
-  }
-  return values;
 }

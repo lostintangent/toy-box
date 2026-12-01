@@ -27,4 +27,7 @@ export default [
     ALTER TABLE worktrees DROP COLUMN lines_added;
     ALTER TABLE worktrees DROP COLUMN lines_removed;
   `,
+  `
+    ALTER TABLE sessions ADD COLUMN group_name TEXT CHECK (group_name IN ('pinned', 'archived'));
+  `,
 ];

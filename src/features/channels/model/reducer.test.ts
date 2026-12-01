@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { machineFile, sessionFile } from "@files/model";
 import {
   channelLead,
-  channelHasUnreadCompletion,
   type ChannelConversationMessage,
   type ChannelMessage,
   type ChannelSystemMessageContent,
@@ -11,6 +10,7 @@ import {
 } from ".";
 import { mergeChannelMessages, reduceChannelState } from "./reducer";
 
+const model = { provider: "copilot", name: "gpt-5.5" };
 const message = (sequence: number): ChannelConversationMessage => ({
   id: `message-${sequence}`,
   sequence,
@@ -162,7 +162,6 @@ test("a pending request survives paging and reading, receives reactions, and cle
     revision: 105,
     seenThrough: 103,
   });
-  expect(channelHasUnreadCompletion(partiallyRead.channel)).toBe(true);
   const loadedReaction = reduceChannelState(partiallyRead, {
     type: "reaction",
     revision: 106,
@@ -194,7 +193,6 @@ test("a pending request survives paging and reading, receives reactions, and cle
     requestSequence: 102,
   });
   expect(read.request).toBe(loadedReaction.request);
-  expect(channelHasUnreadCompletion(read.channel)).toBe(false);
   const reacted = reduceChannelState(read, {
     type: "reaction",
     revision: 202,
@@ -238,7 +236,7 @@ test("a resume confirms the replayed state without replacing it", () => {
 });
 
 test("member departure recursively releases its task ownership and nobody else's", () => {
-  const member = { channelId: "channel", id: "reviewer", name: "Reviewer" };
+  const member = { channelId: "channel", id: "reviewer", name: "Reviewer", model };
   const owner = { type: "agent", agentId: member.id } as const;
   const lead = { type: "agent", agentId: "channel" } as const;
   const user = { type: "user" } as const;
@@ -317,28 +315,21 @@ test("a pending post's echo replaces it by identity across interleaved commits",
   expect(reduceChannelState(next, echo)).toBe(next);
 });
 
-test("a sent message's echo keeps the images this client already shows", () => {
-  const sent = { name: "Image 1", url: "data:image/png;base64,AAAA", mimeType: "image/png" };
-  const served = { name: "image.png", url: "/api/serve/machine/image.png", mimeType: "image/png" };
-  const previous = snapshot();
-  const pending = {
-    ...previous,
-    messages: [...previous.messages, { ...message(102), attachments: [sent] }],
-  };
-  const echo = { ...message(102), attachments: [served] };
-  const next = reduceChannelState(pending, { type: "message", revision: 102, message: echo });
-  expect(next.messages.at(-1)).toEqual({ ...echo, attachments: [{ ...served, url: sent.url }] });
-});
-
 test("member edits replace and reorder profiles without duplicating membership or transcript", () => {
-  const reviewer = { channelId: "channel", id: "reviewer", name: "Reviewer", role: "Old role" };
-  const builder = { channelId: "channel", id: "builder", name: "Builder" };
+  const reviewer = {
+    channelId: "channel",
+    id: "reviewer",
+    name: "Reviewer",
+    role: "Old role",
+    model,
+  };
+  const builder = { channelId: "channel", id: "builder", name: "Builder", model };
   const joined = [
     system(102, { type: "member_joined", member: reviewer }),
     system(103, { type: "member_joined", member: builder }),
   ].reduce(reduceChannelState, snapshot());
   expect(joined.members).toEqual([builder, reviewer]);
-  const updated = { channelId: "channel", id: "reviewer", name: "Architect" };
+  const updated = { channelId: "channel", id: "reviewer", name: "Architect", model };
   const edited = reduceChannelState(joined, { type: "member", revision: 104, member: updated });
   expect(edited.members).toEqual([updated, builder]);
   expect(edited.messages).toBe(joined.messages);
@@ -349,7 +340,7 @@ test.each(["channel", "reviewer"])(
   "status updates %s without changing membership or history",
   (agentId) => {
     const previous = snapshot();
-    previous.members = [{ channelId: "channel", id: "reviewer", name: "Reviewer" }];
+    previous.members = [{ channelId: "channel", id: "reviewer", name: "Reviewer", model }];
     const status = { state: "working" as const, text: "Reviewing", lookingAt: 1 };
     const next = reduceChannelState(previous, {
       type: "status",

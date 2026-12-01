@@ -3,108 +3,104 @@ import { stopProcess } from "@/shared/server/stopProcess";
 import { Debouncer } from "@tanstack/pacer/debouncer";
 import type { Subprocess } from "bun";
 import type { Peer } from "crossws";
-import type { TerminalServerMessage } from "../model/protocol";
-import { ScrollbackBuffer } from "./scrollback";
+import { Terminal } from "thrush";
+import { CLOSE_CODE_REPLACED, type TerminalServerMessage } from "../model/protocol";
 
-/** How long a PTY outlives its socket, so a refresh can resume the same shell. */
-const ORPHAN_TIMEOUT_MS = 30_000;
+/** How long a PTY lives with no socket and no output, so returning to its tab resumes the shell. */
+const IDLE_TIMEOUT_MINUTES = 30;
 /** Concurrent PTYs, which protects the single-user server process. */
 const MAX_SESSIONS = 10;
-/** Output a socket can have buffered before new output skips it. */
+/**
+ * Output a socket can have buffered before it falls behind and skips live output, so a stalled
+ * tab can't grow server memory.
+ */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
-const CLOSE_CODE_REPLACED = 4000;
 
-type TerminalPeer = Pick<Peer, "id" | "bufferedAmount" | "close" | "send" | "websocket">;
+type TerminalPeer = Pick<Peer, "bufferedAmount" | "close" | "send" | "websocket">;
 
 /** One tab's shell and the socket currently showing it. */
 interface PTYSession {
   proc: PTYProcess;
   peer?: TerminalPeer;
-  orphanClose: Debouncer<() => void>;
-  scrollback: ScrollbackBuffer;
-  cols: number;
-  rows: number;
+  idleClose: Debouncer<() => void>;
+  scrollback: Terminal;
+  /** The socket skipped live output, so it shows the screen afresh once its buffer empties. */
+  behind: boolean;
 }
 
 /**
  * The server's live terminals. Each tab's `clientId` owns at most one PTY, shown on one
- * socket at a time, and the PTY outlives that socket briefly so a refresh resumes it.
+ * socket at a time, and the PTY outlives that socket until it idles out, so returning to the tab
+ * resumes it.
  */
 export class TerminalRuntime {
+  /** Detached sessions stay in the order they went idle, so the first has been idle longest. */
   #sessions = new Map<string, PTYSession>();
-  #orphanTimeoutMs: number;
+  #idleTimeoutMs: number;
   #spawnProcess: SpawnPTYProcess;
 
   constructor({
-    orphanTimeoutMs = ORPHAN_TIMEOUT_MS,
+    idleTimeoutMs = IDLE_TIMEOUT_MINUTES * 60_000,
     spawnProcess = defaultSpawnProcess,
-  }: { orphanTimeoutMs?: number; spawnProcess?: SpawnPTYProcess } = {}) {
-    this.#orphanTimeoutMs = orphanTimeoutMs;
+  }: { idleTimeoutMs?: number; spawnProcess?: SpawnPTYProcess } = {}) {
+    this.#idleTimeoutMs = idleTimeoutMs;
     this.#spawnProcess = spawnProcess;
   }
 
-  /** Shows a client's PTY on a socket, starting its shell or resuming it with a replay. */
+  /** Shows a client's PTY on a socket, returning the operations bound to that socket. */
   attach(peer: TerminalPeer, clientId: string, cols = 80, rows = 24, shell?: string) {
-    const session = this.#sessions.get(clientId);
+    let session = this.#sessions.get(clientId);
     if (!session) {
       if (this.#sessions.size >= MAX_SESSIONS) {
-        peer.close(undefined, "max-sessions");
-        return;
+        // The detached shell idle longest makes room, so only ten attached shells refuse another.
+        const idlest = [...this.#sessions].find(([, s]) => !s.peer);
+        if (!idlest) {
+          peer.close(undefined, "max-sessions");
+          return;
+        }
+        this.#end(idlest[0], idlest[1], false);
       }
 
-      this.#sessions.set(clientId, this.#start(clientId, peer, cols, rows, shell));
-      peer.send(JSON.stringify({ type: "ready", resumed: false } satisfies TerminalServerMessage));
-      return;
+      session = this.#start(clientId, peer, cols, rows, shell);
+      this.#sessions.set(clientId, session);
+      send(session, { type: "ready", resumed: false });
+    } else {
+      // The replay after ready is at the size the URL names, so this resize gets no answer.
+      session.proc.terminal?.resize(cols, rows);
+      session.scrollback.resize(cols, rows);
+      // Install the new socket before closing the old one, so the old socket's
+      // delayed close event cannot start the idle timer.
+      const replaced = session.peer;
+      session.peer = peer;
+      session.idleClose.cancel();
+      replaced?.close(CLOSE_CODE_REPLACED, "replaced");
+      resync(session);
     }
 
-    // Install the new socket before closing the old one, so the old socket's
-    // delayed close event cannot start the orphan timer.
-    const replaced = session.peer;
-    session.peer = peer;
-    session.orphanClose.cancel();
-    if (replaced && replaced.id !== peer.id) replaced.close(CLOSE_CODE_REPLACED, "replaced");
-    this.resize(clientId, cols, rows);
-
-    peer.send(JSON.stringify({ type: "ready", resumed: true } satisfies TerminalServerMessage));
-    peer.send(session.scrollback.replay());
-  }
-
-  input(clientId: string, data: string | Uint8Array) {
-    this.#sessions.get(clientId)?.proc.terminal?.write(data);
-  }
-
-  resize(clientId: string, cols: number, rows: number) {
-    const session = this.#sessions.get(clientId);
-    if (!session?.proc.terminal || (session.cols === cols && session.rows === rows)) return;
-
-    session.proc.terminal.resize(cols, rows);
-    session.scrollback.resize(cols, rows);
-    session.cols = cols;
-    session.rows = rows;
-  }
-
-  /** Ends a client's shell and closes its socket. */
-  close(clientId: string) {
-    const session = this.#sessions.get(clientId);
-    if (!session) return;
-
-    this.#sessions.delete(clientId);
-    session.orphanClose.cancel();
-    session.peer?.close();
-
-    void stopProcess(session.proc, () => {
-      session.proc.terminal?.close();
-      session.proc.kill();
-    });
-  }
-
-  /** A socket went away. Unless a newer socket replaced it, its shell enters the orphan window. */
-  detach(clientId: string, peerId: string) {
-    const session = this.#sessions.get(clientId);
-    if (!session || session.peer?.id !== peerId) return;
-
-    session.peer = undefined;
-    session.orphanClose.maybeExecute();
+    const owns = () => session.peer === peer;
+    return {
+      input: (data: string | Uint8Array) => {
+        if (owns()) session.proc.terminal?.write(data);
+      },
+      // Answers at its place in output, even while behind, so a replay matches the answer before.
+      resize: (cols: number, rows: number) => {
+        if (!owns()) return;
+        session.proc.terminal?.resize(cols, rows);
+        session.scrollback.resize(cols, rows);
+        send(session, { type: "resize", cols, rows });
+      },
+      drain: () => {
+        if (owns() && session.behind && peer.bufferedAmount === 0) resync(session);
+      },
+      close: () => {
+        if (owns()) this.#end(clientId, session, false);
+      },
+      detach: () => {
+        if (!owns()) return;
+        session.peer = undefined;
+        this.#restartIdleTimer(clientId, session);
+      },
+    };
   }
 
   /**
@@ -112,9 +108,9 @@ export class TerminalRuntime {
    * reaps them. Their sockets close, so clients reconnect.
    */
   async dispose() {
-    const exits = [...this.#sessions.values()].map(({ proc }) => proc.exited);
-    for (const clientId of this.#sessions.keys()) this.close(clientId);
-    await Promise.all(exits);
+    const entries = [...this.#sessions];
+    for (const [clientId, session] of entries) this.#end(clientId, session, false);
+    await Promise.all(entries.map(([, { proc }]) => proc.exited));
   }
 
   #start(
@@ -124,7 +120,7 @@ export class TerminalRuntime {
     rows: number,
     shell = process.env.SHELL || "bash",
   ): PTYSession {
-    const scrollback = new ScrollbackBuffer(cols, rows);
+    const scrollback = new Terminal(cols, rows);
     const proc = this.#spawnProcess({
       shell,
       cwd: process.cwd(),
@@ -136,48 +132,84 @@ export class TerminalRuntime {
       cols,
       rows,
       onData: (data) => {
-        if (data.byteLength === 0) return;
-        scrollback.write(data, () => send(session, data));
+        if (data.byteLength === 0 || this.#sessions.get(clientId) !== session) return;
+        if (!session.peer) this.#restartIdleTimer(clientId, session);
+        const reply = scrollback.write(data);
+        // A browser that receives the output answers its queries, so the shell hears this reply
+        // only when none does.
+        if (!sendOutput(session, data) && reply) proc.terminal?.write(reply);
       },
     });
 
     const session: PTYSession = {
       proc,
       peer,
-      orphanClose: new Debouncer(() => this.close(clientId), { wait: this.#orphanTimeoutMs }),
+      idleClose: new Debouncer(() => this.#end(clientId, session, false), {
+        wait: this.#idleTimeoutMs,
+      }),
       scrollback,
-      cols,
-      rows,
+      behind: false,
     };
 
     proc.exited
-      .then(() => {
-        // The browser closes on exit, so send it after the last queued output.
-        scrollback.write(new Uint8Array(), () => {
-          if (this.#sessions.get(clientId) !== session) return;
-
-          this.#sessions.delete(clientId);
-          session.orphanClose.cancel();
-          send(session, JSON.stringify({ type: "exit" } satisfies TerminalServerMessage));
-        });
-      })
+      .then(() => this.#end(clientId, session, true))
       .catch((error) => {
         console.error("[terminal] PTY exited with error:", error);
       });
 
     return session;
   }
+
+  /** Ends a live shell once, after natural exit or on close, eviction, idle or shutdown. */
+  #end(clientId: string, session: PTYSession, natural: boolean) {
+    if (this.#sessions.get(clientId) !== session) return;
+    this.#sessions.delete(clientId);
+    session.idleClose.cancel();
+    if (natural) {
+      // No drain can resync a socket once its shell is gone, so it sees the last screen now.
+      if (session.behind) resync(session);
+      send(session, { type: "exit" });
+      session.peer?.close(1000, "exit");
+    } else {
+      session.peer?.close();
+      void stopProcess(session.proc, () => {
+        session.proc.terminal?.close();
+        session.proc.kill();
+      });
+    }
+    session.peer = undefined;
+    session.scrollback.dispose();
+  }
+
+  #restartIdleTimer(clientId: string, session: PTYSession) {
+    this.#sessions.delete(clientId);
+    this.#sessions.set(clientId, session);
+    session.idleClose.maybeExecute();
+  }
 }
 
-/** Sends to the session's socket, skipping one that has fallen too far behind. */
-function send(session: PTYSession, payload: string | Uint8Array) {
+/** Shows the screen afresh on the session's socket, which then follows live output again. */
+function resync(session: PTYSession) {
+  session.behind = false;
+  send(session, { type: "ready", resumed: true });
+  send(session, session.scrollback.replay());
+}
+
+/** Sends live output unless the socket has fallen behind, and returns whether it sent. */
+function sendOutput(session: PTYSession, data: Uint8Array) {
+  session.behind ||= (session.peer?.bufferedAmount ?? 0) >= MAX_BUFFERED_BYTES;
+  return !session.behind && send(session, data);
+}
+
+function send(session: PTYSession, payload: TerminalServerMessage | Uint8Array) {
   const { peer } = session;
   try {
-    if (peer?.websocket.readyState === WebSocket.OPEN && peer.bufferedAmount < MAX_BUFFERED_BYTES) {
-      peer.send(payload);
-    }
+    if (peer?.websocket.readyState !== WebSocket.OPEN) return false;
+    peer.send(payload instanceof Uint8Array ? payload : JSON.stringify(payload));
+    return true;
   } catch (error) {
     console.error("[terminal] Error sending to socket:", error);
+    return false;
   }
 }
 

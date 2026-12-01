@@ -178,7 +178,7 @@ describe("edit notices", () => {
     spyOn(paths, "resolveWorkspaceFile").mockImplementation((file) =>
       join(directory, file.path.replace(/^\//, "")),
     );
-    const deliver = spyOn(runtime, "deliverSessionMessage").mockResolvedValue({
+    const deliver = spyOn(runtime, "deliverSystemMessage").mockResolvedValue({
       disposition: "queued",
       waitForCompletion: async () => ({ status: "completed" }),
     });
@@ -200,7 +200,14 @@ describe("edit notices", () => {
 
     jest.advanceTimersByTime(1);
     expect(deliver.mock.calls).toEqual([
-      ["owner", { systemMessage: { type: "file_edited", file } }],
+      [
+        "owner",
+        {
+          label: "Edited report.md",
+          prompt: expect.stringContaining(JSON.stringify(file)),
+          coalesceKey: "file_edited:session:owner:report.md",
+        },
+      ],
     ]);
   });
 

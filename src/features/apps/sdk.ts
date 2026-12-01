@@ -15,7 +15,6 @@ import type { WorkspaceFile, WorkspaceFileMode } from "@files/model";
 import type { AppInstance, AppShare } from "@apps/model";
 import type { Worker } from "@workers/model";
 import type {
-  Message,
   SessionCompletion,
   SessionLaunch,
   SessionLocation,
@@ -23,7 +22,7 @@ import type {
   SessionContext,
   SessionWorktree,
 } from "@sessions/model";
-import type { ContextTier, ModelConfiguration, ModelInfo } from "@providers/model";
+import type { ContextTier, Model, ModelConfiguration } from "@providers/model";
 import type { SessionActivityStatus } from "@sessions/model/activity";
 import type {
   Channel,
@@ -44,8 +43,7 @@ export type {
   ChannelState,
   ContextTier,
   ModelConfiguration,
-  ModelInfo,
-  Message,
+  Model,
   SessionCompletion,
   SessionLaunch,
   SessionLocation,
@@ -294,7 +292,7 @@ export type AppWorkspace = {
     }
   >;
   shares: AppShare[];
-  models: readonly ModelInfo[];
+  models: readonly Model[];
   defaultModel: ModelConfiguration | null;
   openSessionIds: string[];
   openFiles: WorkspaceFile[];

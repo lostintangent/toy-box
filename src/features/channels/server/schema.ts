@@ -135,4 +135,7 @@ export default [
     )
     WHERE id IN (SELECT id FROM owners);
   `,
+  `
+    ALTER TABLE channels ADD COLUMN group_name TEXT CHECK (group_name IN ('pinned', 'archived'));
+  `,
 ];

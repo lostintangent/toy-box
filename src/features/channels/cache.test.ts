@@ -20,6 +20,7 @@ const channel: ChannelCatalogEntry = {
   updatedAt: "2026-09-05T12:00:00.000Z",
   revision: 101,
   request: null,
+  group: null,
 };
 
 const message: ChannelConversationMessage = {

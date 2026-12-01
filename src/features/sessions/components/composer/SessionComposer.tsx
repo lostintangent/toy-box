@@ -9,7 +9,7 @@ import { Skeleton } from "@/shared/ui/skeleton";
 import { Composer, ComposerAction } from "@/shared/composers/Composer";
 import { useComposerDraft, type ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { promptReferences } from "../references/PromptReferences";
-import type { ModelConfiguration, ModelInfo } from "@providers/model";
+import type { Model, ModelConfiguration } from "@providers/model";
 import type { SessionArtifact, SessionState, TodoItem, UserMessage } from "../../model";
 import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
 import {
@@ -46,7 +46,7 @@ type SessionComposerCommonProps = {
   isStreaming?: boolean;
   isBusy?: boolean;
   onStop?: () => void;
-  models: ModelInfo[];
+  models: Model[];
   model?: ModelConfiguration | null;
   onModelChange?: (model: ModelConfiguration) => void;
   locationPicker?: SessionLocationPickerProps;

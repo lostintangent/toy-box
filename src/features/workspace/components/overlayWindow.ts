@@ -5,22 +5,14 @@
 // workspace root (rather than the Sessions feature) because generic layout and
 // session presentation both consume it.
 
-export const SESSION_OVERLAY_SIZE = {
-  width: 450,
-  height: 600,
-  margin: 24,
-} as const;
+const OVERLAY_WIDTH = 450;
+const OVERLAY_HEIGHT = 600;
+const OVERLAY_MARGIN = 24;
 
 // The shared overlay card shell. Each overlay layers its own positioning and
 // enter/exit animation on top of this (see SessionOverlay and HyperSession).
 export const SESSION_OVERLAY_BASE_CLASS =
   "overflow-hidden rounded-xl border bg-background shadow-xl";
-
-const {
-  width: OVERLAY_WIDTH,
-  height: OVERLAY_HEIGHT,
-  margin: OVERLAY_MARGIN,
-} = SESSION_OVERLAY_SIZE;
 
 export type OverlayPosition = {
   x: number;

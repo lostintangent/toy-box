@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { useProviders } from "@providers/useProviders";
-import type { SessionFilters } from "@sessions/components/sidebar/sessionFilters";
 import { Filter, X } from "lucide-react";
 import { Badge } from "@/shared/ui/badge";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/utils";
+import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -18,18 +18,21 @@ import { SidebarSplitButton } from "./SidebarActions";
 
 export function SidebarHeader({
   leadingSlot,
-  filter,
-  onFilterChange,
+  query,
+  onQueryChange,
   sessionCount,
 }: {
   /** The row's first item: an action that survives collapse, or a spacer holding its place. */
   leadingSlot?: ReactNode;
-  filter: SessionFilters;
-  onFilterChange: (value: SessionFilters) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
   sessionCount: number;
 }) {
   const { providers, hasModels } = useProviders();
-  const isFiltering = filter.hiddenProviders.length > 0 || !filter.showExternalSessions;
+  const [hiddenProviders, setHiddenProviders] = useLayoutPref("hiddenProviders");
+  const [showExternalSessions, setShowExternalSessions] = useLayoutPref("showExternalSessions");
+  const [showArchived, setShowArchived] = useLayoutPref("showArchived");
+  const isFiltering = hiddenProviders.length > 0 || !showExternalSessions;
 
   return (
     <div
@@ -67,14 +70,13 @@ export function SidebarHeader({
                 .map(({ id, name }) => (
                   <DropdownMenuCheckboxItem
                     key={id}
-                    checked={!filter.hiddenProviders.includes(id)}
+                    checked={!hiddenProviders.includes(id)}
                     onCheckedChange={(checked) =>
-                      onFilterChange({
-                        ...filter,
-                        hiddenProviders: checked
-                          ? filter.hiddenProviders.filter((provider) => provider !== id)
-                          : [...filter.hiddenProviders, id],
-                      })
+                      setHiddenProviders(
+                        checked
+                          ? hiddenProviders.filter((provider) => provider !== id)
+                          : [...hiddenProviders, id],
+                      )
                     }
                   >
                     {name}
@@ -83,26 +85,27 @@ export function SidebarHeader({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
-              checked={filter.showExternalSessions}
-              onCheckedChange={(checked) =>
-                onFilterChange({ ...filter, showExternalSessions: checked })
-              }
+              checked={showExternalSessions}
+              onCheckedChange={setShowExternalSessions}
             >
               Show external sessions
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={showArchived} onCheckedChange={setShowArchived}>
+              Show archived
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <Input
           disabled={!hasModels}
-          value={filter.query}
-          onChange={(e) => onFilterChange({ ...filter, query: e.target.value })}
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
           placeholder="Filter sessions"
           className="h-8 pl-8 pr-8"
         />
-        {filter.query ? (
+        {query ? (
           <button
             disabled={!hasModels}
-            onClick={() => onFilterChange({ ...filter, query: "" })}
+            onClick={() => onQueryChange("")}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             aria-label="Clear filter"
             suppressHydrationWarning

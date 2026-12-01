@@ -41,11 +41,15 @@ const workspaceLayoutSchema = z.object({
   sidebarCollapsed: z.boolean().default(false),
   terminalOpen: z.boolean().default(false),
   panels: sidebarPanelsSchema.default({}),
+  // The sidebar filter's toggles. Its query belongs to the page and isn't kept.
+  hiddenProviders: z.array(z.string()).default([]),
+  showExternalSessions: z.boolean().default(true),
+  showArchived: z.boolean().default(false),
   hyperOpen: z.boolean().default(false),
   hyperPosition: z
     .object({ x: z.number().finite(), y: z.number().finite() })
     .default(DEFAULT_HYPER_POSITION),
-  channelOverviewPinned: z.boolean().default(false),
+  channelOverviewDocked: z.boolean().default(false),
 });
 
 export type WorkspaceLayout = z.output<typeof workspaceLayoutSchema>;
@@ -74,19 +78,13 @@ export function readWorkspaceLayout(cookieHeader?: string | null): WorkspaceLayo
 }
 
 export function serializeWorkspaceLayout(layout: WorkspaceLayout): string {
-  const stored = {
-    ...(layout.sidebarWidth !== DEFAULT_SIDEBAR_WIDTH ? { sidebarWidth: layout.sidebarWidth } : {}),
-    ...(layout.terminalSize !== DEFAULT_TERMINAL_SIZE ? { terminalSize: layout.terminalSize } : {}),
-    ...(layout.sidebarCollapsed ? { sidebarCollapsed: true } : {}),
-    ...(layout.terminalOpen ? { terminalOpen: true } : {}),
-    ...(Object.values(layout.panels).some(Boolean) ? { panels: layout.panels } : {}),
-    ...(layout.hyperOpen ? { hyperOpen: true } : {}),
-    ...(layout.hyperPosition.x !== DEFAULT_HYPER_POSITION.x ||
-    layout.hyperPosition.y !== DEFAULT_HYPER_POSITION.y
-      ? { hyperPosition: layout.hyperPosition }
-      : {}),
-    ...(layout.channelOverviewPinned ? { channelOverviewPinned: true } : {}),
-  };
+  const stored = Object.fromEntries(
+    Object.entries(layout).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !==
+        JSON.stringify(DEFAULT_WORKSPACE_LAYOUT[key as keyof WorkspaceLayout]),
+    ),
+  );
 
   return `${LAYOUT_COOKIE}=${encodeURIComponent(JSON.stringify(stored))}; Path=/; Max-Age=${LAYOUT_COOKIE_MAX_AGE}; SameSite=Lax`;
 }

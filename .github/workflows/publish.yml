@@ -8,7 +8,71 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-latest, platform: darwin-arm64 }
+          - { runner: ubuntu-24.04, platform: linux-x64, cpu: x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64, cpu: arm64 }
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: canary
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          MOTION_TOKEN: ${{ secrets.MOTION_TOKEN }}
+
+      - name: Check
+        if: runner.os == 'macOS'
+        run: bun check
+
+      - name: Test
+        if: runner.os == 'macOS'
+        run: bun run test
+
+      # The binary compiles in its package's name, which is the package in-app updates install.
+      - name: Name the package for this platform
+        if: runner.os == 'Linux'
+        run: |
+          jq '.name += "-${{ matrix.platform }}" | .os = ["linux"] | .cpu = ["${{ matrix.cpu }}"] | .libc = ["glibc"]' package.json > package.tmp
+          mv package.tmp package.json
+
+      - name: Build CLI
+        run: bun run build:cli
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Pack and smoke-test the standalone executable
+        run: |
+          package_file="$(npm pack --ignore-scripts | tail -n 1)"
+          smoke_dir="$(mktemp -d)"
+          tar -xzf "$package_file" -C "$smoke_dir"
+          binary="$smoke_dir/package/toy-box"
+          test "$("$binary" --version)" = "$(jq -r .version package.json)"
+          # It must serve the web app from an empty home, and a server already on the port can't pass for it.
+          curl -s -o /dev/null http://127.0.0.1:3999/ && { echo "Port 3999 is already serving" >&2; exit 1; }
+          HOME="$smoke_dir" "$binary" --port 3999 --no-open > "$smoke_dir/server.log" 2>&1 &
+          curl -sf --retry 60 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:3999/ ||
+            { cat "$smoke_dir/server.log" >&2; exit 1; }
+          kill $! && wait $! || true
+          cp "$binary" "toy-box-${{ matrix.platform }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: |
+            toy-box-${{ matrix.platform }}
+            lostintangent-toy-box-*.tgz
+
   publish:
+    needs: build
     runs-on: macos-latest
     permissions:
       contents: write
@@ -54,47 +118,32 @@ jobs:
         with:
           registry-url: https://registry.npmjs.org
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-        env:
-          MOTION_TOKEN: ${{ secrets.MOTION_TOKEN }}
+      - uses: actions/download-artifact@v5
+        with:
+          merge-multiple: true
 
-      - name: Check
-        run: bun check
-
-      - name: Test
-        run: bun run test
-
-      - name: Build CLI
-        run: bun run build:cli
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-
-      - name: Pack and check the standalone executable
-        id: package
+      # The Linux packages publish before the main one, which marks the release as published, and
+      # skip any version already on npm, so a rerun after a partial publish finishes the release.
+      - name: Publish to npm
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          npm pack --ignore-scripts
-          package_file="lostintangent-toy-box-$RELEASE_VERSION.tgz"
-          smoke_dir="$(mktemp -d)"
-          tar -xzf "$package_file" -C "$smoke_dir"
-          built_version="$(cd "$smoke_dir" && ./package/toy-box --version)"
-          test "$built_version" = "$RELEASE_VERSION"
-          cp "$smoke_dir/package/toy-box" toy-box-darwin-arm64
-          echo "file=$package_file" >> "$GITHUB_OUTPUT"
-
-      - name: Publish to npm
-        env:
-          RELEASE_PACKAGE: ${{ steps.package.outputs.file }}
-        run: npm publish "$RELEASE_PACKAGE" --ignore-scripts
+          for package in lostintangent-toy-box-linux-*.tgz; do
+            url="$(tar -xOzf "$package" package/package.json | jq -r '"https://registry.npmjs.org/\(.name | @uri)/\(.version)"')"
+            case "$(curl -s -o /dev/null -w '%{http_code}' "$url")" in
+              200) echo "$url is already published" ;;
+              404) npm publish "$package" --ignore-scripts ;;
+              *) echo "Cannot verify $url" >&2 && exit 1 ;;
+            esac
+          done
+          npm publish "lostintangent-toy-box-$RELEASE_VERSION.tgz" --ignore-scripts
 
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          RELEASE_PACKAGE: ${{ steps.package.outputs.file }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          gh release create "$RELEASE_TAG" toy-box-darwin-arm64 "$RELEASE_PACKAGE" \
+          gh release create "$RELEASE_TAG" toy-box-* "lostintangent-toy-box-$RELEASE_VERSION.tgz" \
             --target "$GITHUB_SHA" --title "$RELEASE_TAG" \
             --notes-file "$RUNNER_TEMP/release-notes.md"

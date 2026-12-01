@@ -9,7 +9,6 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
   const channel = await new ChannelDatabase(await getStateDatabase()).getChannel(worker.channelId);
   if (!channel) throw new Error("Channel agent is incomplete.");
   const agent = channelAgentFromWorker(worker);
-  const model = agent.isLead ? channel.model : agent.model;
   return {
     // Every wake depends on these, so they never wait behind tool search.
     tools: (agent.isLead ? channelLeadTools : channelMemberTools).map((tool) => ({
@@ -19,7 +18,7 @@ export async function getChannelAgentConfiguration(worker: Extract<Worker, { typ
     directory: channel.directory,
     additionalInstructions: buildChannelAgentInstructions(agent, channel),
     disableMemory: true as const,
-    ...(model ? { model } : {}),
+    model: agent.isLead ? channel.model : agent.model,
   };
 }
 

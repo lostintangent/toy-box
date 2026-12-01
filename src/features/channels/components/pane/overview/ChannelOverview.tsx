@@ -1,30 +1,26 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
-import { Hash, MoreHorizontal, PanelRightClose, Pin, PinOff } from "lucide-react";
+import { Hash, MoreHorizontal, PanelRight, PanelRightClose, PanelRightDashed } from "lucide-react";
 import { channelCommands } from "@channels/commands";
-import { AgentEditor } from "@channels/components/agents/AgentEditor";
 import { ChannelAvatar } from "@channels/components/ChannelAvatar";
-import type { Channel, ChannelArtifact, ChannelMember, ChannelRoutine } from "@channels/model";
+import type { Channel, ChannelArtifact, ChannelRoutine } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
+import { channelQueries } from "@channels/queries";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
-import { OpenFileDialog } from "@files/components/browser/OpenFileDialog";
-import { useRevealFile } from "@files/useRevealFile";
 import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
-import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfirmationDialog";
-import { openDialog } from "@/shared/dialogs/DialogHost";
 import { PaneActions, type PaneVariant } from "@/shared/panes/PaneSlots";
 import { PANE_OVERLAY_BUTTON_CLASS, PANE_OVERLAY_ICON_CLASS } from "@/shared/panes/paneControls";
 import { Button } from "@/shared/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/shared/ui/sheet";
-import { useChannelPane } from "../ChannelPaneContext";
 import { ChannelOverviewContent } from "./ChannelOverviewContent";
 
 const OVERVIEW_WIDTH = 320;
 
-/** Closed, open over the transcript as a sheet, or pinned beside it, which the layout remembers. */
-type OverviewPresentation = "closed" | "sheet" | "pinned";
+/** Closed, open over the transcript as a sheet, or docked beside it, which the layout remembers. */
+type OverviewPresentation = "closed" | "sheet" | "docked";
 
 /** The Channel's current purpose, progress, shared work, and roster. */
 export function ChannelOverview({
@@ -38,18 +34,16 @@ export function ChannelOverview({
   artifacts: ChannelArtifact[];
   routines: ChannelRoutine[];
   variant: PaneVariant;
-  /** The pane's other actions, which precede the overview's trigger and give way to it when pinned. */
+  /** The pane's other actions, which precede the overview's trigger and give way to it when docked. */
   actions?: ReactNode;
 }) {
-  const [channelOverviewPinned, setChannelOverviewPinned] = useLayoutPref("channelOverviewPinned");
-  const revealFile = useRevealFile();
-  const { mention } = useChannelPane();
+  const [channelOverviewDocked, setChannelOverviewDocked] = useLayoutPref("channelOverviewDocked");
   const overviewRef = useRef<HTMLDivElement>(null);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
-  const canPin = variant === "normal";
-  const isPinned = canPin && channelOverviewPinned;
+  const canDock = variant === "normal";
+  const isDocked = canDock && channelOverviewDocked;
   const openLabel = `Open #${channel.name} overview`;
-  const trigger = canPin ? (
+  const trigger = canDock ? (
     <button
       type="button"
       aria-label={openLabel}
@@ -65,52 +59,32 @@ export function ChannelOverview({
   );
 
   function present(presentation: OverviewPresentation) {
-    // Only a pane that can pin remembers it, so a compact overview never changes the pin.
-    if (canPin) setChannelOverviewPinned(presentation === "pinned");
+    // Only a pane that can dock remembers it, so a compact overview never changes the dock.
+    if (canDock) setChannelOverviewDocked(presentation === "docked");
     setIsSheetOpen(presentation === "sheet");
   }
 
-  // Acting from the sheet dismisses it, while a pinned rail stays put.
+  // Acting from the sheet dismisses it, while a docked rail stays put.
   function closeSheet() {
     setIsSheetOpen(false);
   }
 
-  function openArtifact(artifact: ChannelArtifact) {
-    closeSheet();
-    revealFile(artifact.file);
-  }
-
-  function editMember(member: ChannelMember) {
-    closeSheet();
-    openDialog((dialog) => <AgentEditor {...dialog} agent={member} />);
-  }
-
-  function removeMember(member: ChannelMember) {
-    closeSheet();
-    openDialog((dialog) => (
-      <DestructiveConfirmationDialog
-        {...dialog}
-        title={`Remove ${member.name}?`}
-        description={`This removes ${member.name} from #${channel.name} and deletes their private channel session. Their messages and reactions remain attributed to Deleted agent.`}
-        confirmLabel="Remove"
-        mutation={channelMutations.removeMember(member.id)}
-      />
-    ));
-  }
-
+  // Its commands act on the catalog entry, which alone knows its group.
+  const { data: entry } = useQuery({
+    ...channelQueries.list,
+    select: ({ channels }) => channels.find(({ id }) => id === channel.id),
+  });
+  const { mutate: setGroup } = useMutation(channelMutations.setGroup());
   // The Channel's commands open dialogs, which a sheet left open would sit over.
-  const commands = channelCommands(channel).map((action) => ({
+  const commands = (
+    entry ? channelCommands(entry, (group) => setGroup({ channel: entry, group })) : []
+  ).map((action) => ({
     ...action,
     run: () => {
       closeSheet();
       return action.run();
     },
   }));
-
-  function browseDirectory() {
-    closeSheet();
-    openDialog((dialog) => <OpenFileDialog {...dialog} directory={channel.directory} />);
-  }
 
   const channelMenu = (
     <DropdownMenu>
@@ -138,22 +112,14 @@ export function ChannelOverview({
       channel={channel}
       artifacts={artifacts}
       routines={routines}
-      onArtifactOpen={openArtifact}
-      onEditMember={editMember}
-      onRemoveMember={removeMember}
-      onAddAgent={() => {
-        closeSheet();
-        mention();
-      }}
-      onBrowseDirectory={browseDirectory}
-      onPreviewOpen={closeSheet}
+      onDismiss={closeSheet}
     />
   );
 
   return (
     <>
       <PaneActions>
-        {!isPinned && (
+        {!isDocked && (
           <>
             {actions}
             <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
@@ -162,15 +128,15 @@ export function ChannelOverview({
                 ref={overviewRef}
                 initialFocus={overviewRef}
                 showCloseButton={false}
-                style={canPin ? { width: OVERVIEW_WIDTH } : undefined}
+                style={canDock ? { width: OVERVIEW_WIDTH } : undefined}
                 className="w-[92%] gap-0 overflow-hidden p-0 sm:max-w-md"
               >
                 <OverviewHeader
                   avatar={channel.avatar}
                   title={<SheetTitle>{channel.name}</SheetTitle>}
                   menu={channelMenu}
-                  canPin={canPin}
-                  isPinned={isPinned}
+                  canDock={canDock}
+                  isDocked={isDocked}
                   onPresent={present}
                 />
                 {overviewContent}
@@ -183,7 +149,7 @@ export function ChannelOverview({
       {/* Closing animates the rail. Switching to the Sheet replaces it immediately. */}
       {!isSheetOpen && (
         <AnimatePresence>
-          {isPinned && (
+          {isDocked && (
             <m.aside
               key="channel-overview"
               aria-label={`#${channel.name} overview`}
@@ -200,8 +166,8 @@ export function ChannelOverview({
                   avatar={channel.avatar}
                   title={<h2 className="font-semibold text-foreground">{channel.name}</h2>}
                   menu={channelMenu}
-                  canPin={canPin}
-                  isPinned={isPinned}
+                  canDock={canDock}
+                  isDocked={isDocked}
                   onPresent={present}
                 />
                 {overviewContent}
@@ -214,23 +180,23 @@ export function ChannelOverview({
   );
 }
 
-/** The title and actions, the same whether the overview is a sheet or pinned. */
+/** The title and actions, the same whether the overview is a sheet or docked. */
 function OverviewHeader({
   avatar,
   title,
   menu,
-  canPin,
-  isPinned,
+  canDock,
+  isDocked,
   onPresent,
 }: {
   avatar: Channel["avatar"];
   title: ReactNode;
   menu: ReactNode;
-  canPin: boolean;
-  isPinned: boolean;
+  canDock: boolean;
+  isDocked: boolean;
   onPresent: (presentation: OverviewPresentation) => void;
 }) {
-  const pinLabel = isPinned ? "Unpin overview" : "Pin overview";
+  const dockLabel = isDocked ? "Undock overview" : "Dock overview";
 
   return (
     <div className="flex items-center gap-2 border-b px-2.5 py-3">
@@ -238,17 +204,17 @@ function OverviewHeader({
       <div className="min-w-0 flex-1">{title}</div>
       <div className="flex shrink-0 items-center">
         {menu}
-        {canPin && (
+        {canDock && (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={pinLabel}
-            title={pinLabel}
-            // Unpinning keeps the overview open, as a sheet.
-            onClick={() => onPresent(isPinned ? "sheet" : "pinned")}
+            aria-label={dockLabel}
+            title={dockLabel}
+            // Undocking keeps the overview open, as a sheet.
+            onClick={() => onPresent(isDocked ? "sheet" : "docked")}
           >
-            {isPinned ? <PinOff /> : <Pin />}
+            {isDocked ? <PanelRightDashed /> : <PanelRight />}
           </Button>
         )}
         <Button
