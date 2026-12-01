@@ -15,6 +15,7 @@ export function SidebarPanel({
   count: countOverride,
   collapsible = true,
   childrenAsContent = false,
+  fillAvailableSpace = false,
   children,
 }: {
   title: string;
@@ -27,6 +28,7 @@ export function SidebarPanel({
   count?: number;
   collapsible?: boolean;
   childrenAsContent?: boolean;
+  fillAvailableSpace?: boolean;
   children: ReactNode;
 }) {
   const expanded = !collapsible || isExpanded;
@@ -34,7 +36,12 @@ export function SidebarPanel({
   const status = expanded ? undefined : PANEL_STATUSES.find(({ kind }) => activity?.[kind]);
 
   return (
-    <section className="min-w-0 overflow-hidden border-t">
+    <section
+      className={cn(
+        "min-w-0 overflow-hidden border-t",
+        fillAvailableSpace && "flex min-h-0 flex-1 flex-col",
+      )}
+    >
       <div
         className={cn(
           "flex items-center gap-2 bg-background px-3 py-2",
@@ -81,6 +88,7 @@ export function SidebarPanel({
         inert={!expanded}
         className={cn(
           "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          fillAvailableSpace && "min-h-0 flex-1",
           expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
@@ -88,6 +96,7 @@ export function SidebarPanel({
           <div
             className={cn(
               "transition-transform duration-200 ease-out motion-reduce:transition-none",
+              fillAvailableSpace && childrenAsContent && "flex h-full min-h-0 flex-col",
               expanded ? "translate-y-0" : "-translate-y-1 pointer-events-none",
             )}
           >
