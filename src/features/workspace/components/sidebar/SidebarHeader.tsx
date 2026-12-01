@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { useProviders } from "@providers/useProviders";
 import type { SessionFilters } from "@sessions/components/sidebar/sessionFilters";
 import { Filter, X } from "lucide-react";
-import { Badge } from "@/shared/ui/badge";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/utils";
 import {
@@ -20,13 +19,11 @@ export function SidebarHeader({
   leadingSlot,
   filter,
   onFilterChange,
-  sessionCount,
 }: {
   /** The row's first item: an action that survives collapse, or a spacer holding its place. */
   leadingSlot?: ReactNode;
   filter: SessionFilters;
   onFilterChange: (value: SessionFilters) => void;
-  sessionCount: number;
 }) {
   const { providers, hasModels } = useProviders();
   const isFiltering =
@@ -116,15 +113,7 @@ export function SidebarHeader({
           >
             <X className="h-4 w-4" />
           </button>
-        ) : (
-          <Badge
-            variant="count"
-            className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2"
-            suppressHydrationWarning
-          >
-            {sessionCount}
-          </Badge>
-        )}
+        ) : null}
       </div>
       <SidebarSplitButton />
     </div>

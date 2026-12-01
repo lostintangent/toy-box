@@ -12,11 +12,17 @@ import { groupSessions } from "./sessionGrouping";
 
 type SessionListProps = {
   className?: string;
+  rootClassName?: string;
   sessions: Session[];
   emptyMessage?: string;
 };
 
-export function SessionList({ className, sessions, emptyMessage }: SessionListProps) {
+export function SessionList({
+  className,
+  rootClassName = "min-h-40 flex-1",
+  sessions,
+  emptyMessage,
+}: SessionListProps) {
   const { selectRoot, isOpen } = useWorkspaceRoots();
   const { data: childrenByParent } = useQuery({
     ...sessionQueries.state,
@@ -81,7 +87,7 @@ export function SessionList({ className, sessions, emptyMessage }: SessionListPr
 
   return (
     <AnimatedSidebarList
-      rootClassName="min-h-40 flex-1"
+      rootClassName={rootClassName}
       className={className}
       emptyState={
         <p className="text-center text-muted-foreground py-8 italic">

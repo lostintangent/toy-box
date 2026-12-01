@@ -12,45 +12,59 @@ export function SidebarPanel({
   action,
   activity,
   emptyMessage,
+  count: countOverride,
+  collapsible = true,
+  childrenAsContent = false,
   children,
 }: {
   title: string;
   isExpanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  onExpandedChange?: (expanded: boolean) => void;
   action?: ReactNode;
   /** What its items are doing; while collapsed, the most pressing replaces the action. */
   activity?: { waiting?: boolean; finished?: boolean; unread?: boolean; running?: boolean };
   emptyMessage?: string;
+  count?: number;
+  collapsible?: boolean;
+  childrenAsContent?: boolean;
   children: ReactNode;
 }) {
-  const count = Children.toArray(children).length;
-  const status = isExpanded ? undefined : PANEL_STATUSES.find(({ kind }) => activity?.[kind]);
+  const expanded = !collapsible || isExpanded;
+  const count = countOverride ?? Children.toArray(children).length;
+  const status = expanded ? undefined : PANEL_STATUSES.find(({ kind }) => activity?.[kind]);
 
   return (
     <section className="min-w-0 overflow-hidden border-t">
       <div
         className={cn(
           "flex items-center gap-2 bg-background px-3 py-2",
-          isExpanded && "border-b border-border",
+          expanded && "border-b border-border",
         )}
       >
-        <button
-          type="button"
-          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${title.toLowerCase()}`}
-          aria-expanded={isExpanded}
-          onClick={() => onExpandedChange(!isExpanded)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-        >
-          <ChevronRight
-            aria-hidden
-            className={cn(
-              "size-3.5 shrink-0 text-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
-              isExpanded && "rotate-90",
-            )}
-          />
-          <span className="section-heading">{title}</span>
-          <Badge variant="count">{count}</Badge>
-        </button>
+        {collapsible ? (
+          <button
+            type="button"
+            aria-label={`${isExpanded ? "Collapse" : "Expand"} ${title.toLowerCase()}`}
+            aria-expanded={isExpanded}
+            onClick={() => onExpandedChange?.(!isExpanded)}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+          >
+            <ChevronRight
+              aria-hidden
+              className={cn(
+                "size-3.5 shrink-0 text-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
+                isExpanded && "rotate-90",
+              )}
+            />
+            <span className="section-heading">{title}</span>
+            <Badge variant="count">{count}</Badge>
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <span className="section-heading">{title}</span>
+            <Badge variant="count">{count}</Badge>
+          </div>
+        )}
 
         {status ? (
           <SidebarStatus
@@ -63,30 +77,34 @@ export function SidebarPanel({
       </div>
 
       <div
-        aria-hidden={!isExpanded}
-        inert={!isExpanded}
+        aria-hidden={!expanded}
+        inert={!expanded}
         className={cn(
           "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-          isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         )}
       >
         <div className="min-h-0 overflow-hidden">
           <div
             className={cn(
               "transition-transform duration-200 ease-out motion-reduce:transition-none",
-              isExpanded ? "translate-y-0" : "-translate-y-1 pointer-events-none",
+              expanded ? "translate-y-0" : "-translate-y-1 pointer-events-none",
             )}
           >
-            <SidebarList
-              className="h-auto max-h-56 px-3 py-2"
-              emptyState={
-                emptyMessage && (
-                  <p className="px-2 py-3 text-sm text-muted-foreground italic">{emptyMessage}</p>
-                )
-              }
-            >
-              {children}
-            </SidebarList>
+            {childrenAsContent ? (
+              children
+            ) : (
+              <SidebarList
+                className="h-auto max-h-56 px-3 py-2"
+                emptyState={
+                  emptyMessage && (
+                    <p className="px-2 py-3 text-sm text-muted-foreground italic">{emptyMessage}</p>
+                  )
+                }
+              >
+                {children}
+              </SidebarList>
+            )}
           </div>
         </div>
       </div>

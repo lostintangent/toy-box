@@ -14,13 +14,7 @@ import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { channelSidebarStatus } from "./status";
 import { ChannelRequestPreview } from "./ChannelRequestPreview";
 
-export function ChannelsPanel({
-  isExpanded,
-  onExpandedChange,
-}: {
-  isExpanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
-}) {
+export function ChannelsPanel() {
   const { selectRoot, isOpen } = useWorkspaceRoots();
   const channels = useChannels();
 
@@ -32,8 +26,8 @@ export function ChannelsPanel({
   return (
     <SidebarPanel
       title="Channels"
-      isExpanded={isExpanded}
-      onExpandedChange={onExpandedChange}
+      isExpanded
+      collapsible={false}
       activity={{
         waiting: rows.some(({ status }) => status?.kind === "waiting"),
         finished: rows.some(({ status }) => status?.kind === "finished"),

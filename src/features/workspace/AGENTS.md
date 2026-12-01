@@ -266,6 +266,9 @@ mount, seeded from the loader's cookie read and written back by its one subscrib
 never share it and each component re-renders only for the preference it reads.
 `sidebarCollapsed` is the shared visibility fact: it produces the desktop rail or reveals the
 mobile workspace, whose no-root fallback is Inbox.
+The web sidebar keeps Channels as its first, always-expanded panel. Sessions follows as a
+collapsible panel, then Apps and Automations; the `panels` cookie stores only those collapsible
+sections.
 
 [`components/layout/HyperSession.tsx`](components/layout/HyperSession.tsx) is an independent
 mini-workspace around a managed session. It has its own roots, focus, and publication graph while

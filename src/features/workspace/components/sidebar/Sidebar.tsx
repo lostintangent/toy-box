@@ -8,7 +8,7 @@ import { SidebarFooter } from "./SidebarFooter";
 import { SidebarRail } from "./SidebarRail";
 import { SidebarResizer } from "./SidebarResizer";
 import { ActionSpacer, CollapseToggle, SettingsButton } from "./SidebarActions";
-import { SessionList } from "@sessions/components/sidebar/SessionList";
+import { SessionsPanel } from "@sessions/components/sidebar/SessionsPanel";
 import { ChannelsPanel } from "@channels/components/sidebar/ChannelsPanel";
 import { sidebarPanelsSchema, type SidebarPanels } from "@workspace/model/config/layoutPrefs";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
@@ -105,15 +105,16 @@ export function Sidebar({
           leadingSlot={collapsible ? <ActionSpacer /> : undefined}
           filter={filter}
           onFilterChange={onFilterChange}
-          sessionCount={sessions.length}
         />
 
         <div className="min-h-0 min-w-0 flex flex-col bg-panel">
-          <SessionList className="px-3 py-2" sessions={sessions} emptyMessage={emptyMessage} />
+          <ChannelsPanel />
 
-          <ChannelsPanel
-            isExpanded={panels.channels ?? false}
-            onExpandedChange={(expanded) => setPanelExpanded("channels", expanded)}
+          <SessionsPanel
+            isExpanded={panels.sessions ?? false}
+            onExpandedChange={(expanded) => setPanelExpanded("sessions", expanded)}
+            sessions={sessions}
+            emptyMessage={emptyMessage}
           />
 
           <AppsPanel

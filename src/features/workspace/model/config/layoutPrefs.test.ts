@@ -34,7 +34,7 @@ describe("workspace layout", () => {
       terminalSize: 42,
       sidebarCollapsed: true,
       terminalOpen: true,
-      panels: { channels: true },
+      panels: { sessions: true, automations: true },
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
       channelOverviewPinned: true,
@@ -45,7 +45,7 @@ describe("workspace layout", () => {
       terminalSize: 42,
       sidebarCollapsed: true,
       terminalOpen: true,
-      panels: { channels: true },
+      panels: { sessions: true, automations: true },
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
       channelOverviewPinned: true,
@@ -55,11 +55,17 @@ describe("workspace layout", () => {
       terminalSize: 42,
       sidebarCollapsed: true,
       terminalOpen: true,
-      panels: { channels: true },
+      panels: { sessions: true, automations: true },
       hyperOpen: true,
       hyperPosition: { x: 120, y: 80 },
       channelOverviewPinned: true,
     });
+  });
+
+  test("ignores the former Channels expansion preference", () => {
+    expect(
+      readWorkspaceLayout(cookieFor({ panels: { channels: true, apps: true } })).panels,
+    ).toEqual({ apps: true });
   });
 
   test("validates stored layout and clamps dimensions", () => {

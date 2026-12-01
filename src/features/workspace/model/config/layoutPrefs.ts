@@ -28,7 +28,7 @@ function clampTerminalSize(value: number): number {
 
 /** The sidebar's collapsible panels in their sidebar order, each present only while expanded. */
 export const sidebarPanelsSchema = z.object({
-  channels: z.literal(true).optional(),
+  sessions: z.literal(true).optional(),
   apps: z.literal(true).optional(),
   automations: z.literal(true).optional(),
 });
