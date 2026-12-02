@@ -6,18 +6,28 @@ import startWorkspace from "./startup";
 import { computerName } from "./state/environment";
 import { servePeer, setPeers, toyBoxServer } from "./testFixtures";
 
-const toyBox = "node_modules/@lostintangent/toy-box/toy-box";
+// The binary runs from the platform package installed with `@lostintangent/toy-box`, which npm and
+// Vite+ nest inside it, and bun and pnpm place beside it.
+const platformPackage = `toy-box-${process.platform}-${process.arch}`;
+const toyBox = `node_modules/@lostintangent/${platformPackage}/toy-box`;
+const nestedToyBox = `node_modules/@lostintangent/toy-box/${toyBox}`;
 
 // Paths taken from real installs and one-off runs of each package manager.
 test.each([
-  [`/Users/me/.vite-plus/packages/@lostintangent/toy-box/e46308d8/lib/${toyBox}`, "vp install -g"],
-  [`/Users/me/.bun/install/global/${toyBox}`, "bun add -g --no-cache"],
-  [`/Users/me/Library/pnpm/global/5/.pnpm/@lostintangent+toy-box@0.3.8/${toyBox}`, "pnpm add -g"],
   [
-    `/Users/me/Library/pnpm/store/v11/links/@lostintangent/toy-box/0.3.8/83db/${toyBox}`,
+    `/Users/me/.vite-plus/packages/@lostintangent/toy-box/e46308d8/lib/${nestedToyBox}`,
+    "vp install -g",
+  ],
+  [`/Users/me/.bun/install/global/${toyBox}`, "bun add -g --no-cache"],
+  [
+    `/Users/me/Library/pnpm/global/5/.pnpm/@lostintangent+${platformPackage}@0.3.8/${toyBox}`,
     "pnpm add -g",
   ],
-  [`/opt/homebrew/lib/${toyBox}`, "npm install -g"],
+  [
+    `/Users/me/Library/pnpm/store/v11/links/@lostintangent/${platformPackage}/0.3.8/83db/${toyBox}`,
+    "pnpm add -g",
+  ],
+  [`/opt/homebrew/lib/${nestedToyBox}`, "npm install -g"],
 ])("%s updates with %s", (execPath, command) => {
   expect(updateCommand(execPath)).toBe(`${command} @lostintangent/toy-box@latest`);
 });
@@ -25,7 +35,7 @@ test.each([
 test.each([
   "/Users/me/.bun/bin/bun",
   "/opt/homebrew/lib/node_modules/bun/bin/bun.exe",
-  `/Users/me/Library/Caches/pnpm/dlx/5b40/1a1c/node_modules/.pnpm/@lostintangent+toy-box@0.3.8/${toyBox}`,
+  `/Users/me/Library/Caches/pnpm/dlx/5b40/1a1c/node_modules/.pnpm/@lostintangent+${platformPackage}@0.3.8/${toyBox}`,
   `/Users/me/.bun/install/cache/.bunx-501/@lostintangent/toy-box@latest/${toyBox}`,
   `/Users/me/.npm/_npx/9f2a/${toyBox}`,
   `/Users/me/code/app/${toyBox}`,

@@ -17,8 +17,10 @@ import { computerName } from "./state/environment";
 import { updateSettings } from "./state";
 import { getSettings } from "./state/settings";
 
-// The command package managers put on PATH, and the file in this package it runs.
+// The command package managers put on PATH, and the binary of the same name it runs from the
+// platform package installed with this one, such as `@lostintangent/toy-box-darwin-arm64`.
 const [[commandName, binaryFile]] = Object.entries(bin);
+const platformPackage = `${name}-${process.platform}-${process.arch}`;
 
 // Global installs, matched by where each package manager keeps them rather than its
 // home folder's name, so `bun dev`, npx and bunx runs, and downloaded binaries match
@@ -32,7 +34,7 @@ const packageManagers = [
 
 /** The command that updates the Toy Box binary at `execPath`, or nothing when no package manager owns it. */
 export function updateCommand(execPath: string): string | undefined {
-  if (!execPath.endsWith(`/node_modules/${name}/${binaryFile}`)) return;
+  if (!execPath.endsWith(`/node_modules/${platformPackage}/${binaryFile}`)) return;
 
   const manager = packageManagers.find(({ layouts }) =>
     layouts.some((layout) => execPath.includes(layout)),

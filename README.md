@@ -40,13 +40,7 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
    - [GitHub Copilot CLI](https://github.com/github/copilot)
    - [Codex CLI](https://developers.openai.com/codex/cli/)
    - [Claude Code](https://code.claude.com/docs/en/setup)
-1. Install Toy Box with your platform's package (or `bun ...`, etc.):
-
-   | Platform              | Install command                                     |
-   | --------------------- | --------------------------------------------------- |
-   | macOS (Apple silicon) | `npm install -g @lostintangent/toy-box`             |
-   | Linux or WSL2 (x64)   | `npm install -g @lostintangent/toy-box-linux-x64`   |
-   | Linux or WSL2 (Arm64) | `npm install -g @lostintangent/toy-box-linux-arm64` |
+1. Install Toy Box: `npm install -g @lostintangent/toy-box` (or `bun add -g`, etc.). It runs on Apple silicon Macs, and on Linux or WSL2 with x64 or Arm64.
 
    Linux needs a glibc distribution, such as Ubuntu, Debian, or Fedora. WSL2 support is in preview. Keep your WSL projects in the Linux filesystem rather than under `/mnt/c`, where edits made from Windows don't reach Toy Box's live file views. On WSL2, open `http://localhost:3000` in a Windows browser, and install Tailscale on Windows and run `tailscale serve` (below) there rather than inside WSL.
 

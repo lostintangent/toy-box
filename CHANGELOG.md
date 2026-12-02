@@ -1,40 +1,30 @@
 ## 📅 v0.4.11 (12/02/26)
 
+- Toy Box now runs on Linux and WSL2 (x64 and ARM64), by installing the existing `@lostintangent/toy-box` NPM package. All Toy Box features are supported across platforms except for screen sharing, which is currently macOS only (Linux/Windows is coming soon)
 - You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel.
 
 ## 📅 v0.4.10 (11/30/26)
 
-- Toy Box now runs on Linux and WSL2 (preview), from its own `@lostintangent/toy-box-linux-x64` and `-linux-arm64` packages.
 - Sessions and channels can now be pinned or archived from their menus and the command palette, and every client sees the change right away.
-- The web client's sidebar filters now persist across reloads.
-- Channel messages can now carry videos as well as images, up to 20 MB each, from the web and the Mac and iPhone apps.
+- Channel messages can now carry videos as well as images, up to 20 MB each, from the web and the macOS/iOS apps.
 - The terminal keeps its screen on the server with Thrush 0.7.1's emulator, so reloading, reconnecting or switching devices restores exactly what was showing.
 - A terminal that falls behind catches up with a fresh screen, and a detached shell lives 30 minutes past its last output.
-- Channel members keep the model they were created with, so changing the workspace default no longer switches them.
-- Renaming an idle Claude or Codex session no longer starts its CLI.
-- The Mac and iPhone apps can update a provider through `POST /api/v1/providers/:id/update`.
-- The Inbox shows the directory it actually uses, and a brief's contents open on hover and pin on click.
 - Channel requests now show attachments when the lead adds them.
+- Channel members keep the model they were created with, so changing the workspace default no longer switches them.
+- The macOS and iOS apps can now update model providers and view your subscription usage.
 - File/artifact links in channel messages can now open the respective artifact on click
-- The automation schedule editor now opens more cron expressions, such as weekday ranges, in its Daily and Interval modes.
 
 ## 📅 v0.4.9 (11/17/26)
 
 - Channels now allow agents to run background commands and then wait on them. This provides a more deterministic and efficient means of waiting on things like CI, deployments, eval runs, etc.
 - Channels now display when a team member is waiting with a wake time.
-- A team member waiting on a background command now shows a terminal icon instead, with the command in its tooltip.
 - Channel agents now end their turn the moment they finish, instead of spending another model call afterwards.
 - Channel leads now retire done tasks when the next batch of work begins, and a top-level task that isn't done carries over whole, done subtasks included.
 - A channel member's role now describes its part in the team, including which teammates it takes work from and hands work to, and a new member writes it from its first real request instead of at onboarding.
-- Relative paths in channel tools now resolve in the folder the agent's provider actually runs in.
 - Every delete confirmation now closes the moment you confirm. Sessions, automations, inbox entries and apps disappear right away and come back if the delete fails.
 - A session without a folder now runs in its own artifacts folder, and a session resumes in the folder its history ran in, including your home folder.
-- Stopping or deleting a session now waits at most 5 seconds for its provider, and a provider that never confirms is disconnected, so the next message starts on a fresh connection.
 - Streaming into a long session now does far less work per update, and file edits are parsed faster.
-- A worker that fails to start no longer deletes an existing session that has the same ID.
 - Settings now shows why a provider failed to load or is signed out, and a failed provider stays failed until you update it or restart the server instead of retrying on every load.
-- Settings now reads Copilot's version from the build the server actually launches.
-- Videos in the attachment viewer can now be closed by clicking around them, like images.
 - A screen viewer's first frame now arrives at its own size, including on a phone and after a reconnect, and the screen picker's thumbnails load as JPEGs.
 
 ## 📅 v0.4.8 (11/16/26)

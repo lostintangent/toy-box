@@ -15,8 +15,11 @@ server builds, with TanStack Start deciding what belongs to each, and Nitro's `b
 server into one runnable entry. `bun run build:cli` then has `Bun.build()` follow the launcher's
 import of that entry and pack it with the browser assets, the app type library, Screens' helper on
 macOS, and the Bun runtime into one `toy-box` file. The binary reads nothing from `.output` or
-`node_modules` on disk. The npm package ships only that file, built on each platform it targets, so
-a new platform extends the build matrix rather than the model.
+`node_modules` on disk. Each platform's binary ships alone in its own npm package, such as
+`@lostintangent/toy-box-linux-x64`, renamed only after the build so the binary still updates the
+main package by name. The main package, `@lostintangent/toy-box`, lists them all as optional
+dependencies, so a package manager installs only its platform's, and its `toy-box` command
+(`toy-box.sh`) execs whichever one it finds in place. A new platform extends only the build matrix.
 
 ## Socket gateway
 

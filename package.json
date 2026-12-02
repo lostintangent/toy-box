@@ -13,10 +13,8 @@
     "toy-box"
   ],
   "os": [
-    "darwin"
-  ],
-  "cpu": [
-    "arm64"
+    "darwin",
+    "linux"
   ],
   "type": "module",
   "publishConfig": {
