@@ -1,3 +1,7 @@
+## 📅 v0.4.11 (12/02/26)
+
+- You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel.
+
 ## 📅 v0.4.10 (11/30/26)
 
 - Toy Box now runs on Linux and WSL2 (preview), from its own `@lostintangent/toy-box-linux-x64` and `-linux-arm64` packages.

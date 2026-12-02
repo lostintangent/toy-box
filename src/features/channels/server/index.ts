@@ -3,7 +3,6 @@ import type {
   Channel,
   ChannelAgentStatus,
   ChannelCatalogEntry,
-  ChannelList,
   ChannelMember,
   ChannelMessage,
   ChannelActor,
@@ -48,7 +47,7 @@ import { runWakeCommand, wakeCommandOutput } from "./wakeCommands";
 
 const CHANNEL_MESSAGE_LIMIT = 100;
 
-export async function listChannels(): Promise<ChannelList> {
+export async function listChannels() {
   return new ChannelDatabase(await getStateDatabase()).listChannels();
 }
 

@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { ChannelCatalogEntry, ChannelList, ChannelMessage } from "@channels/model";
+import type { ChannelCatalogEntry, ChannelMessage } from "@channels/model";
 import {
   bookmarkChannelMessageInputSchema,
   channelIdentitySchema,
@@ -14,7 +14,7 @@ import {
   updateChannelMemberInputSchema,
 } from "@channels/model";
 import * as channels from ".";
-export const listChannels = createServerFn({ method: "GET" }).handler((): Promise<ChannelList> =>
+export const listChannels = createServerFn({ method: "GET" }).handler(() =>
   channels.listChannels(),
 );
 

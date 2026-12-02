@@ -1,3 +1,4 @@
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { AutomationPanel } from "@automations/components/AutomationPanel";
 import { cn } from "@/shared/utils";
 import type { Session } from "@sessions/model";
@@ -8,7 +9,8 @@ import { SidebarRail } from "./SidebarRail";
 import { SidebarResizer } from "./SidebarResizer";
 import { ActionSpacer, CollapseToggle, SettingsButton } from "./SidebarActions";
 import { SessionList } from "@sessions/components/sidebar/SessionList";
-import { ChannelsPanel } from "@channels/components/sidebar/ChannelsPanel";
+import { ChannelList } from "@channels/components/sidebar/ChannelList";
+import { channelQueries } from "@channels/queries";
 import { sidebarPanelsSchema, type SidebarPanels } from "@workspace/model/config/layoutPrefs";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 
@@ -67,12 +69,40 @@ export function Sidebar({
   const [isCollapsed] = useLayoutPref("sidebarCollapsed");
   const collapsed = !!collapsible && isCollapsed;
   const [showArchived] = useLayoutPref("showArchived");
+  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const { data: channelCount } = useSuspenseQuery({
+    ...channelQueries.list,
+    select: ({ channels }) => channels.filter(({ group }) => group !== "archived").length,
+  });
 
   // A sidebar that can't collapse fills a phone's screen, so it expands one panel at a time.
   const [expandedPanels, setExpandedPanels] = useLayoutPref("panels");
-  const panels = collapsible ? expandedPanels : firstPanel(expandedPanels);
-  const setPanelExpanded = (panel: keyof SidebarPanels, expanded: boolean) =>
-    setExpandedPanels({ ...(collapsible && expandedPanels), [panel]: expanded || undefined });
+  const panels = collapsible
+    ? expandedPanels
+    : firstPanel({ ...expandedPanels, [primaryEntity]: undefined });
+  const panel = (key: keyof SidebarPanels) => ({
+    isExpanded: panels[key] ?? false,
+    onExpandedChange: (expanded: boolean) =>
+      setExpandedPanels({ ...(collapsible && expandedPanels), [key]: expanded || undefined }),
+  });
+
+  // The primary entity's list fills the sidebar under the header's filter, and the other leads
+  // the panels.
+  const sessionsArePrimary = primaryEntity === "sessions";
+  const sessionList = (
+    <SessionList
+      sessions={sessions}
+      emptyMessage={emptyMessage}
+      showArchived={showArchived}
+      panel={sessionsArePrimary ? undefined : panel("sessions")}
+    />
+  );
+  const channelList = (
+    <ChannelList
+      showArchived={showArchived}
+      {...(sessionsArePrimary ? { panel: panel("channels") } : { query })}
+    />
+  );
 
   /*
     The sidebar clips its two layouts; it is never a scroll port. `clip` rather
@@ -105,33 +135,18 @@ export function Sidebar({
           leadingSlot={collapsible ? <ActionSpacer /> : undefined}
           query={query}
           onQueryChange={onQueryChange}
-          sessionCount={sessions.filter(({ group }) => group !== "archived").length}
+          count={
+            sessionsArePrimary
+              ? sessions.filter(({ group }) => group !== "archived").length
+              : channelCount
+          }
         />
 
         <div className="min-h-0 min-w-0 flex flex-col bg-panel">
-          <SessionList
-            className="px-3 py-2"
-            sessions={sessions}
-            emptyMessage={emptyMessage}
-            showArchived={showArchived}
-          />
-
-          <ChannelsPanel
-            isExpanded={panels.channels ?? false}
-            onExpandedChange={(expanded) => setPanelExpanded("channels", expanded)}
-            showArchived={showArchived}
-          />
-
-          <AppsPanel
-            isExpanded={panels.apps ?? false}
-            onExpandedChange={(expanded) => setPanelExpanded("apps", expanded)}
-            onAppOpenInHyper={onAppOpenInHyper}
-          />
-
-          <AutomationPanel
-            isExpanded={panels.automations ?? false}
-            onExpandedChange={(expanded) => setPanelExpanded("automations", expanded)}
-          />
+          {sessionsArePrimary ? sessionList : channelList}
+          {sessionsArePrimary ? channelList : sessionList}
+          <AppsPanel {...panel("apps")} onAppOpenInHyper={onAppOpenInHyper} />
+          <AutomationPanel {...panel("automations")} />
         </div>
 
         <SidebarFooter leadingSlot={collapsible ? <ActionSpacer /> : <SettingsButton />} />

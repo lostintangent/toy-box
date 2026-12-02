@@ -20,6 +20,7 @@ import { ScreenBrowserDialog } from "@screens/client/ScreenBrowserDialog";
 import { ALTERNATE_SHORTCUT, type Command } from "@/shared/commands/command";
 import { openDialog } from "@/shared/dialogs/DialogHost";
 import { SettingsDialog } from "./components/sidebar/SettingsDialog";
+import type { WorkspaceLayout } from "./model/config/layoutPrefs";
 
 export type SessionCreationOptions = {
   addToWorkspace?: boolean;
@@ -27,6 +28,12 @@ export type SessionCreationOptions = {
 };
 
 type Toggle = { isOpen: boolean; toggle: () => void };
+
+/** The command that creates each primary entity, which Ctrl+N and the sidebar's "+" run. */
+export const PRIMARY_CREATE_COMMANDS = {
+  sessions: "session.create",
+  channels: "channel.create",
+} as const satisfies Record<WorkspaceLayout["primaryEntity"], string>;
 
 /**
  * The workbench's commands: creating work and showing its surfaces. The route that owns their state
@@ -40,6 +47,7 @@ export function workspaceCommands({
   inbox,
   hasModels,
   restartPending,
+  primaryEntity,
   createSession,
 }: {
   togglePalette: () => void;
@@ -51,10 +59,13 @@ export function workspaceCommands({
   hasModels: boolean;
   /** A newer release is installed, so restarting would update this server. */
   restartPending: boolean;
+  primaryEntity: WorkspaceLayout["primaryEntity"];
   createSession: (options?: SessionCreationOptions) => void;
 }): Command[] {
   const createArtifact = (path: string, content = "") =>
     createSession({ artifact: { path, content } });
+  const createShortcut = (id: string) =>
+    id === PRIMARY_CREATE_COMMANDS[primaryEntity] ? ("Control+N" as const) : undefined;
 
   return [
     {
@@ -70,7 +81,7 @@ export function workspaceCommands({
       title: "New session",
       group: "Create",
       icon: Plus,
-      shortcut: "Control+N",
+      shortcut: createShortcut("session.create"),
       disabled: !hasModels,
       actions: [
         {
@@ -117,6 +128,7 @@ export function workspaceCommands({
       title: "New channel",
       group: "Create",
       icon: Hash,
+      shortcut: createShortcut("channel.create"),
       disabled: !hasModels,
       run: () => openDialog(ChannelDialog),
     },

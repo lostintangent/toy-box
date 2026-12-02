@@ -11,6 +11,8 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
@@ -20,18 +22,20 @@ export function SidebarHeader({
   leadingSlot,
   query,
   onQueryChange,
-  sessionCount,
+  count,
 }: {
   /** The row's first item: an action that survives collapse, or a spacer holding its place. */
   leadingSlot?: ReactNode;
   query: string;
   onQueryChange: (query: string) => void;
-  sessionCount: number;
+  /** How many of the primary entity there are, outside Archived. */
+  count: number;
 }) {
   const { providers, hasModels } = useProviders();
   const [hiddenProviders, setHiddenProviders] = useLayoutPref("hiddenProviders");
   const [showExternalSessions, setShowExternalSessions] = useLayoutPref("showExternalSessions");
   const [showArchived, setShowArchived] = useLayoutPref("showArchived");
+  const [primaryEntity, setPrimaryEntity] = useLayoutPref("primaryEntity");
   const isFiltering = hiddenProviders.length > 0 || !showExternalSessions;
 
   return (
@@ -61,6 +65,14 @@ export function SidebarHeader({
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
+            <DropdownMenuRadioGroup value={primaryEntity} onValueChange={setPrimaryEntity}>
+              <DropdownMenuLabel className="text-xs text-muted-foreground">
+                Primary Panel
+              </DropdownMenuLabel>
+              <DropdownMenuRadioItem value="sessions">Sessions</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="channels">Channels</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuLabel className="text-xs text-muted-foreground">
                 Model Providers
@@ -99,7 +111,7 @@ export function SidebarHeader({
           disabled={!hasModels}
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Filter sessions"
+          placeholder={`Filter ${primaryEntity}`}
           className="h-8 pl-8 pr-8"
         />
         {query ? (
@@ -118,7 +130,7 @@ export function SidebarHeader({
             className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2"
             suppressHydrationWarning
           >
-            {sessionCount}
+            {count}
           </Badge>
         )}
       </div>

@@ -26,8 +26,10 @@ function clampTerminalSize(value: number): number {
   return Math.min(TERMINAL_MAX_SIZE, Math.max(TERMINAL_MIN_SIZE, value));
 }
 
-/** The sidebar's collapsible panels in their sidebar order, each present only while expanded. */
+/** The sidebar's collapsible panels in their sidebar order, each present only while expanded.
+ *  Sessions and Channels are a panel only while the other is the primary entity. */
 export const sidebarPanelsSchema = z.object({
+  sessions: z.literal(true).optional(),
   channels: z.literal(true).optional(),
   apps: z.literal(true).optional(),
   automations: z.literal(true).optional(),
@@ -40,6 +42,8 @@ const workspaceLayoutSchema = z.object({
   terminalSize: z.number().finite().transform(clampTerminalSize).default(DEFAULT_TERMINAL_SIZE),
   sidebarCollapsed: z.boolean().default(false),
   terminalOpen: z.boolean().default(false),
+  /** The entity whose list fills the sidebar and its header's filter, count, and create action. */
+  primaryEntity: z.enum(["sessions", "channels"]).default("sessions"),
   panels: sidebarPanelsSchema.default({}),
   // The sidebar filter's toggles. Its query belongs to the page and isn't kept.
   hiddenProviders: z.array(z.string()).default([]),

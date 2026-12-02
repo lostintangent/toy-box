@@ -1,12 +1,12 @@
 import type { WorkspaceEvents } from "@workspace/model/events";
-import type { ChannelList } from ".";
+import type { ChannelCatalog } from ".";
 
 /** The catalog's transition function for every client. Channels stay newest first, and members
  *  carry only their identity. */
-export function reduceChannelList(
-  list: ChannelList,
+export function reduceChannelCatalog(
+  list: Pick<ChannelCatalog, "channels" | "members">,
   event: WorkspaceEvents["channels"],
-): ChannelList {
+): Pick<ChannelCatalog, "channels" | "members"> {
   switch (event.type) {
     case "channel.upserted": {
       const channels = list.channels.filter(({ id }) => id !== event.channel.id);

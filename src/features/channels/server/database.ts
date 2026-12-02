@@ -20,7 +20,7 @@ import {
   type ChannelMemberChanges,
   type ChannelAgentStatus,
   type ChannelArtifact,
-  type ChannelList,
+  type ChannelCatalog,
   channelMemberIdentity,
   type ChannelMember,
   type ChannelMessage,
@@ -83,7 +83,7 @@ export class ChannelDatabase {
   constructor(private readonly db: Bun.SQL) {}
 
   /** Each entry's request is read in the same instant as the cursor that points at it. */
-  async listChannels(): Promise<ChannelList> {
+  async listChannels(): Promise<Pick<ChannelCatalog, "channels" | "members">> {
     const [rows, requests, workers] = await inStateTransaction(this.db, (db) =>
       Promise.all([
         readChannelRows(db),

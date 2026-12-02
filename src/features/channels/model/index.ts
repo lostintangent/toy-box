@@ -99,13 +99,11 @@ export type ChannelCatalogEntry = Omit<Channel, "tasks"> & {
   group: EntityGroup;
 };
 
-export type ChannelList = {
+/** The catalog as JSON, which its event stream opens with. The browser reads only its channels and
+ *  members, since it shares the lead's profile and reads Session activity itself. */
+export type ChannelCatalog = {
   channels: ChannelCatalogEntry[];
   members: Pick<ChannelMember, "id" | "channelId" | "name" | "avatar">[];
-};
-
-/** The catalog as JSON, which its event stream opens with. */
-export type ChannelCatalog = ChannelList & {
   lead: typeof CHANNEL_LEAD_PROFILE;
   /** Lead and member IDs whose Sessions are running. */
   working: string[];
@@ -116,7 +114,7 @@ declare module "@workspace/model/events" {
     channels:
       | { type: "channel.upserted"; channel: ChannelCatalogEntry }
       | { type: "channel.deleted"; channelId: string }
-      | { type: "channel.member.upserted"; member: ChannelList["members"][number] }
+      | { type: "channel.member.upserted"; member: ChannelCatalog["members"][number] }
       | { type: "channel.member.deleted"; channelId: string; agentId: string };
   }
 }
@@ -137,7 +135,7 @@ export function channelMemberIdentity({
   channelId,
   name,
   avatar,
-}: ChannelMember): ChannelList["members"][number] {
+}: ChannelMember): ChannelCatalog["members"][number] {
   return { id, channelId, name, ...(avatar ? { avatar } : {}) };
 }
 

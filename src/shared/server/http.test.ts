@@ -28,6 +28,22 @@ test("a refusal answers in its own words, with 404 for a missing thing and 422 o
   expect(await refused.json()).toEqual({ error: "No package manager owns this install." });
 });
 
+test("a refusal from another bundle's copy of this module answers the same", async () => {
+  // A built server loads this module once per bundle, and either copy can throw what the other answers.
+  const specifier = "./http.ts?another-bundle";
+  const copy: typeof import("./http") = await import(specifier);
+
+  const missing = await respond("read the screen", async () => {
+    throw new copy.NotFoundError("Screen");
+  });
+  expect(missing.status).toBe(404);
+
+  const refused = await respond("list screens", async () => {
+    throw new copy.RefusalError("Screens need an Apple silicon Mac.");
+  });
+  expect(refused.status).toBe(422);
+});
+
 test("any other failure answers a generic 500 naming the action", async () => {
   const log = spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => log.mockRestore());

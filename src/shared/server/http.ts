@@ -4,11 +4,19 @@
 import type { ServerRequest } from "nitro/types";
 import type { z } from "zod";
 
+// A built server loads this module once per bundle, so a refusal is recognized by the status it
+// carries under a registered symbol, which either copy reads, rather than by its class.
+const STATUS = Symbol.for("toy-box.refusal-status");
+
 /** A request the server declines for a reason its caller can show. Answers 422. */
-export class RefusalError extends Error {}
+export class RefusalError extends Error {
+  readonly [STATUS]: number = 422;
+}
 
 /** A request naming something that doesn't exist. Answers 404. */
 export class NotFoundError extends RefusalError {
+  override readonly [STATUS] = 404;
+
   constructor(noun: string) {
     super(`${noun} not found.`);
   }
@@ -25,9 +33,8 @@ export async function respond(action: string, run: () => unknown): Promise<Respo
     return Response.json(value, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Response) return error;
-    if (error instanceof RefusalError) {
-      const status = error instanceof NotFoundError ? 404 : 422;
-      return Response.json({ error: error.message }, { status });
+    if (error instanceof Error && STATUS in error) {
+      return Response.json({ error: error.message }, { status: error[STATUS] as number });
     }
     console.error(`Failed to ${action}:`, error);
     return Response.json({ error: `Unable to ${action}.` }, { status: 500 });

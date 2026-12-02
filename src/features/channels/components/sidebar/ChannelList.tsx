@@ -9,7 +9,7 @@ import { useChannels } from "@channels/useChannels";
 import { CommandButton } from "@/shared/commands/CommandButton";
 import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
 import { groupEntities } from "@/shared/entityGroup";
-import { SidebarListHeading } from "@/shared/sidebar/SidebarList";
+import { SidebarList, SidebarListHeading } from "@/shared/sidebar/SidebarList";
 import { SidebarListItem } from "@/shared/sidebar/SidebarListItem";
 import { SidebarPanel } from "@/shared/sidebar/SidebarPanel";
 import { RelativeTime } from "@/shared/ui/relative-time";
@@ -18,18 +18,21 @@ import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { channelSidebarStatus } from "./status";
 import { ChannelRequestPreview } from "./ChannelRequestPreview";
 
-export function ChannelsPanel({
-  isExpanded,
-  onExpandedChange,
+export function ChannelList({
   showArchived,
+  query = "",
+  panel,
 }: {
-  isExpanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
   showArchived: boolean;
+  /** Narrows the channels by name, keeping pins, while Channels is the sidebar's primary entity. */
+  query?: string;
+  /** Lists the channels in a collapsible panel, while Sessions is the sidebar's primary entity. */
+  panel?: { isExpanded: boolean; onExpandedChange: (expanded: boolean) => void };
 }) {
   const { selectRoot, isOpen } = useWorkspaceRoots();
   const channels = useChannels();
   const { mutate: setGroup } = useMutation(channelMutations.setGroup());
+  const match = query.trim().toLowerCase();
 
   const rows = channels.map((entry) => {
     const attention = channelAttention(entry.channel, isOpen(createChannelPane(entry.channel.id)));
@@ -80,11 +83,23 @@ export function ChannelsPanel({
     );
   }
 
-  return (
+  const list = groupEntities(
+    rows.filter(
+      ({ channel, group }) => group === "pinned" || channel.name.toLowerCase().includes(match),
+    ),
+    { showArchived, groupRest: (rest) => [{ title: "Recent", entities: rest }] },
+  ).flatMap(({ title, entities }) => [
+    title && <SidebarListHeading key={`section:${title}`} title={title} count={entities.length} />,
+    ...entities.map(renderRow),
+  ]);
+  const empty = match
+    ? "No channels match your filter"
+    : "Channels keep a team of agents working together.";
+
+  return panel ? (
     <SidebarPanel
+      {...panel}
       title="Channels"
-      isExpanded={isExpanded}
-      onExpandedChange={onExpandedChange}
       activity={{
         waiting: rows.some(({ status }) => status?.kind === "waiting"),
         finished: rows.some(({ status }) => status?.kind === "finished"),
@@ -96,18 +111,18 @@ export function ChannelsPanel({
           <Plus className="h-4 w-4" />
         </CommandButton>
       }
-      emptyMessage="Channels keep a team of agents working together."
+      emptyMessage={empty}
       count={rows.filter(({ group }) => group !== "archived").length}
     >
-      {groupEntities(rows, {
-        showArchived,
-        groupRest: (rest) => [{ title: "Recent", entities: rest }],
-      }).flatMap(({ title, entities }) => [
-        title && (
-          <SidebarListHeading key={`section:${title}`} title={title} count={entities.length} />
-        ),
-        ...entities.map(renderRow),
-      ])}
+      {list}
     </SidebarPanel>
+  ) : (
+    <SidebarList
+      rootClassName="min-h-40 flex-1"
+      className="px-3 py-2"
+      emptyState={<p className="text-center text-muted-foreground py-8 italic">{empty}</p>}
+    >
+      {list}
+    </SidebarList>
   );
 }

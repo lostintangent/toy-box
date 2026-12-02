@@ -24,6 +24,8 @@ import { Toggle } from "@/shared/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { useSessionActivity } from "@sessions/useSessionActivity";
 import { useRestartPending, useWorkspaceSelector } from "@workspace/hooks/state";
+import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
+import { PRIMARY_CREATE_COMMANDS } from "@workspace/commands";
 import { cn } from "@/shared/utils";
 
 /** The box every sidebar action occupies, which is also what the rail is one of across. */
@@ -130,19 +132,23 @@ function SidebarCreationMenu({
         <DropdownMenuSeparator />
         <CommandMenuItem command="automation.create" />
         <CommandMenuItem command="channel.create" />
+        <CommandMenuItem command="session.create" />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
+/** Creates the primary entity, with every other creation one click away. */
 export function SidebarSplitButton({ variant = "header" }: { variant?: SidebarCreationVariant }) {
-  const disabled = useCommand("session.create")?.disabled ?? true;
+  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const command = PRIMARY_CREATE_COMMANDS[primaryEntity];
+  const disabled = useCommand(command)?.disabled ?? true;
   const rail = variant === "rail";
 
   return (
     <div className={cn("flex", rail && "group/create relative shrink-0")}>
       <SidebarAction
-        command="session.create"
+        command={command}
         variant="accent"
         className={cn(
           !rail && "size-7 rounded-r-none",

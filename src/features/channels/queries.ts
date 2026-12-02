@@ -9,7 +9,7 @@ import {
 import { listChannels } from "@channels/server/functions";
 import { reducedQuery } from "@/shared/query";
 import { EventStreamError } from "@/shared/sse";
-import { reduceChannelList } from "./model/catalog";
+import { reduceChannelCatalog } from "./model/catalog";
 import { streamChannel } from "./stream";
 
 /** Browser arrival is distinct from cached content and from later live updates. It's captured
@@ -23,7 +23,7 @@ export const channelQueries = {
   list: reducedQuery({
     queryKey: ["channels", "list"],
     fetch: ({ signal }) => listChannels({ signal }),
-    reduce: reduceChannelList,
+    reduce: reduceChannelCatalog,
   }),
   detail: (channelId: string) =>
     queryOptions({
