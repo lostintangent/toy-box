@@ -1,4 +1,10 @@
-## 📅 v0.4.11 (12/02/26)
+## 📅 v0.4.12 (12/02/26)
+
+- Linux now supports screen sharing, which allows you to run Toy Box on a headless cloud VM and/or WSL and peek at what your agents are up to.
+- Channel members can now search across channel history, which allows the channel to act as a source of long-term memory, in addition to the short-term memory of the member's private session + channel metadata (purpose, tasks, artifacts, roster status).
+- Toy Box terminals no longer behave differently based on how you launched the Toy Box server (e.g. because we drop the `TERM_PROGRAM` env vars).
+
+## 📅 v0.4.11 (12/01/26)
 
 - Toy Box now runs on Linux and WSL2 (x64 and ARM64), by installing the existing `@lostintangent/toy-box` NPM package. All Toy Box features are supported across platforms except for screen sharing, which is currently macOS only (Linux/Windows is coming soon)
 - You can now mark channels as the "primary panel" in the web client's sidebar, which makes sessions a secondary panel.

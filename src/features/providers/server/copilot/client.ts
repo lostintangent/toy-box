@@ -4,6 +4,7 @@ import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { userEnvironment } from "@/shared/server/userEnvironment";
 import { sharedMap } from "@/shared/server/processState";
 
 const copilotClients = sharedMap<Promise<CopilotClient>>("copilot-clients");
@@ -22,7 +23,10 @@ export function startCopilotClient(): Promise<CopilotClient> {
   const promise = (async () => {
     const client = new CopilotClient({
       mode: "coding-agent",
-      runtime: RuntimeConnection.forSpawnedStdio({ path: resolveCopilotCliPath() }),
+      runtime: RuntimeConnection.forSpawnedStdio({
+        path: resolveCopilotCliPath(),
+        env: userEnvironment(),
+      }),
     });
     await client.start();
     await registerComputerUse(client).catch((error) =>

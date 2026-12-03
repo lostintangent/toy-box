@@ -11,9 +11,9 @@ const sizeSchema = (min: number) =>
 const colsSchema = sizeSchema(2);
 const rowsSchema = sizeSchema(1);
 
-/** The tab a socket shows the PTY of, and its size, named in the socket's URL. */
+/** The terminal session a socket shows, and its size, named in the socket's URL. */
 export const terminalAttachSchema = z.object({
-  clientId: z.string().min(1),
+  id: z.string().min(1),
   cols: colsSchema.optional(),
   rows: rowsSchema.optional(),
 });
@@ -24,11 +24,9 @@ export const terminalClientMessageSchema = z.discriminatedUnion("type", [
     cols: colsSchema,
     rows: rowsSchema,
   }),
-  z.object({ type: z.literal("close") }),
+  /** The client is done with the shell, such as its tab closing, so the server ends it. */
+  z.object({ type: z.literal("exit") }),
 ]);
-
-/** Another socket took the shell, so this one stops reconnecting until its user types. */
-export const CLOSE_CODE_REPLACED = 4000;
 
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
@@ -37,3 +35,6 @@ export type TerminalServerMessage =
   /** The size the server took for a resize, at its place in the output. */
   | { type: "resize"; cols: number; rows: number }
   | { type: "exit" };
+
+/** Another socket took the shell, so this one stops reconnecting until its user types. */
+export const CLOSE_CODE_REPLACED = 4000;

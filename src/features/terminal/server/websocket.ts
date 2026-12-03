@@ -7,36 +7,45 @@ import {
 } from "../model/protocol";
 import { terminalRuntime } from "./runtime";
 
-/** Each socket shows the PTY of the tab its URL names, starting one in the owner's chosen shell. */
-const connect: SocketService = async (request) => {
-  const attach = terminalAttachSchema.safeParse(
+export default (async (request) => {
+  const { success, data } = terminalAttachSchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),
   );
-  if (!attach.success) return refuse(400, "A terminal socket names its tab.");
-  const { clientId, cols, rows } = attach.data;
-  const shell = (await getSettings()).terminalShell.trim() || undefined;
+  if (!success)
+    return refuse(
+      400,
+      "A terminal connection requires the following parameters: id, cols, and rows.",
+    );
 
-  let attachment: ReturnType<typeof terminalRuntime.attach>;
+  const shell = (await getSettings()).terminalShell.trim() || undefined;
+  let pty: ReturnType<typeof terminalRuntime.attach>;
   return {
     open: (peer) => {
-      attachment = terminalRuntime.attach(peer, clientId, cols, rows, shell);
+      pty = terminalRuntime.attach(peer, data.id, data.cols, data.rows, shell);
     },
-    message(_peer, message) {
-      if (typeof message.rawData !== "string") return attachment?.input(message.uint8Array());
 
+    message(_, message) {
+      // Binary messages are raw bytes for the PTY
+      if (typeof message.rawData !== "string") return pty?.write(message.uint8Array());
+
+      // Parse the control message and then dispatch it to the runtime.
       let control: TerminalClientMessage;
       try {
         control = terminalClientMessageSchema.parse(message.json());
       } catch {
         return console.error("[terminal] Invalid client message");
       }
-      if (control.type === "close") return attachment?.close();
-      attachment?.resize(control.cols, control.rows);
-    },
-    drain: () => attachment?.drain(),
-    close: () => attachment?.detach(),
-    error: (_peer, error) => console.error("[terminal] WebSocket error:", error),
-  };
-};
 
-export default connect;
+      switch (control.type) {
+        case "exit":
+          return pty?.exit();
+        case "resize":
+          return pty?.resize(control.cols, control.rows);
+      }
+    },
+
+    drain: () => pty?.drain(),
+    close: () => pty?.detach(),
+    error: (_, error) => console.error("[terminal] WebSocket error:", error),
+  };
+}) satisfies SocketService;

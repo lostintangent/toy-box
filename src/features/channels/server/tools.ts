@@ -23,6 +23,7 @@ import {
   setChannelRoutineInputSchema,
   updateChannelInputSchema,
   type Channel,
+  type ChannelMessage,
   type ChannelMessageSender,
   type ChannelAgent,
   type ChannelArtifact,
@@ -163,12 +164,45 @@ type ChannelRead = Awaited<ReturnType<typeof import(".").readChannel>>;
 
 const readChannelForAgentTool = defineTool("read_channel", {
   description:
-    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. With no read cursor, always returns full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. Repeat while hasMore is true. Attachments are absolute paths.",
+    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. The first read returns the latest 100 messages with full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. Repeat while hasMore is true. Attachments are absolute paths.",
   parameters: z.object({ detail: channelReadDetailSchema.optional() }),
   handler: async ({ detail = "compact" }, { sessionId }) => {
     const { readChannelUnread } = await import("@channels/server");
     const result = await readChannelUnread(sessionId);
     return channelReadForTool(result, result.isInitialRead ? "full" : detail, sessionId);
+  },
+});
+
+const readChannelHistoryTool = defineTool("read_channel_history", {
+  description:
+    "Looks up this channel's earlier messages without changing the read position. Give query a few distinctive words to find the 10 messages that best match any of them, best first, each with an excerpt and, when someone else wrote the message after it, that message's opening as next. Give around with a message's sequence to read that message whole with up to 5 messages on each side. Give exactly one. Attachments are absolute paths.",
+  parameters: z
+    .object({
+      query: z
+        .string()
+        .refine((query) => /[^\s"]/.test(query), "Give a word to search for.")
+        .optional(),
+      around: z.number().int().positive().optional(),
+    })
+    .refine(({ query, around }) => (query === undefined) !== (around === undefined), {
+      message: "Give either query or around.",
+    }),
+  handler: async ({ query, around }, { sessionId }) => {
+    const { readChannelHistory } = await import("@channels/server");
+    const history = await readChannelHistory(
+      sessionId,
+      query === undefined ? { around: around! } : { query },
+    );
+    const handle = actorHandles(history.agents);
+    return history.matches
+      ? {
+          matches: history.matches.map(({ sender, next, ...match }) => ({
+            ...match,
+            sender: handle(sender),
+            ...(next && { next: { ...next, sender: handle(next.sender) } }),
+          })),
+        }
+      : { messages: messagesForTool(history.messages, history.channelId, handle, sessionId) };
   },
 });
 
@@ -437,10 +471,23 @@ function channelReadForTool(
   detail: ChannelReadDetail = "full",
   agentId?: string,
 ) {
-  // Channel agents read who acts by handle, and Sessions the stored identities their tools take.
   const handle = actorHandles([result.lead, ...result.members]);
+  return {
+    ...channelReadContextForTool(result, detail, handle, agentId),
+    messages: messagesForTool(result.messages, result.channel.id, handle, agentId),
+    hasMore: result.hasMore,
+  };
+}
+
+function messagesForTool(
+  messages: readonly ChannelMessage[],
+  channelId: string,
+  handle: ActorHandle,
+  agentId?: string,
+) {
+  // Channel agents read who acts by handle, and Sessions the stored identities their tools take.
   const who = (actor: ChannelMessageSender) => (agentId ? handle(actor) : actor);
-  const messages = result.messages.map((message) => {
+  return messages.map((message) => {
     const sender = who(message.sender);
     if (isChannelSystemMessage(message)) {
       const { id: _id, content, ...rest } = message;
@@ -473,17 +520,10 @@ function channelReadForTool(
           })),
         }),
       ...(rest.attachments && {
-        attachments: rest.attachments.map(({ name }) =>
-          channelAttachmentPath(result.channel.id, id, name),
-        ),
+        attachments: rest.attachments.map(({ name }) => channelAttachmentPath(channelId, id, name)),
       }),
     };
   });
-  return {
-    ...channelReadContextForTool(result, detail, handle, agentId),
-    messages,
-    hasMore: result.hasMore,
-  };
 }
 
 function channelReadContextForTool(
@@ -615,6 +655,7 @@ function channelForTool({
 
 const commonChannelAgentTools = [
   readChannelForAgentTool,
+  readChannelHistoryTool,
   setChannelStatusTool,
   reactToChannelMessageTool,
   shareChannelArtifactFromAgentTool,

@@ -3,8 +3,8 @@ import { terminalAttachSchema, terminalClientMessageSchema } from "./protocol";
 
 describe("terminal protocol sizes", () => {
   test("clamps columns to 2–2,048 and rows to 1–2,048, matching Thrush", () => {
-    expect(terminalAttachSchema.parse({ clientId: "tab", cols: "1", rows: "1" })).toEqual({
-      clientId: "tab",
+    expect(terminalAttachSchema.parse({ id: "tab", cols: "1", rows: "1" })).toEqual({
+      id: "tab",
       cols: 2,
       rows: 1,
     });

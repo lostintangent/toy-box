@@ -6,12 +6,12 @@ import { stopProcess } from "@/shared/server/stopProcess";
 import type { FrameSize, ScreenFrame, ScreenInput, ScreenList, ScreenStatus } from "../model";
 import { ScreenPacketReader } from "../model/protocol";
 import {
-  buildScreenNative,
-  SCREEN_HELPER_EXECUTABLE,
-  SCREEN_NATIVE_DIRECTORY,
-  SCREEN_NATIVE_REQUIREMENT,
-  SCREEN_NATIVE_SUPPORTED,
-} from "../native/build";
+  buildScreenBackend,
+  SCREEN_BACKEND_EXECUTABLE,
+  SCREEN_BACKEND_DIRECTORY,
+  SCREEN_BACKEND_REQUIREMENT,
+  SCREEN_BACKEND_SUPPORTED,
+} from "../backends/build";
 
 /** Captures run at 30 fps as JPEG, sized to their viewers. */
 export const SCREEN_CAPTURE = { fps: 30, quality: 0.7 } as const;
@@ -19,7 +19,7 @@ export const SCREEN_CAPTURE = { fps: 30, quality: 0.7 } as const;
 /** Thumbnails are JPEG images, no larger than 960 pixels on either side. */
 const SCREEN_THUMBNAIL = { size: 960, quality: 0.7 } as const;
 
-/** What the helper reports about one open capture, tagged with its screen. */
+/** What the backend reports about one open capture, tagged with its screen. */
 export type CaptureEvent =
   | { type: "state"; screenId: string; status: ScreenStatus; reason?: string }
   | ({ type: "frame"; screenId: string } & ScreenFrame);
@@ -28,8 +28,8 @@ type Reply =
   | { type: "reply"; requestId: number; ok: true; value: unknown }
   | { type: "reply"; requestId: number; ok: false; error: string };
 
-/** The native helper, which owns capture and host input. */
-export type ScreenHelper = {
+/** The platform's native backend, which owns capture and host input. */
+export type ScreenBackend = {
   list(): Promise<ScreenList>;
   /** A thumbnail of a screen as it is now, as JPEG bytes. */
   thumbnail(screenId: string): Promise<Uint8Array<ArrayBuffer>>;
@@ -49,23 +49,23 @@ export type ScreenHelper = {
 };
 
 /** Each event comes with the packet that carried it, so frames can be forwarded as is. */
-export type StartScreenHelper = (
+export type StartScreenBackend = (
   onEvent: (event: CaptureEvent, packet: Uint8Array) => void,
   onFailure: (error: Error) => void,
   /** An isolated instrumented executable and environment for native benchmarks. */
   options?: { executable: string; env: Record<string, string | undefined> },
-) => Promise<ScreenHelper>;
+) => Promise<ScreenBackend>;
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
 /**
- * Starts the helper: requests go to its stdin as JSON lines, and replies and capture
+ * Starts the backend: requests go to its stdin as JSON lines, and replies and capture
  * events come back on stdout as packets. Its open pipes keep the server alive, so the
  * server closes it on shutdown; it can't outlive the server either way. A crash, timeout
  * or unreadable packet fails every pending request, and `onFailure` hears about it once.
  */
-export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, options) => {
-  const helper = Bun.spawn([options?.executable ?? (await helperExecutable())], {
+export const startScreenBackend: StartScreenBackend = async (onEvent, onFailure, options) => {
+  const child = Bun.spawn([options?.executable ?? (await backendExecutable())], {
     env: options?.env,
     stdin: "pipe",
     stdout: "pipe",
@@ -80,7 +80,7 @@ export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, o
     }
   >();
   let lastRequestId = 0;
-  /** Why the helper takes no more requests, once it has failed or closed. */
+  /** Why the backend takes no more requests, once it has failed or closed. */
   let failure: Error | undefined;
 
   /** Rejects the requests still waiting for a reply. */
@@ -96,7 +96,7 @@ export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, o
     if (failure) return;
     failure = error;
     rejectPending(error);
-    helper.kill();
+    child.kill();
     onFailure(error);
   }
 
@@ -111,7 +111,7 @@ export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, o
 
   /**
    * Sends a request and resolves its reply. Requests are written in the order they're made,
-   * which is the order the helper runs its commands in.
+   * which is the order the backend runs its commands in.
    */
   async function request<Result = void>(
     method: string,
@@ -121,24 +121,24 @@ export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, o
     const id = ++lastRequestId;
     const reply = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
-        () => fail(new Error(`Screen helper timed out handling ${method}.`)),
+        () => fail(new Error(`Screen backend timed out handling ${method}.`)),
         REQUEST_TIMEOUT_MS,
       );
       pending.set(id, { resolve, reject, timer });
     });
     try {
-      await helper.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
-      await helper.stdin.flush();
+      await child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
+      await child.stdin.flush();
     } catch (error) {
       fail(error instanceof Error ? error : new Error(String(error)));
     }
     return (await reply) as Result;
   }
 
-  void helper.exited.then((code) => fail(new Error(`Screen helper exited (${code}).`)));
+  void child.exited.then((code) => fail(new Error(`Screen backend exited (${code}).`)));
   void (async () => {
     const reader = new ScreenPacketReader();
-    for await (const chunk of helper.stdout) {
+    for await (const chunk of child.stdout) {
       for (const { metadata, payload, bytes } of reader.push(chunk)) {
         const message = metadata as CaptureEvent | Reply;
         if (message.type === "reply") settle(message, payload);
@@ -161,19 +161,19 @@ export const startScreenHelper: StartScreenHelper = async (onEvent, onFailure, o
     releaseInput: () => request("releaseInput"),
     async close() {
       if (failure) return;
-      failure = new Error("Screen helper closed.");
-      await stopProcess(helper, () => helper.stdin.end());
+      failure = new Error("Screen backend closed.");
+      await stopProcess(child, () => child.stdin.end());
       rejectPending(failure); // Only if it was killed before answering.
     },
   };
 };
 
-/** Development builds the helper whenever its source changes; the binary extracts its own copy once per version. */
-async function helperExecutable(): Promise<string> {
-  if (!SCREEN_NATIVE_SUPPORTED) throw new RefusalError(SCREEN_NATIVE_REQUIREMENT);
-  if (!Bun.isStandaloneExecutable) return buildScreenNative();
+/** Development builds the backend whenever its source changes; the binary extracts its own copy once per version. */
+async function backendExecutable(): Promise<string> {
+  if (!SCREEN_BACKEND_SUPPORTED) throw new RefusalError(SCREEN_BACKEND_REQUIREMENT);
+  if (!Bun.isStandaloneExecutable) return buildScreenBackend();
   const bytes = await Bun.file(
-    join(import.meta.dir, SCREEN_NATIVE_DIRECTORY, SCREEN_HELPER_EXECUTABLE),
+    join(import.meta.dir, SCREEN_BACKEND_DIRECTORY, SCREEN_BACKEND_EXECUTABLE),
   ).bytes();
   const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   const executable = join(
@@ -181,7 +181,7 @@ async function helperExecutable(): Promise<string> {
     ".toy-box",
     "native",
     "screen",
-    `${SCREEN_HELPER_EXECUTABLE}-${hash}`,
+    `${SCREEN_BACKEND_EXECUTABLE}-${hash}`,
   );
   if (!(await Bun.file(executable).exists())) {
     await mkdir(dirname(executable), { recursive: true });

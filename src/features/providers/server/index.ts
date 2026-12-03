@@ -88,9 +88,13 @@ export async function listModels(): Promise<Model[]> {
   return discoveries.flatMap((discovery) => discovery.models);
 }
 
+/** An account without a subscription reads as null, which JSON and query data can carry. */
+export async function getProviderSubscription(providerId: string) {
+  return (await getInstalledProvider(providerId).readSubscription()) ?? null;
+}
+
 export async function updateProvider(providerId: string) {
-  const { id, name } = getSessionProvider(providerId);
-  if (!cli.isInstalled(id)) throw new RefusalError(`${name} isn't installed.`);
+  const { id } = getInstalledProvider(providerId);
   const result = await cli.updateProvider(id);
   // Refresh even when unchanged: the CLI may have been upgraded outside Toy Box. Waiting makes
   // discovery's broadcast the one hint, so no client refetches mid-rediscovery.
@@ -152,6 +156,13 @@ export async function readSession(providerId: string, nativeId: string) {
 export async function stopProviders(): Promise<void> {
   discoveryByProvider.clear();
   await Promise.allSettled(sessionProviders.map((provider) => provider.stop()));
+}
+
+/** Refuses a provider whose CLI isn't installed rather than trying to start it. */
+function getInstalledProvider(providerId: string) {
+  const provider = getSessionProvider(providerId);
+  if (!cli.isInstalled(provider.id)) throw new RefusalError(`${provider.name} isn't installed.`);
+  return provider;
 }
 
 /** Installed providers the owner hasn't disabled. */

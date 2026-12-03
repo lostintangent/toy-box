@@ -3,11 +3,11 @@ import { MAX_FRAME_SIZE } from "../model";
 import type { FrameSize, ScreenInput, ScreenList, ScreenStatus } from "../model";
 import type { ScreenServerMessage } from "../model/protocol";
 import {
-  startScreenHelper,
+  startScreenBackend,
   type CaptureEvent,
-  type ScreenHelper,
-  type StartScreenHelper,
-} from "./helper";
+  type ScreenBackend,
+  type StartScreenBackend,
+} from "./backend";
 
 /** Frames a viewer can have unacknowledged. A slower viewer skips ahead to the newest. */
 const MAX_FRAMES_IN_FLIGHT = 3;
@@ -21,7 +21,7 @@ export type ScreenPeer = {
 
 type Viewer = { peer: ScreenPeer; size?: FrameSize; inFlight: number[]; lastSent: number };
 
-/** A frame's packet as the helper wrote it, forwarded to viewers unchanged. */
+/** A frame's packet as the backend wrote it, forwarded to viewers unchanged. */
 type Frame = { sequence: number; packet: Uint8Array };
 
 /** One native capture, shared by everyone viewing its screen. */
@@ -47,17 +47,17 @@ type Capture = {
 export class ScreenRuntime {
   #captures = new Map<string, Capture>();
   #controller?: { screenId: string; viewerId: string };
-  #helper?: Promise<ScreenHelper>;
+  #started?: Promise<ScreenBackend>;
 
-  constructor(private startHelper: StartScreenHelper = startScreenHelper) {}
+  constructor(private startBackend: StartScreenBackend = startScreenBackend) {}
 
   async list(): Promise<ScreenList> {
-    return (await this.#native()).list();
+    return (await this.#backend()).list();
   }
 
   /** A thumbnail of a screen as it is now, whether or not anyone views it. */
   async thumbnail(screenId: string): Promise<Uint8Array<ArrayBuffer>> {
-    return (await this.#native()).thumbnail(screenId);
+    return (await this.#backend()).thumbnail(screenId);
   }
 
   /** Sends a screen to a viewer until it detaches. Its first viewer opens the capture. */
@@ -113,9 +113,9 @@ export class ScreenRuntime {
     this.#controller = controller;
     this.#publishControl();
     try {
-      const helper = await this.#native();
+      const backend = await this.#backend();
       if (this.#controller !== controller) return;
-      await helper.focus(screenId);
+      await backend.focus(screenId);
     } catch (error) {
       if (this.#controller === controller) {
         this.#controller = undefined;
@@ -127,7 +127,7 @@ export class ScreenRuntime {
 
   async input(screenId: string, viewerId: string, actions: ScreenInput[]): Promise<void> {
     const controller = this.#controller;
-    const helper = await this.#native();
+    const backend = await this.#backend();
     // Control can change hands while this waits; input only counts for its sender.
     if (
       this.#controller !== controller ||
@@ -135,32 +135,32 @@ export class ScreenRuntime {
       controller.viewerId !== viewerId
     )
       throw new Error("Take control before sending screen input.");
-    await helper.input(screenId, actions);
+    await backend.input(screenId, actions);
   }
 
   async releaseControl(screenId: string, viewerId: string): Promise<void> {
     if (this.#controller?.screenId !== screenId || this.#controller.viewerId !== viewerId) return;
     this.#controller = undefined;
     this.#publishControl();
-    await (await this.#helper)?.releaseInput();
+    await (await this.#started)?.releaseInput();
   }
 
   /**
-   * Lets go of the helper as the server shuts down or restarts, so the process can exit.
+   * Lets go of the backend as the server shuts down or restarts, so the process can exit.
    * Viewers close without their screens ending, so they reconnect, and the next one starts
-   * a new helper.
+   * a new backend.
    */
   async dispose(): Promise<void> {
-    const helper = this.#helper;
-    this.#helper = undefined;
+    const started = this.#started;
+    this.#started = undefined;
     this.#controller = undefined;
     for (const { viewers } of this.#captures.values()) {
       for (const { peer } of viewers.values()) peer.close();
       viewers.clear();
     }
     this.#captures.clear();
-    await helper?.then(
-      (native) => native.close(),
+    await started?.then(
+      (backend) => backend.close(),
       () => {},
     );
   }
@@ -170,8 +170,8 @@ export class ScreenRuntime {
       screenId,
       status: "live",
       viewers: new Map(),
-      opened: this.#native()
-        .then((helper) => helper.start(screenId, captureSize(capture)))
+      opened: this.#backend()
+        .then((backend) => backend.start(screenId, captureSize(capture)))
         .then((title) => {
           capture.title = title;
         }),
@@ -181,17 +181,17 @@ export class ScreenRuntime {
     return capture;
   }
 
-  /** Fits a capture to its viewers. The helper runs commands in order, so the latest fit wins. */
+  /** Fits a capture to its viewers. The backend runs commands in order, so the latest fit wins. */
   #fit(capture: Capture): void {
-    this.#native()
-      .then((helper) => {
+    this.#backend()
+      .then((backend) => {
         if (this.#captures.get(capture.screenId) !== capture) return;
-        return helper.resize(capture.screenId, captureSize(capture));
+        return backend.resize(capture.screenId, captureSize(capture));
       })
       .catch(logError);
   }
 
-  /** Ends a capture: its viewers learn why and close, and the helper stops it. */
+  /** Ends a capture: its viewers learn why and close, and the backend stops it. */
   #end(capture: Capture, reason: string): void {
     const { screenId } = capture;
     if (this.#captures.get(screenId) !== capture) return;
@@ -205,19 +205,19 @@ export class ScreenRuntime {
       viewer.peer.close();
     }
     // Queued now, the stop follows this capture's start and precedes any reopening's.
-    this.#helper?.then((helper) => helper.stop(screenId)).catch(logError);
+    this.#started?.then((backend) => backend.stop(screenId)).catch(logError);
   }
 
-  #native(): Promise<ScreenHelper> {
-    return (this.#helper ??= this.startHelper(
+  #backend(): Promise<ScreenBackend> {
+    return (this.#started ??= this.startBackend(
       (event, packet) => this.#receive(event, packet),
       (error) => {
-        console.error("Screen helper failed:", error);
-        this.#helper = undefined;
+        console.error("Screen backend failed:", error);
+        this.#started = undefined;
         for (const capture of this.#captures.values()) this.#end(capture, error.message);
       },
     ).catch((error) => {
-      this.#helper = undefined;
+      this.#started = undefined;
       throw error;
     }));
   }

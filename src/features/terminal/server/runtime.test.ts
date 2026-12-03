@@ -170,11 +170,11 @@ describe("TerminalRuntime", () => {
       expect(ws1.closeEvents).toContainEqual({ code: 4000, reason: "replaced" });
       expect(ws2.controlMessages[0]).toEqual({ type: "ready", resumed: true });
 
-      client1.input(textEncoder.encode("stale"));
+      client1.write(textEncoder.encode("stale"));
       client1.resize(120, 40);
       client1.drain();
       client1.detach();
-      client1.close();
+      client1.exit();
 
       expect(processes[0].writes).toEqual([]);
       expect(processes[0].resizes).not.toContainEqual({ cols: 120, rows: 40 });
@@ -248,7 +248,7 @@ describe("TerminalRuntime", () => {
       const ws1 = createWs();
       const client1 = initClient(manager, ws1);
 
-      client1.close();
+      client1.exit();
 
       expect(processes[0].terminalClosed).toBe(true);
       expect(processes[0].killed).toBe(true);
@@ -284,7 +284,7 @@ describe("TerminalRuntime", () => {
       const client1 = initClient(manager, ws1);
 
       const input = textEncoder.encode("ls\n");
-      client1.input(input);
+      client1.write(input);
 
       expect(processes[0].writes).toHaveLength(1);
       expect(processes[0].writes[0]).toBe(input);
@@ -394,7 +394,7 @@ describe("TerminalRuntime", () => {
       const ws1 = createWs();
       const client1 = initClient(manager, ws1);
 
-      client1.close();
+      client1.exit();
       expect(processes).toHaveLength(1);
 
       const ws2 = createWs();

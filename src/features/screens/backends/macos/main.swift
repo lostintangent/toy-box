@@ -756,7 +756,7 @@ if CommandLine.arguments.contains("--verify") {
 
 signal(SIGPIPE, SIG_IGN)
 // Ctrl+C in a terminal signals the server's whole process group. The server ends this
-// helper by closing its stdin, so it can release held input first.
+// backend by closing its stdin, so it can release held input first.
 signal(SIGINT, SIG_IGN)
 MainActor.assumeIsolated {
     let application = NSApplication.shared

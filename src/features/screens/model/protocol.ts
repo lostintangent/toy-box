@@ -35,7 +35,7 @@ export type ScreenServerMessage =
 
 /**
  * Packets are two big-endian 32-bit lengths, JSON metadata, then a binary payload. The
- * helper writes them, and the server forwards frame packets to viewers byte for byte.
+ * backend writes them, and the server forwards frame packets to viewers byte for byte.
  */
 type ScreenPacket = { metadata: unknown; payload: Uint8Array; bytes: Uint8Array };
 
@@ -58,34 +58,28 @@ export function decodeScreenPacket(bytes: Uint8Array): ScreenPacket {
 /** Reads packets from a byte stream, such as a pipe, which can split them anywhere. */
 export class ScreenPacketReader {
   #header = new Uint8Array(HEADER_BYTES);
-  #headerOffset = 0;
   #packet: Uint8Array | undefined;
+  /** How much of the current packet has arrived, its header included. */
   #offset = 0;
 
   push(chunk: Uint8Array): ScreenPacket[] {
     const packets: ScreenPacket[] = [];
     let offset = 0;
     while (offset < chunk.length) {
-      if (!this.#packet) {
-        const length = Math.min(HEADER_BYTES - this.#headerOffset, chunk.length - offset);
-        this.#header.set(chunk.subarray(offset, offset + length), this.#headerOffset);
-        this.#headerOffset += length;
-        offset += length;
-        if (this.#headerOffset !== HEADER_BYTES) continue;
+      const destination = this.#packet ?? this.#header;
+      const length = Math.min(destination.length - this.#offset, chunk.length - offset);
+      destination.set(chunk.subarray(offset, offset + length), this.#offset);
+      this.#offset += length;
+      offset += length;
+      if (!this.#packet && this.#offset === HEADER_BYTES) {
         // Allocate each packet once, at its full size.
         const [metadataLength, payloadLength] = readHeader(this.#header);
         this.#packet = new Uint8Array(HEADER_BYTES + metadataLength + payloadLength);
         this.#packet.set(this.#header);
-        this.#offset = HEADER_BYTES;
       }
-      const length = Math.min(this.#packet.length - this.#offset, chunk.length - offset);
-      this.#packet.set(chunk.subarray(offset, offset + length), this.#offset);
-      this.#offset += length;
-      offset += length;
-      if (this.#offset === this.#packet.length) {
+      if (this.#offset === this.#packet?.length) {
         packets.push(decodeScreenPacket(this.#packet));
         this.#packet = undefined;
-        this.#headerOffset = 0;
         this.#offset = 0;
       }
     }
@@ -94,7 +88,7 @@ export class ScreenPacketReader {
 
   /** Throws if the stream ended partway through a packet. */
   end(): void {
-    if (this.#headerOffset || this.#packet) throw new Error("Screen stream ended mid-packet.");
+    if (this.#offset) throw new Error("Screen stream ended mid-packet.");
   }
 }
 

@@ -1,9 +1,10 @@
 # Terminal
 
 Terminal lets a shell survive refreshes and short disconnects without losing its PTY or corrupting
-its scrollback. It is deliberately not a session: a terminal belongs to one tab's `clientId`,
-accepts one current socket, and replays what its screen shows rather than domain events, so terminal
-replay and session-event replay stay separate protocols with separate state machines.
+its scrollback. A terminal session is named by the `id` its client puts in the socket's URL, and is
+distinct from an agent session: it accepts one current socket and replays what its screen shows
+rather than domain events, so terminal replay and session-event replay stay separate protocols with
+separate state machines. The web client names each tab's terminal session with the tab's client ID.
 
 Terminal owns the PTY, its replay, and the xterm client. Workspace owns only whether the terminal is
 visible and where its shell is placed: its route lazy-loads `Terminal`, and its layouts mount
@@ -37,8 +38,8 @@ in-band resync keeps xterm's grid.
 ## Lifecycle
 
 A disconnect is not a close. It starts a 30-minute idle timeout, which output from the shell
-restarts, so returning to the tab resumes the same shell, even one left building or serving. Only an
-explicit `close`, the idle timeout, the shell exiting, room for a new shell, or server shutdown
+restarts, so returning to the tab resumes the same shell, even one left building or serving. Only the
+client's `exit`, the idle timeout, the shell exiting, room for a new shell, or server shutdown
 releases the PTY, and shutdown waits for the shells to exit. A quiet shell that is still attached
 lives on, since Bun's socket pings detach a client that vanished and start its timeout. The server
 runs at most ten shells, so a new one closes the detached shell idle longest, and is refused only
@@ -63,10 +64,4 @@ restarts. The protocol clamps sizes to Thrush's 2–2,048 columns and 1–2,048 
 the largest size stay well inside the heap's 4 GiB, which would end every shell if they outgrew it.
 
 Replay assumes Thrush and the browser's xterm emulate alike. Keep every `@xterm` package on builds
-of the same xterm.js commit, pinned exactly, since beta numbers differ per package. When you bump
-`@xterm/xterm` or change `client/emulator.json`, install `@xterm/headless` from that commit and our
-`@xterm/addon-unicode11` into a temporary directory. Then, in a Thrush checkout with a release build
-of `ThrushConformance`, run `bun install --cwd Fixtures/reference --frozen-lockfile` and
-`bun Fixtures/reference/conformance/replays.mjs --thrush <ThrushConformance> --reference <directory> --options <emulator.json>`.
-It should report only that xterm 6.1 swaps kitty keyboard flags on a redundant `CSI ? 1049 l` in two
-Codex captures, which is harmless.
+of the same xterm.js commit, pinned exactly, since beta numbers differ per package.

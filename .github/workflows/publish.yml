@@ -29,13 +29,10 @@ jobs:
         env:
           MOTION_TOKEN: ${{ secrets.MOTION_TOKEN }}
 
-      - name: Check
-        if: runner.os == 'macOS'
-        run: bun check
-
-      - name: Test
-        if: runner.os == 'macOS'
-        run: bun run test
+      # Linux builds compile Screens' backend with cargo, and its JPEG encoder needs nasm for x64 SIMD.
+      - name: Install Screens' build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm
 
       - name: Build CLI
         run: bun run build:cli
@@ -155,6 +152,17 @@ jobs:
               404) npm publish "$package" --ignore-scripts ;;
               *) echo "Cannot verify $url" >&2 && exit 1 ;;
             esac
+          done
+          # npm can take minutes to list a new version, and an umbrella installed before then quietly
+          # skips its binary, so it waits up to 15 minutes for the metadata installers read to list each.
+          deadline=$((SECONDS + 900))
+          for package in lostintangent-toy-box-*.tgz; do
+            read -r name version <<< "$(tar -xOzf "$package" package/package.json | jq -r '"\(.name) \(.version)"')"
+            until curl -sf -H 'Accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/${name/\//%2f}" |
+              jq -e --arg version "$version" '.versions[$version]' > /dev/null; do
+              [ "$SECONDS" -lt "$deadline" ] || { echo "npm doesn't list $name@$version yet" >&2 && exit 1; }
+              sleep 10
+            done
           done
           platforms="$(for package in lostintangent-toy-box-*.tgz; do tar -xOzf "$package" package/package.json; done |
             jq -s 'map({ (.name): .version }) | add')"

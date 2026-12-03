@@ -43,7 +43,8 @@ export class TerminalConnection {
     this.#socket ??= connectSocket("terminal", {
       params: () => {
         this.#sentSize = this.#requestedSize;
-        return { clientId: getOrCreateClientId(), ...this.#sentSize };
+        // Each tab keeps one terminal session, named by the tab's client ID.
+        return { id: getOrCreateClientId(), ...this.#sentSize };
       },
       onMessage: (data) => {
         if (typeof data !== "string") {
@@ -89,7 +90,7 @@ export class TerminalConnection {
 
   /** Ends the shell, then closes. */
   end() {
-    this.#sendControl({ type: "close" });
+    this.#sendControl({ type: "exit" });
     this.close();
   }
 

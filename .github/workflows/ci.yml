@@ -25,6 +25,13 @@ jobs:
       - name: Check
         run: bun check
 
+      # Screens builds its Linux backend with cargo and nasm, and tests it on Xvfb with xterm, xev,
+      # and twm, a window manager that frames apps without listing them.
+      - name: Install Screens' build tools and test displays
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          nasm xvfb xterm x11-utils x11-xserver-utils twm
+
       - name: Test
         run: bun run test
 

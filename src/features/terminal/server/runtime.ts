@@ -1,3 +1,4 @@
+import { userEnvironment } from "@/shared/server/userEnvironment";
 import { getProcessValue } from "@/shared/server/processState";
 import { stopProcess } from "@/shared/server/stopProcess";
 import { Debouncer } from "@tanstack/pacer/debouncer";
@@ -18,7 +19,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 type TerminalPeer = Pick<Peer, "bufferedAmount" | "close" | "send" | "websocket">;
 
-/** One tab's shell and the socket currently showing it. */
+/** One terminal session's shell and the socket currently showing it. */
 interface PTYSession {
   proc: PTYProcess;
   peer?: TerminalPeer;
@@ -29,9 +30,9 @@ interface PTYSession {
 }
 
 /**
- * The server's live terminals. Each tab's `clientId` owns at most one PTY, shown on one
- * socket at a time, and the PTY outlives that socket until it idles out, so returning to the tab
- * resumes it.
+ * The server's live terminals. Each session ID, which its client chooses, names at most one PTY,
+ * shown on one socket at a time, and the PTY outlives that socket until it idles out, so
+ * reconnecting with the same ID resumes it.
  */
 export class TerminalRuntime {
   /** Detached sessions stay in the order they went idle, so the first has been idle longest. */
@@ -48,8 +49,8 @@ export class TerminalRuntime {
   }
 
   /** Shows a client's PTY on a socket, returning the operations bound to that socket. */
-  attach(peer: TerminalPeer, clientId: string, cols = 80, rows = 24, shell?: string) {
-    let session = this.#sessions.get(clientId);
+  attach(peer: TerminalPeer, sessionId: string, cols = 80, rows = 24, shell?: string) {
+    let session = this.#sessions.get(sessionId);
     if (!session) {
       if (this.#sessions.size >= MAX_SESSIONS) {
         // The detached shell idle longest makes room, so only ten attached shells refuse another.
@@ -58,11 +59,11 @@ export class TerminalRuntime {
           peer.close(undefined, "max-sessions");
           return;
         }
-        this.#end(idlest[0], idlest[1], false);
+        this.#exit(idlest[0], idlest[1], false);
       }
 
-      session = this.#start(clientId, peer, cols, rows, shell);
-      this.#sessions.set(clientId, session);
+      session = this.#spawn(sessionId, peer, cols, rows, shell);
+      this.#sessions.set(sessionId, session);
       send(session, { type: "ready", resumed: false });
     } else {
       // The replay after ready is at the size the URL names, so this resize gets no answer.
@@ -79,7 +80,7 @@ export class TerminalRuntime {
 
     const owns = () => session.peer === peer;
     return {
-      input: (data: string | Uint8Array) => {
+      write: (data: string | Uint8Array) => {
         if (owns()) session.proc.terminal?.write(data);
       },
       // Answers at its place in output, even while behind, so a replay matches the answer before.
@@ -92,13 +93,13 @@ export class TerminalRuntime {
       drain: () => {
         if (owns() && session.behind && peer.bufferedAmount === 0) resync(session);
       },
-      close: () => {
-        if (owns()) this.#end(clientId, session, false);
+      exit: () => {
+        if (owns()) this.#exit(sessionId, session, false);
       },
       detach: () => {
         if (!owns()) return;
         session.peer = undefined;
-        this.#restartIdleTimer(clientId, session);
+        this.#restartIdleTimer(sessionId, session);
       },
     };
   }
@@ -109,12 +110,12 @@ export class TerminalRuntime {
    */
   async dispose() {
     const entries = [...this.#sessions];
-    for (const [clientId, session] of entries) this.#end(clientId, session, false);
+    for (const [sessionId, session] of entries) this.#exit(sessionId, session, false);
     await Promise.all(entries.map(([, { proc }]) => proc.exited));
   }
 
-  #start(
-    clientId: string,
+  #spawn(
+    sessionId: string,
     peer: TerminalPeer,
     cols: number,
     rows: number,
@@ -125,15 +126,15 @@ export class TerminalRuntime {
       shell,
       cwd: process.cwd(),
       env: {
-        ...process.env,
+        ...userEnvironment(),
         TERM: "xterm-256color",
         COLORTERM: "truecolor",
       },
       cols,
       rows,
       onData: (data) => {
-        if (data.byteLength === 0 || this.#sessions.get(clientId) !== session) return;
-        if (!session.peer) this.#restartIdleTimer(clientId, session);
+        if (data.byteLength === 0 || this.#sessions.get(sessionId) !== session) return;
+        if (!session.peer) this.#restartIdleTimer(sessionId, session);
         const reply = scrollback.write(data);
         // A browser that receives the output answers its queries, so the shell hears this reply
         // only when none does.
@@ -144,7 +145,7 @@ export class TerminalRuntime {
     const session: PTYSession = {
       proc,
       peer,
-      idleClose: new Debouncer(() => this.#end(clientId, session, false), {
+      idleClose: new Debouncer(() => this.#exit(sessionId, session, false), {
         wait: this.#idleTimeoutMs,
       }),
       scrollback,
@@ -152,7 +153,7 @@ export class TerminalRuntime {
     };
 
     proc.exited
-      .then(() => this.#end(clientId, session, true))
+      .then(() => this.#exit(sessionId, session, true))
       .catch((error) => {
         console.error("[terminal] PTY exited with error:", error);
       });
@@ -160,12 +161,12 @@ export class TerminalRuntime {
     return session;
   }
 
-  /** Ends a live shell once, after natural exit or on close, eviction, idle or shutdown. */
-  #end(clientId: string, session: PTYSession, natural: boolean) {
-    if (this.#sessions.get(clientId) !== session) return;
-    this.#sessions.delete(clientId);
+  /** Ends a live shell once, after it exits by itself or on request, eviction, idle or shutdown. */
+  #exit(sessionId: string, session: PTYSession, exited: boolean) {
+    if (this.#sessions.get(sessionId) !== session) return;
+    this.#sessions.delete(sessionId);
     session.idleClose.cancel();
-    if (natural) {
+    if (exited) {
       // No drain can resync a socket once its shell is gone, so it sees the last screen now.
       if (session.behind) resync(session);
       send(session, { type: "exit" });
@@ -181,9 +182,9 @@ export class TerminalRuntime {
     session.scrollback.dispose();
   }
 
-  #restartIdleTimer(clientId: string, session: PTYSession) {
-    this.#sessions.delete(clientId);
-    this.#sessions.set(clientId, session);
+  #restartIdleTimer(sessionId: string, session: PTYSession) {
+    this.#sessions.delete(sessionId);
+    this.#sessions.set(sessionId, session);
     session.idleClose.maybeExecute();
   }
 }

@@ -1,6 +1,7 @@
 // Bidirectional JSONL RPC. Reading never awaits a host handler: handlers may
 // issue their own RPC, and blocking the read loop would deadlock that response.
 import { homedir } from "node:os";
+import { userEnvironment } from "@/shared/server/userEnvironment";
 import { sharedMap } from "@/shared/server/processState";
 import { stopProcess } from "@/shared/server/stopProcess";
 import type { CodexMethods, CodexNotifications, CodexServerRequests } from ".";
@@ -182,6 +183,7 @@ async function openCodexClient(): Promise<CodexTransport> {
     throw new Error("Install Codex with `npm i -g @openai/codex`, then run `codex login`.");
   const child = Bun.spawn([path, "app-server"], {
     cwd: homedir(),
+    env: userEnvironment(),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",

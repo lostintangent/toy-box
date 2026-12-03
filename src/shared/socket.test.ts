@@ -5,15 +5,15 @@ import { installFakeSockets } from "./testFixtures";
 test("each socket's URL names its service and the params current as it connects", () => {
   const fake = installFakeSockets();
   let size: { cols: number; rows?: number } = { cols: 80 };
-  connectSocket("terminal", { params: () => ({ clientId: "tab-1", ...size }), onMessage() {} });
+  connectSocket("terminal", { params: () => ({ id: "tab-1", ...size }), onMessage() {} });
 
   fake.socket().drop();
   size = { cols: 100, rows: 30 };
   fake.runTimers();
 
   expect(fake.sockets.map((socket) => socket.url.href)).toEqual([
-    "ws://localhost:3100/socket?service=terminal&clientId=tab-1&cols=80",
-    "ws://localhost:3100/socket?service=terminal&clientId=tab-1&cols=100&rows=30",
+    "ws://localhost:3100/socket?service=terminal&id=tab-1&cols=80",
+    "ws://localhost:3100/socket?service=terminal&id=tab-1&cols=100&rows=30",
   ]);
 });
 

@@ -37,10 +37,10 @@ Beyond simple session management, Toy Box provides several helpful workflows tha
 ## Getting Started
 
 1. Install and sign in to at least one coding agent provider:
-   - [GitHub Copilot CLI](https://github.com/github/copilot)
+   - [GitHub Copilot CLI](https://github.com/github/copilot) (1.0.113+)
    - [Codex CLI](https://developers.openai.com/codex/cli/)
    - [Claude Code](https://code.claude.com/docs/en/setup)
-1. Install Toy Box: `npm install -g @lostintangent/toy-box` (or `bun add -g`, etc.). It runs on Apple silicon Macs, and on Linux or WSL2 with x64 or Arm64.
+1. Install Toy Box: `npm install -g @lostintangent/toy-box` (or `bun add -g`, etc.). It runs on Apple silicon Macs, and on Linux or WSL2.
 
    Linux needs a glibc distribution, such as Ubuntu, Debian, or Fedora. WSL2 support is in preview. Keep your WSL projects in the Linux filesystem rather than under `/mnt/c`, where edits made from Windows don't reach Toy Box's live file views. On WSL2, open `http://localhost:3000` in a Windows browser, and install Tailscale on Windows and run `tailscale serve` (below) there rather than inside WSL.
 
@@ -98,3 +98,27 @@ The same endpoint works with several ready-made integrations:
 - **Pebble Index 01:** In CoreApp, open **Index Settings → Webhook**, use the full Inbox URL, and choose **Transcription only**. Toy Box accepts CoreApp's `transcription` field directly.
 
 - **QuickCast Hook:** Install it from the [App Store](https://apps.apple.com/us/app/quickcast-hook/id6756369952), then create a `POST` multipart webhook using the full Inbox URL. Enable on-device transcription, name its field `transcription`, and use `attachments` as the file field when sending audio or images.
+
+### Linux Servers and Cloud VMs
+
+Toy Box gives agents on a Linux machine without a display a screen of their own, so you can watch and take over the headed browsers and apps they run from Toy Box's Screens. Install Xvfb for it (`sudo apt install xvfb` on Ubuntu or Debian), and Toy Box starts one at boot.
+
+To keep Toy Box running after you log out and across reboots, run it as a systemd user service. From a shell where `toy-box` and your agent CLIs are on your `PATH`:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/toy-box.service <<EOF
+[Service]
+Environment=PATH=$PATH
+WorkingDirectory=%h
+ExecStart=$(command -v toy-box)
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user enable --now toy-box
+sudo loginctl enable-linger "$USER"
+```
+
+Then reach it from your other devices with `sudo tailscale serve --bg 3000`, as mentinoed above. `journalctl --user -u toy-box -f` follows its logs.

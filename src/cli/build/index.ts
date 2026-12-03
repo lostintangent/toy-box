@@ -5,21 +5,21 @@ import ts from "app-typescript";
 import { APP_DEPENDENCIES } from "../../features/apps/runtime";
 import { readCompilerOptions } from "../../features/apps/server/compiler/config";
 import {
-  buildScreenNative,
-  SCREEN_NATIVE_DIRECTORY,
-  SCREEN_NATIVE_SUPPORTED,
-} from "../../features/screens/native/build";
+  buildScreenBackend,
+  SCREEN_BACKEND_DIRECTORY,
+  SCREEN_BACKEND_SUPPORTED,
+} from "../../features/screens/backends/build";
 
 async function buildCli(): Promise<void> {
   const projectRoot = resolve(Bun.fileURLToPath(new URL("../../../", import.meta.url)));
   const temporaryDirectory = await mkdtemp(join(tmpdir(), "toy-box-build-"));
   // The standalone app compiler finds this basename below Bun's virtual root (`typecheck.ts`).
   const appTypeLibrary = join(temporaryDirectory, "app-type-library");
-  const screenNative = join(temporaryDirectory, SCREEN_NATIVE_DIRECTORY);
+  const screenBackend = join(temporaryDirectory, SCREEN_BACKEND_DIRECTORY);
 
   try {
     await writeAppTypeLibrary(projectRoot, appTypeLibrary);
-    if (SCREEN_NATIVE_SUPPORTED) await buildScreenNative(screenNative);
+    if (SCREEN_BACKEND_SUPPORTED) await buildScreenBackend(screenBackend);
 
     const result = await Bun.build({
       entrypoints: [join(projectRoot, "src/cli/index.ts")],
@@ -30,7 +30,7 @@ async function buildCli(): Promise<void> {
         assets: [
           join(projectRoot, ".output/server/public"),
           appTypeLibrary,
-          ...(SCREEN_NATIVE_SUPPORTED ? [screenNative] : []),
+          ...(SCREEN_BACKEND_SUPPORTED ? [screenBackend] : []),
         ],
       },
     });

@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS } from "@workspace/model/config/settings";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import {
   getProviderCatalog,
+  getProviderSubscription,
   listModels,
   listProviders,
   listSessions,
@@ -47,6 +48,17 @@ test("no installed providers returns empty catalogs without starting a provider"
     sessionProviders.map(({ id, name }) => ({ id, name, status: "unavailable" })),
   );
   for (const reader of readers) expect(reader).not.toHaveBeenCalled();
+});
+
+test("an uninstalled provider's subscription and update are refused without starting it", async () => {
+  const subscription = spyOn(claudeProvider, "readSubscription");
+  const update = spyOn(cli, "updateProvider");
+  const refusal = `${claudeProvider.name} isn't installed.`;
+
+  await expect(getProviderSubscription("claude")).rejects.toThrow(refusal);
+  await expect(updateProvider("claude")).rejects.toThrow(refusal);
+  expect(subscription).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
 });
 
 test("provider rows carry installed versions and enablement", async () => {

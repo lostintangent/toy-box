@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Subprocess } from "bun";
 import { sessionArtifactsDirectory } from "@sessions/server/artifacts";
+import { userEnvironment } from "@/shared/server/userEnvironment";
 import { sharedMap } from "@/shared/server/processState";
 
 /** The wake command each channel agent is running on this server, at most one per agent. */
@@ -30,6 +31,7 @@ export function runWakeCommand(
   for (const path of Object.values(output)) rmSync(path, { force: true });
   const child = Bun.spawn([process.env.SHELL || "bash", "-c", command], {
     cwd,
+    env: userEnvironment(),
     stdin: "ignore",
     stdout: Bun.file(output.stdout),
     stderr: Bun.file(output.stderr),

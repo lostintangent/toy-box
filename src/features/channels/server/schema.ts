@@ -138,4 +138,30 @@ export default [
   `
     ALTER TABLE channels ADD COLUMN group_name TEXT CHECK (group_name IN ('pinned', 'archived'));
   `,
+  // Full-text search over user and agent messages, which are never updated. The index is keyed by
+  // each message's implicit rowid, so a version that rebuilds channel_messages must also rebuild it.
+  `
+    CREATE VIEW channel_message_text AS
+      SELECT rowid, content FROM channel_messages WHERE sender_type <> 'system';
+
+    CREATE VIRTUAL TABLE channel_message_search USING fts5(
+      content,
+      content = 'channel_message_text',
+      content_rowid = 'rowid',
+      tokenize = 'porter unicode61'
+    );
+
+    INSERT INTO channel_message_search(channel_message_search) VALUES ('rebuild');
+
+    CREATE TRIGGER channel_message_search_insert AFTER INSERT ON channel_messages
+    WHEN new.sender_type <> 'system' BEGIN
+      INSERT INTO channel_message_search(rowid, content) VALUES (new.rowid, new.content);
+    END;
+
+    CREATE TRIGGER channel_message_search_delete AFTER DELETE ON channel_messages
+    WHEN old.sender_type <> 'system' BEGIN
+      INSERT INTO channel_message_search(channel_message_search, rowid, content)
+        VALUES ('delete', old.rowid, old.content);
+    END;
+  `,
 ];

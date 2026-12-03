@@ -6,6 +6,7 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { AskUserQuestionInput } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
+import { userEnvironment } from "@/shared/server/userEnvironment";
 import type { ModelConfiguration } from "@providers/model";
 import type { SessionEvent, SessionMessage, SessionQuestionBase } from "@sessions/model";
 import type { SessionQuestionAnswer } from "@sessions/model/protocol";
@@ -64,7 +65,7 @@ export class ClaudeConnection implements SessionConnection {
         effort: configuration.model?.reasoningEffort as EffortLevel | undefined,
         // Native idle ends work, and newer models omit native checklist tools unless enabled.
         env: {
-          ...process.env,
+          ...userEnvironment(),
           CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
           CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
         },

@@ -4,8 +4,8 @@ import { z } from "zod";
 import { disableIdleTimeout } from "@/shared/server/http";
 import {
   getProviderCatalog as readProviderCatalog,
+  getProviderSubscription as readProviderSubscription,
   getProviderVersions as readProviderVersions,
-  getSessionProvider,
   updateProvider as runProviderUpdate,
 } from "./index";
 
@@ -26,5 +26,4 @@ export const updateProvider = createServerFn({ method: "POST" })
 
 export const getProviderSubscription = createServerFn({ method: "GET" })
   .validator(z.string())
-  // Query data cannot be undefined, so an account without a subscription reads as null.
-  .handler(async ({ data }) => (await getSessionProvider(data).readSubscription()) ?? null);
+  .handler(({ data }) => readProviderSubscription(data));

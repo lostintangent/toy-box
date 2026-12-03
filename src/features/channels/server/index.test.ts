@@ -670,6 +670,70 @@ test("agents receive full context until their read cursor advances, whatever det
   });
 });
 
+test("a late joiner's first read starts at the latest page, then continues from it", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "History", ...CHANNEL_DEFAULTS });
+  const post = (id: string) =>
+    channels.appendMessage({ channelId: channel.id, id, sender: { type: "user" }, content: id });
+  for (let index = 1; index <= 150; index++) await post(`message-${index}`);
+  const { member } = await channels.createMember(channelAgent(channel.id, "late", "Late"));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+
+  const first = await invokeTool("read_channel", {}, member.id, true);
+  expect(first).toMatchObject({ hasMore: false, messages: { length: 100 } });
+  expect(first.messages[0]).toMatchObject({ content: "message-52" });
+  expect(first.messages.at(-1)).toMatchObject({ content: { type: "member_joined" } });
+  await post("welcome");
+  expect((await invokeTool("read_channel", {}, member.id, true)).messages).toMatchObject([
+    { content: "welcome" },
+  ]);
+});
+
+test("history finds earlier messages and reads around one without moving the read position", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Recall", ...CHANNEL_DEFAULTS });
+  const post = (
+    content: string,
+    sender: { type: "user" } | { type: "agent"; agentId: string } = { type: "user" },
+  ) => channels.appendMessage({ channelId: channel.id, id: crypto.randomUUID(), sender, content });
+  await post("Should note IDs be random?");
+  await post("No, use the creation time.", { type: "agent", agentId: channel.id });
+  for (let index = 3; index <= 12; index++) await post(`Update ${index}.`);
+  const { member } = await channels.createMember(channelAgent(channel.id, "late", "Late"));
+  onTestFinished(() => releaseChannelEvents(channel.id));
+  await invokeTool("read_channel", {}, member.id, true);
+  await post("welcome");
+  const history = (input: object) => invokeTool("read_channel_history", input, member.id, true);
+
+  expect(await history({ query: "random IDs?" })).toEqual({
+    matches: [
+      {
+        sequence: 1,
+        sender: "@user",
+        excerpt: "Should note IDs be random?",
+        next: { sequence: 2, sender: "@lead", excerpt: "No, use the creation time." },
+      },
+    ],
+  });
+  const sequences = async (around: number) =>
+    (await history({ around })).messages.map(({ sequence }: { sequence: number }) => sequence);
+  expect(await sequences(1)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(await sequences(14)).toEqual([9, 10, 11, 12, 13, 14]);
+  expect(await sequences(15)).toEqual([]);
+  expect((await history({ around: 1 })).messages[1]).toMatchObject({
+    sender: "@lead",
+    content: "No, use the creation time.",
+  });
+  await expect(history({ query: '" "' })).rejects.toThrow("Give a word to search for.");
+  await expect(history({ query: "IDs", around: 1 })).rejects.toThrow(
+    "Give either query or around.",
+  );
+
+  expect((await invokeTool("read_channel", {}, member.id, true)).messages).toMatchObject([
+    { content: "welcome" },
+  ]);
+});
+
 test("compact reads scope tasks and live statuses without losing idle authors or full context", async () => {
   setSystemTime(new Date("2026-10-23T15:00:00.000Z"));
   onTestFinished(() => setSystemTime());

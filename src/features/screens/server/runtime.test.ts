@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
 import type { FrameSize, ScreenFrame, ScreenStatus } from "../model";
 import type { ScreenServerMessage } from "../model/protocol";
-import type { CaptureEvent, ScreenHelper } from "./helper";
+import type { CaptureEvent, ScreenBackend } from "./backend";
 import { ScreenRuntime } from "./runtime";
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const PANE: FrameSize = { width: 800, height: 600 };
 
-/** A runtime over a scripted helper, with viewers that record what they receive. */
+/** A runtime over a scripted backend, with viewers that record what they receive. */
 function setup() {
   const calls: string[] = [];
-  /** The size each start and resize gave the helper. */
+  /** The size each start and resize gave the backend. */
   const sizes: string[] = [];
   const unavailable = new Set<string>();
   let launches = 0;
@@ -22,7 +22,7 @@ function setup() {
   const record = (method: string) => async () => {
     calls.push(method);
   };
-  const helper: ScreenHelper = {
+  const backend: ScreenBackend = {
     list: async () => ({ displays: [], windows: [] }),
     thumbnail: async () => new Uint8Array(),
     async start(screenId, { width, height }) {
@@ -44,7 +44,7 @@ function setup() {
   const runtime = new ScreenRuntime(async (onEvent) => {
     launches++;
     emit = onEvent;
-    return helper;
+    return backend;
   });
 
   return {
@@ -245,7 +245,7 @@ test("pausing a screen releases control", async () => {
   expect(f.calls.at(-1)).toBe("releaseInput");
 });
 
-test("closing for a restart lets go of the helper and reconnects viewers to a new one", async () => {
+test("closing for a restart lets go of the backend and reconnects viewers to a new one", async () => {
   const f = setup();
   const viewer = await f.view();
   await f.runtime.dispose();

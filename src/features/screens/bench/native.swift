@@ -21,7 +21,7 @@ func pixelChangedRegion(_ pixels: UnsafeRawPointer, stride: Int, baseline: Unsaf
     return CGRect(x: left, y: top, width: right - left, height: bottom - top)
 }
 
-/// Compiled only into the benchmark helper; no clocks, samples or switches ship in normal capture.
+/// Compiled only into the benchmark backend; no clocks, samples or switches ship in normal capture.
 final class ScreenBenchmark {
     private let path: String
     private let paired: Bool
@@ -128,7 +128,7 @@ final class ScreenBenchmark {
     private static func cpuMilliseconds() throws -> Double {
         var usage = rusage()
         guard getrusage(RUSAGE_SELF, &usage) == 0 else {
-            throw ScreenFailure(message: "Unable to measure native helper CPU: \(errno)")
+            throw ScreenFailure(message: "Unable to measure native backend CPU: \(errno)")
         }
         return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000 +
             Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1000

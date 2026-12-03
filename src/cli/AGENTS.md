@@ -6,15 +6,15 @@ services to wire up. The launcher (`index.ts`) only configures the process, load
 relaunches it. Nitro owns application startup and shutdown through `src/server/plugins/startup.ts`.
 Outside this folder, Workspace's `restartServer` calls the launcher's relaunch, Apps' standalone
 compiler reads the embedded type library, [Screens](../features/screens/AGENTS.md) owns its native
-helper's packaging and permissions, and Terminal and Screens serve sockets through the gateway.
+backend's packaging and permissions, and Terminal and Screens serve sockets through the gateway.
 
 ## Building the binary
 
 The build fans out, then collapses. `bun run build` has Vite compile the app into browser and
 server builds, with TanStack Start deciding what belongs to each, and Nitro's `bun` preset turns the
 server into one runnable entry. `bun run build:cli` then has `Bun.build()` follow the launcher's
-import of that entry and pack it with the browser assets, the app type library, Screens' helper on
-macOS, and the Bun runtime into one `toy-box` file. The binary reads nothing from `.output` or
+import of that entry and pack it with the browser assets, the app type library, Screens' backend on
+macOS and Linux, and the Bun runtime into one `toy-box` file. The binary reads nothing from `.output` or
 `node_modules` on disk. Each platform's binary ships alone in its own npm package, such as
 `@lostintangent/toy-box-linux-x64`, renamed only after the build so the binary still updates the
 main package by name. The main package, `@lostintangent/toy-box`, lists them all as optional
@@ -47,7 +47,7 @@ In production, Ctrl+C or SIGTERM unfolds in four steps:
    and closes every gateway socket with 1001, so clients reconnect to whichever server answers next.
 3. srvx waits up to 5 seconds for requests in flight. A second Ctrl+C skips the wait.
 4. Nitro's `close` hooks release long-lived resources, such as provider processes, PTYs and the
-   Screens helper, so the process can exit.
+   Screens backend, so the process can exit.
 
 In development, Nitro closes Vite and then runs the `close` hooks. That takes 5 seconds, because
 Nitro waits for a shutdown reply its in-process runner never sends. It also runs them whenever Vite

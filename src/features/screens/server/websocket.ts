@@ -4,7 +4,7 @@ import { screenClientMessageSchema, type ScreenServerMessage } from "../model/pr
 import { screenRuntime } from "./runtime";
 
 /** Each socket views the screen named in its URL, for as long as it stays open. */
-const connect: SocketService = (request) => {
+export default ((request) => {
   const params = new URL(request.url).searchParams;
   const screenId = params.get("screen") ?? "";
   const size = { width: Number(params.get("width")), height: Number(params.get("height")) };
@@ -36,6 +36,4 @@ const connect: SocketService = (request) => {
     },
     close: (peer) => screenRuntime.detach(screenId, peer.id),
   };
-};
-
-export default connect;
+}) satisfies SocketService;

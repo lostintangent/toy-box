@@ -292,11 +292,12 @@ export async function readChannelUnread(agentId: string) {
   const agent = await requireChannelAgent(agentId);
   const channel = await database.getChannel(agent.channelId);
   if (!channel) throw new NotFoundError("Channel");
-  const messages = await database.listMessagesAfter(
-    channel.id,
-    agent.seenThrough,
-    CHANNEL_MESSAGE_LIMIT,
-  );
+  // A first read starts at the latest page, as a client's snapshot does, so a late joiner meets
+  // the brief written for it instead of paging through the history before it.
+  const isInitialRead = agent.seenThrough === 0;
+  const messages = isInitialRead
+    ? await database.listMessagesBefore(channel.id, undefined, CHANNEL_MESSAGE_LIMIT)
+    : await database.listMessagesAfter(channel.id, agent.seenThrough, CHANNEL_MESSAGE_LIMIT);
   const readThrough = messages.at(-1)?.sequence ?? agent.seenThrough;
   const result = await assembleChannelRead(
     database,
@@ -305,7 +306,27 @@ export async function readChannelUnread(agentId: string) {
     readThrough < channel.latestSequence,
   );
   await database.markAgentSeen(agent.id, readThrough);
-  return { ...result, isInitialRead: agent.seenThrough === 0 };
+  return { ...result, isInitialRead };
+}
+
+/** Finds the messages that best match a query, or reads the ones around a message, without
+ *  moving the agent's read position. A window around a message the channel doesn't have is empty. */
+export async function readChannelHistory(
+  agentId: string,
+  lookup: { query: string } | { around: number },
+) {
+  const database = new ChannelDatabase(await getStateDatabase());
+  const { channelId } = await requireChannelAgent(agentId);
+  const agents = await database.listAgents(channelId);
+  if ("query" in lookup) {
+    const matches = await database.searchMessages(channelId, lookup.query);
+    return { agents, channelId, matches };
+  }
+  const first = Math.max(1, lookup.around - 5);
+  const count = lookup.around + 6 - first;
+  const messages = await database.listMessagesAfter(channelId, first - 1, count);
+  const window = messages.some(({ sequence }) => sequence === lookup.around) ? messages : [];
+  return { agents, channelId, messages: window };
 }
 
 async function assembleChannelRead(

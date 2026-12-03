@@ -1062,6 +1062,87 @@ describe("channel database", () => {
   });
 });
 
+describe("channel message search", () => {
+  test("finds one channel's user and agent messages by any word, best first", async () => {
+    const channels = await openChannels();
+    const channel = await createStoredChannel(channels, { name: "Search", ...CHANNEL_DEFAULTS });
+    const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
+    const post = (
+      content: string,
+      sender: { type: "user" } | ReturnType<typeof agent> = { type: "user" },
+      channelId = channel.id,
+    ) => channels.appendMessage({ id: crypto.randomUUID(), channelId, sender, content });
+    await post("Note IDs are the creation time, never random ones.");
+    await post("Let's check publish.yml before the release.", agent(channel.id));
+    await post("The release notes are ready.");
+    await post(`${"Filler words. ".repeat(30)}The release moved to Friday.`);
+    await post("Random IDs everywhere.", { type: "user" }, other.id);
+    await channels.createMember(channelAgent(channel.id, "random", "Random"));
+
+    expect(await channels.searchMessages(channel.id, "random IDs")).toMatchObject([
+      {
+        sequence: 1,
+        sender: { type: "user" },
+        excerpt: "Note IDs are the creation time, never random ones.",
+      },
+    ]);
+    const ranked = await channels.searchMessages(channel.id, "release publish.yml");
+    expect(ranked.map(({ sequence }) => sequence)).toEqual([2, 3, 4]);
+    expect(ranked[0]!.sender).toEqual(agent(channel.id));
+    expect(ranked[2]!.excerpt).toMatch(/^….*The release moved to Friday\.$/);
+    // Words are phrases, so punctuation and FTS5 operators only narrow a match.
+    expect(await channels.searchMessages(channel.id, 'NOT "publish.yml"? (*')).toMatchObject([
+      { sequence: 2 },
+    ]);
+    expect(await channels.searchMessages(channel.id, ' "" ')).toEqual([]);
+  });
+
+  test("a match shows the next authored message's opening when someone else wrote it", async () => {
+    const channels = await openChannels();
+    const channel = await createStoredChannel(channels, { name: "Replies", ...CHANNEL_DEFAULTS });
+    const post = (content: string, sender: { type: "user" } | ReturnType<typeof agent>) =>
+      channels.appendMessage({ id: crypto.randomUUID(), channelId: channel.id, sender, content });
+    await post("Which proposal ships first?", agent(channel.id));
+    await channels.createMember(channelAgent(channel.id, "member", "Member"));
+    await post(`Yes. ${"Ship it today. ".repeat(10)}`, { type: "user" });
+    await post("One more proposal for later.", agent(channel.id));
+    await post("Noted.", agent("member"));
+    await post("A last proposal.", agent("member"));
+    await post("Done.", agent("member"));
+
+    const matches = await channels.searchMessages(channel.id, "proposal");
+    expect(Object.fromEntries(matches.map(({ sequence, next }) => [sequence, next]))).toEqual({
+      1: {
+        sequence: 3,
+        sender: { type: "user" },
+        excerpt: `Yes. ${"Ship it today. ".repeat(7)}Ship it…`,
+      },
+      4: { sequence: 5, sender: agent("member"), excerpt: "Noted." },
+      6: undefined,
+    });
+  });
+
+  test("the index follows user and agent messages through a channel's deletion", async () => {
+    const database = await createTestDatabase();
+    onTestFinished(() => database.close());
+    const channels = new ChannelDatabase(database);
+    const channel = await createStoredChannel(channels, { name: "Gone", ...CHANNEL_DEFAULTS });
+    await channels.createMember(channelAgent(channel.id, "member", "Member"));
+    await channels.appendMessage({
+      id: crypto.randomUUID(),
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Searchable words.",
+    });
+    // Rank 1 compares the index with the messages it covers, so a missed write fails the check.
+    const check = () =>
+      database`INSERT INTO channel_message_search(channel_message_search, rank) VALUES ('integrity-check', 1)`;
+    await check();
+    await channels.deleteChannel(channel.id);
+    await check();
+  });
+});
+
 describe("channel routines", () => {
   async function setup() {
     const channels = await openChannels();

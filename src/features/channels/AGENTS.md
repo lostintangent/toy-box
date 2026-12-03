@@ -155,6 +155,14 @@ Sessions' tools yet.
 Channel agents see and name everyone by handle, never by agent ID, while ordinary Session tools keep
 IDs except for task owners, and `resolveChannelAgentId` maps either form to the stored ID.
 
+An agent reads forward from its own cursor with `read_channel`. Its first read starts at the latest
+page, so a late member meets the Channel as it stands rather than its whole history, and
+`read_channel_history` reaches anything older without moving the cursor. A search ranks authored
+messages by BM25, OR-ing the query's words as quoted phrases so punctuation never reaches FTS5 as
+syntax, and each match shows the next message as `next` when someone else wrote it, since the reply
+that settles a question rarely repeats its words. A window returns one message and up to five on
+each side in `read_channel`'s shape. Search misses what only system notices or the task list hold.
+
 Presence (working, waiting, or idle) is derived, never streamed: `channelAgentPresence` combines an
 agent's stored status with whether its Session is running. Tools and push read server Session
 activity, the browser reads its own, and native clients read the catalog's `working`.
@@ -167,6 +175,12 @@ its record. Each commit persists canonical rows and publishes its transitions th
 reducer, so tasks change only through a `tasks` event or a message that unlinks them. Commits
 publish in revision order, so streams forward events without repair, and an event out of order
 closes the stream. A bounded event log serves reconnecting clients from their cursor.
+
+An external-content FTS5 index backs history search. It reads authored messages through the
+`channel_message_text` view, so its `rebuild` and its `integrity-check` cover exactly what it
+indexes, and insert and delete triggers keep it in step, including the cascade from a Channel's
+deletion. Messages are never edited, so it needs no update trigger. It's keyed by each message's
+implicit `rowid`, so a schema version that rebuilds `channel_messages` must also rebuild the index.
 
 ## Wire protocol
 

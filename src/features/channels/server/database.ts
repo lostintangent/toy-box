@@ -64,6 +64,8 @@ import { z } from "zod";
 /** The names of a message's attachments, which the Channel keeps in that message's folder. */
 const channelAttachmentsSchema = z.array(z.string().min(1));
 const channelBookmarksSchema = z.array(z.number().int().positive());
+/** How many words a search match's excerpt holds. */
+const EXCERPT_WORDS = 24;
 /** A Channel with its tasks, which only its detail carries; the catalog projects it without them. */
 type StoredChannel = Channel & Pick<ChannelCatalogEntry, "revision" | "request" | "group">;
 
@@ -385,6 +387,57 @@ export class ChannelDatabase {
     limit = 100,
   ): Promise<ChannelMessage[]> {
     return listMessagesBefore(this.db, channelId, beforeSequence, limit);
+  }
+
+  /** The 10 user and agent messages that best match any of a query's words, best first. Each has
+   *  an excerpt around its matching words and, when someone else wrote the next authored message,
+   *  that message's opening as `next`, since the message that settles one rarely repeats its
+   *  words. Each word is searched as a quoted phrase, so punctuation narrows a match instead of
+   *  reaching FTS5 as syntax. */
+  async searchMessages(channelId: string, query: string) {
+    const phrases = query
+      .split(/[\s"]+/)
+      .filter(Boolean)
+      .map((word) => `"${word}"`);
+    if (!phrases.length) return [];
+    const rows = await this.db<
+      (Pick<ChannelMessageRow, "sequence" | "sender_agent_id"> & {
+        excerpt: string;
+        next_sequence: number | null;
+        next_sender_agent_id: string | null;
+        next_content: string | null;
+      })[]
+    >`
+      SELECT message.sequence, message.sender_agent_id,
+        snippet(channel_message_search, 0, '', '', '…', ${EXCERPT_WORDS}) AS excerpt,
+        next.sequence AS next_sequence, next.sender_agent_id AS next_sender_agent_id,
+        next.content AS next_content
+      FROM channel_message_search
+      JOIN channel_messages AS message ON message.rowid = channel_message_search.rowid
+      LEFT JOIN channel_messages AS next ON next.rowid = (
+        SELECT rowid FROM channel_messages
+        WHERE channel_id = message.channel_id AND sequence > message.sequence
+          AND sender_type <> 'system'
+        ORDER BY sequence
+        LIMIT 1
+      ) AND next.sender_agent_id IS NOT message.sender_agent_id
+      WHERE channel_message_search MATCH ${phrases.join(" OR ")}
+        AND message.channel_id = ${channelId}
+      ORDER BY rank
+      LIMIT 10
+    `;
+    return rows.map((row) => ({
+      sequence: row.sequence,
+      sender: authoredSender(row.sender_agent_id),
+      excerpt: row.excerpt,
+      ...(row.next_sequence !== null && {
+        next: {
+          sequence: row.next_sequence,
+          sender: authoredSender(row.next_sender_agent_id),
+          excerpt: openingExcerpt(row.next_content!),
+        },
+      }),
+    }));
   }
 
   /** History and reactions share a revision, so clients can reject an overtaken page. */
@@ -1212,19 +1265,27 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
         .map((name) => channelAttachment(row.channel_id, row.id, name))
     : undefined;
   const replies = row.replies ? channelRepliesSchema.parse(JSON.parse(row.replies)) : undefined;
-  const sender: Exclude<ChannelMessageSender, { type: "system" }> =
-    row.sender_type === "user"
-      ? { type: "user" }
-      : { type: "agent", agentId: row.sender_agent_id! };
   return {
     ...common,
-    sender,
+    sender: authoredSender(row.sender_agent_id),
     content: row.content,
     ...(row.request ? { request: true as const } : {}),
     ...(replies ? { replies } : {}),
     ...(attachments?.length ? { attachments } : {}),
     ...(reactions.length ? { reactions } : {}),
   };
+}
+
+/** A message's opening, as many words as a search match's excerpt holds. */
+function openingExcerpt(content: string) {
+  const words = content.trim().split(/\s+/);
+  const opening = words.slice(0, EXCERPT_WORDS).join(" ");
+  return words.length > EXCERPT_WORDS ? `${opening}…` : opening;
+}
+
+/** Who wrote a user or agent message. Only an agent's message carries an agent ID. */
+function authoredSender(agentId: string | null): Exclude<ChannelMessageSender, { type: "system" }> {
+  return agentId === null ? { type: "user" } : { type: "agent", agentId };
 }
 
 function reactionsByMessage(rows: ChannelReactionRow[]): Map<number, ChannelReaction[]> {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decodeScreenPacket, ScreenPacketReader, screenClientMessageSchema } from "./protocol";
 
-/** The helper writes packets natively; tests build them the same way. */
+/** The backend writes packets natively; tests build them the same way. */
 function encode(metadata: unknown, payload = new Uint8Array()): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(metadata));
   const packet = new Uint8Array(8 + json.length + payload.length);

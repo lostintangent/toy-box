@@ -12,14 +12,18 @@
  *   be precise when Chromium's window damage is full-frame. The motion byte budget scales by area.
  * - `--compare --stall-ms=350` stalls capture to check damage coverage through backpressure. Its
  *   `coverage-stress` report checks capture errors and output equality, not performance.
+ *
+ * On Linux, run it inside an X display such as `xvfb-run`. Xvfb has no backing scale, so the window
+ * is 1x and the byte budget scales by area, and the backend's CPU comes from `/proc`, since only the
+ * macOS backend has a benchmark build to report stage timings, compare detectors or `--verify`.
  */
 import { $ } from "bun";
 import { strict as assert } from "node:assert";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildScreenNative } from "../native/build";
-import { SCREEN_CAPTURE, startScreenHelper } from "../server/helper";
+import { buildScreenBackend } from "../backends/build";
+import { SCREEN_CAPTURE, startScreenBackend } from "../server/backend";
 import { ScreenRuntime, type ScreenPeer } from "../server/runtime";
 import { decodeScreenPacket, type ScreenServerMessage } from "../model/protocol";
 import type { ScreenFrame } from "../model";
@@ -28,12 +32,18 @@ const args = process.argv.slice(2);
 const output = args.find((arg) => !arg.startsWith("--")) ?? "test-results/screen-browser.json";
 const compare = args.includes("--compare");
 const displayId = args.find((arg) => arg.startsWith("--display="))?.slice("--display=".length);
-assert(displayId === undefined || /^display:\d+$/.test(displayId), "Invalid display ID.");
+assert(
+  displayId === undefined || /^(display:\d+|x11:\d+:display:.+)$/.test(displayId),
+  "Invalid display ID.",
+);
 const stallMilliseconds = Number(
   args.find((arg) => arg.startsWith("--stall-ms="))?.slice("--stall-ms=".length) ?? 0,
 );
 assert(Number.isFinite(stallMilliseconds) && stallMilliseconds >= 0, "Invalid capture stall.");
 assert(!stallMilliseconds || compare, "Capture stalls require --compare.");
+const linux = process.platform === "linux";
+assert(!linux || !compare, "Comparing detectors requires the macOS benchmark backend.");
+const scale = linux ? 1 : 2;
 const session = `screen-bench-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
 const title = `Toy Box Screen Benchmark ${session}`;
 
@@ -58,9 +68,20 @@ async function evaluate<T>(code: string): Promise<T> {
   return JSON.parse(await playwright(["run-code", code]));
 }
 
+/** The Linux backend's CPU time so far, from its utime and stime in 100 Hz ticks. */
+async function backendCpuMs(executable: string): Promise<number> {
+  for (const pid of await readdir("/proc")) {
+    const command = await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "");
+    if (command.split("\0")[0] !== executable) continue;
+    const fields = (await readFile(`/proc/${pid}/stat`, "utf8")).split(") ")[1]!.split(" ");
+    return (Number(fields[11]) + Number(fields[12])) * 10;
+  }
+  throw new Error("The screen backend isn't running.");
+}
+
 async function run(executable: string, profilePath: string) {
   const screenRuntime = new ScreenRuntime((onEvent, onFailure) =>
-    startScreenHelper(onEvent, onFailure, {
+    startScreenBackend(onEvent, onFailure, {
       executable,
       env: {
         ...process.env,
@@ -77,6 +98,7 @@ async function run(executable: string, profilePath: string) {
   let lastFrameAt = performance.now();
   let state: Extract<ScreenServerMessage, { type: "state" }> | undefined;
   let changed: ((atMs: number) => void) | undefined;
+  let measured: { wallMs: number; cpuMs: number; cpuPercent: number } | undefined;
   const count = () => ({ frames: 0, bytes: 0, regions: 0, updatedPixels: 0, maxUpdatedPixels: 0 });
   const fast = { value: count() },
     remote = { value: count() };
@@ -121,11 +143,16 @@ async function run(executable: string, profilePath: string) {
     await Bun.sleep(750);
     fast.value = count();
     remote.value = count();
+    const startCpuMs = linux ? await backendCpuMs(executable) : 0;
     const start = performance.now();
     const startMs = Date.now();
     await Bun.sleep(seconds * 1000);
     const endMs = Date.now();
     const duration = (performance.now() - start) / 1000;
+    // Linux reads the backend's CPU per phase; the macOS benchmark build reports its own.
+    const cpuPercent = linux
+      ? ((await backendCpuMs(executable)) - startCpuMs) / duration / 10
+      : undefined;
     const metrics = ({ value }: typeof fast) => ({
       ...value,
       fps: value.frames / duration,
@@ -133,7 +160,14 @@ async function run(executable: string, profilePath: string) {
       averageUpdatedPixels: value.updatedPixels / Math.max(1, value.frames),
       megabitsPerSecond: (value.bytes * 8) / duration / 1_000_000,
     });
-    return { startMs, endMs, seconds: duration, fast: metrics(fast), remote: metrics(remote) };
+    return {
+      startMs,
+      endMs,
+      seconds: duration,
+      cpuPercent,
+      fast: metrics(fast),
+      remote: metrics(remote),
+    };
   }
   async function capture() {
     try {
@@ -147,16 +181,20 @@ async function run(executable: string, profilePath: string) {
     await page.locator("#scene").click();
     const button=await page.locator("#increment").boundingBox();
     const v=await page.evaluate(()=>({innerHeight,outerHeight,outerWidth,devicePixelRatio}));
-    if(v.outerWidth!==1280||v.outerHeight!==800||v.devicePixelRatio!==2)
-      throw new Error("Benchmark requires a native 1280x800 window at 2x: "+JSON.stringify(v));
+    if(v.outerWidth!==1280||v.outerHeight!==800||v.devicePixelRatio!==${scale})
+      throw new Error("Benchmark requires a native 1280x800 window at ${scale}x: "+JSON.stringify(v));
     return {width:v.outerWidth,height:v.outerHeight,scale:v.devicePixelRatio,
       x:(button.x+button.width/2)/v.outerWidth,y:(button.y+button.height/2+v.outerHeight-v.innerHeight)/v.outerHeight};
   }`);
-      let screen = (await screenRuntime.list()).windows.find((window) => window.title === title);
+      let screen = (await screenRuntime.list()).windows.find((window) =>
+        window.title.startsWith(title),
+      );
       for (let attempt = 0; !screen && attempt < 30; attempt++) {
         await evaluate("async page=>{await page.bringToFront();return true;}");
         await Bun.sleep(100);
-        screen = (await screenRuntime.list()).windows.find((window) => window.title === title);
+        screen = (await screenRuntime.list()).windows.find((window) =>
+          window.title.startsWith(title),
+        );
       }
       if (!screen) throw new Error("Benchmark window was not listed.");
       if (displayId) {
@@ -168,11 +206,12 @@ async function run(executable: string, profilePath: string) {
       screenId = displayId ?? screen.id;
       screenRuntime.attach(screenId, peer("fast", fast, 0));
       screenRuntime.attach(screenId, peer("remote", remote, 50));
+      const started = linux && { cpuMs: await backendCpuMs(executable), at: performance.now() };
       for (let attempt = 0; !state && attempt < 100; attempt++) await Bun.sleep(100);
       assert(state && state.status !== "ended", state?.reason ?? "Native capture did not open.");
       for (let attempt = 0; !latest! && attempt < 100; attempt++) await Bun.sleep(100);
       if (!latest!) throw new Error(`No native frame arrived: ${JSON.stringify(state)}`);
-      if (!displayId) assert.deepEqual([latest.width, latest.height], [2560, 1600]);
+      if (!displayId) assert.deepEqual([latest.width, latest.height], [1280 * scale, 800 * scale]);
       const settleDeadline = performance.now() + 10_000;
       while (performance.now() - lastFrameAt < 1000) {
         assert(performance.now() < settleDeadline, "The static source window did not settle.");
@@ -215,6 +254,11 @@ async function run(executable: string, profilePath: string) {
       const spinner = await phase("spinner", 5);
       const localized = await phase("localized", 5);
       const patches = compare ? await phase("patches", 5) : null;
+      if (started) {
+        const cpuMs = (await backendCpuMs(executable)) - started.cpuMs;
+        const wallMs = performance.now() - started.at;
+        measured = { wallMs, cpuMs, cpuPercent: (cpuMs / wallMs) * 100 };
+      }
       const report = {
         paired: compare,
         screenId,
@@ -239,7 +283,11 @@ async function run(executable: string, profilePath: string) {
     }
   }
   const report = await capture();
-  const profile = (await Bun.file(profilePath).json()) as {
+  const profile = (
+    measured
+      ? { ...measured, paired: false, stallMilliseconds, frames: [] }
+      : await Bun.file(profilePath).json()
+  ) as {
     paired: boolean;
     stallMilliseconds: number;
     wallMs: number;
@@ -321,6 +369,8 @@ function budgetFailures(report: Awaited<ReturnType<typeof run>>) {
   if (motion.fast.fps < 27 || motion.fast.averageFrameBytes > motionByteBudget)
     failures.push("Motion missed its FPS/byte budget.");
   if (motion.remote.fps < 25) failures.push("The 50 ms ACK viewer missed 25 fps.");
+  if (motion.cpuPercent !== undefined && motion.cpuPercent > 40)
+    failures.push(`Motion used ${motion.cpuPercent.toFixed(1)}% of a core, over its 40% budget.`);
   for (const [name, phase] of [
     ["spinner", spinner],
     ["localized", localized],
@@ -335,12 +385,20 @@ const directory = await mkdtemp(join(tmpdir(), "toy-box-screen-bench-"));
 let browserOpened = false;
 try {
   // A unique executable path avoids interrupting a dev server's existing macOS capture service.
-  const executable = await buildScreenNative(directory, true);
-  await $`${executable} --verify`.quiet();
+  const executable = await buildScreenBackend(directory, true);
+  // The Rust backend checks its comparisons in `cargo test` instead.
+  if (!linux) await $`${executable} --verify`.quiet();
+  // Linux hosts have Playwright's Chromium rather than Chrome.
+  const config = await Bun.file(new URL("./browser.json", import.meta.url)).json();
+  if (linux) {
+    config.browser.browserName = "chromium";
+    config.browser.launchOptions.channel = "chromium";
+  }
+  await Bun.write(join(directory, "browser.json"), JSON.stringify(config));
   await playwright([
     "--headed",
     "--config",
-    Bun.fileURLToPath(new URL("./browser.json", import.meta.url)),
+    join(directory, "browser.json"),
     "open",
     "about:blank",
   ]);
