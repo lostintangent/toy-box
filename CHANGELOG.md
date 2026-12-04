@@ -1,4 +1,4 @@
-## 📅 v0.4.12 (12/04/26)
+## 📅 v0.4.13 (12/04/26)
 
 - The xterm terminal is now replaced with Thrush, so there's complete continuity between the web, macOS, and iOS clients.
 
