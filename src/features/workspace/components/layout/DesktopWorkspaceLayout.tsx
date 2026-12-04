@@ -4,7 +4,7 @@ import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/shared/ui/resizable";
 import { cn } from "@/shared/utils";
-import { TerminalShell } from "@terminal/components/TerminalShell";
+import { TerminalShell } from "@terminal/client/TerminalShell";
 import { HyperSession, type HyperSessionProps } from "./HyperSession";
 import { CARD_CLASS, CARD_INSET_CLASS } from "./card";
 import { Sidebar, type SidebarProps } from "@workspace/components/sidebar/Sidebar";

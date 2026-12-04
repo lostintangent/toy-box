@@ -1,67 +1,42 @@
 # Terminal
 
 Terminal lets a shell survive refreshes and short disconnects without losing its PTY or corrupting
-its scrollback. A terminal session is named by the `id` its client puts in the socket's URL, and is
-distinct from an agent session: it accepts one current socket and replays what its screen shows
-rather than domain events, so terminal replay and session-event replay stay separate protocols with
-separate state machines. The web client names each tab's terminal session with the tab's client ID.
+its scrollback. A terminal session is named by the `id` its client puts in the socket's URL, and it
+replays what its screen shows rather than domain events, so it stays separate from agent sessions.
+The web client names each tab's terminal session with the tab's client ID.
 
-Terminal owns the PTY, its replay, and the xterm client. Workspace owns only whether the terminal is
-visible and where its shell is placed: its route lazy-loads `Terminal`, and its layouts mount
-`TerminalShell`. Both keep xterm behind dynamic imports, so opening Toy Box doesn't load the
-terminal bundle. The [socket gateway](../../cli/AGENTS.md#socket-gateway) admits each socket and
-hands `/socket?service=terminal` to Terminal.
+[Thrush](https://github.com/lostintangent/thrush) runs both halves, with the same emulator the Mac
+and iPhone apps draw with. In the browser, its `TerminalView` draws a `TerminalSession`, which opens
+the socket at the grid that fits the view and resumes after a drop. On the server, its
+`TerminalHost` keeps each shell's screen and speaks the
+[protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md). Thrush owns the
+protocol and its replay, so this feature owns only Toy Box's policy around them.
 
-## Protocol
+Workspace owns whether the terminal is visible and where it's placed: its route lazy-loads
+`Terminal`, the only module that loads Thrush, and its layouts mount `TerminalShell` around it. The
+[socket gateway](../../cli/AGENTS.md#socket-gateway) hands `/socket?service=terminal` to Terminal.
 
-One socket carries two planes. Binary messages are raw stdin and stdout, with no envelope on the hot
-path, and JSON messages carry lifecycle. `ready` with `resumed` says a replay follows, whether the
-socket attached to a running shell or caught up after falling behind, and without it the shell is
-new. A socket falls behind when its unsent output fills, and skips live output until its buffer
-empties, so a slow tab sees a fresh screen rather than a gap. `exit` follows the shell's last
-screen, even on a socket that is behind, and the server then closes with 1000. Bun drops a socket
-that reads nothing for 4 to 8 seconds after that close, so such a reader misses `exit` and
-reconnects into a new shell. Close code 4000 means another tab took the PTY, and the client stops
-reconnecting until its user types.
+## Server
 
-Every resize gets an answer, a `resize` carrying the size the server's terminal took, at its place
-in the output and even on a socket that is behind, so a replay is at the size of the answer before
-it. A client resizes its terminal when the answer arrives, not when it asks, so output already in
-flight lays out at the size the shell wrote it, as Thrush's
-[protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md#resize) describes. A
-socket's URL names the size its `ready` and replay are drawn at, so that size needs no answer. The
-web client sends a `resize` only when its size differs from the last one the socket named, after
-any replay lands. Every `ready` clears xterm, just before the replay or at once for a new shell,
-which also drops keys held for the old one. A reconnect's replay takes the URL's size, and an
-in-band resync keeps xterm's grid.
+`server/host.ts` holds the one `TerminalHost` and its policy:
 
-## Lifecycle
+- Each shell is the user's shell setting or `$SHELL`, in the server's directory, with
+  `userEnvironment()` and a truecolor `xterm-256color` terminal.
+- A shell no socket shows lives until it has written nothing for Thrush's default 5 minutes, so
+  returning to the tab resumes it, even one left building or serving.
+- Ending a shell, through Close, the idle timeout or shutdown, closes its PTY, which hangs it up.
 
-A disconnect is not a close. It starts a 30-minute idle timeout, which output from the shell
-restarts, so returning to the tab resumes the same shell, even one left building or serving. Only the
-client's `exit`, the idle timeout, the shell exiting, room for a new shell, or server shutdown
-releases the PTY, and shutdown waits for the shells to exit. A quiet shell that is still attached
-lives on, since Bun's socket pings detach a client that vanished and start its timeout. The server
-runs at most ten shells, so a new one closes the detached shell idle longest, and is refused only
-when all ten are attached.
+## Client
 
-## Replay
+`client/Terminal.tsx` is the pane. Each mount opens a session on the tab's ID and a view in the
+pane, and unmounting disposes the view, which lets go of the socket while the server keeps the
+shell. So a refresh, a layout switch or reopening the pane resumes the same shell. The pane closes
+when its shell ends, by itself or through Close.
 
-Each shell's screen lives in a [Thrush](https://github.com/lostintangent/thrush) terminal, its
-emulator built for WebAssembly, which follows the shell's output whether or not a socket shows it. A
-resuming socket receives its replay after `ready`, then live output. Thrush owns the replay's
-fidelity, including a sequence or character the output left unfinished, and its
-[protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md#replay) lists what a
-replay can't restore, such as a copy a program made while no socket showed it.
+`client/TerminalShell.tsx` frames the pane with Close and the phone's quick keys. Through
+`TerminalContext`, the shell reaches the pane's view and session, and the pane closes through the
+shell's `onClose`. The quick keys replace Thrush's key row, and the view encodes them as the program
+asked.
 
-A browser that receives a shell's query, such as a cursor position request, answers it. When none
-does, because the tab is detached or behind, Thrush answers instead, and answers a color query with
-its own palette rather than the browser's theme. Only a query sent to a socket that closes before its
-browser reads it goes unanswered.
-
-Every terminal shares one WebAssembly heap, which stays at its high-water mark until the server
-restarts. The protocol clamps sizes to Thrush's 2–2,048 columns and 1–2,048 rows, so ten shells at
-the largest size stay well inside the heap's 4 GiB, which would end every shell if they outgrew it.
-
-Replay assumes Thrush and the browser's xterm emulate alike. Keep every `@xterm` package on builds
-of the same xterm.js commit, pinned exactly, since beta numbers differ per package.
+The view takes Thrush's light or dark theme on the panel's background, with the workspace accent as
+its cursor, and follows both as they change.

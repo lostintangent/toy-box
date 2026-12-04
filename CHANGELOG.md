@@ -1,3 +1,7 @@
+## 📅 v0.4.12 (12/04/26)
+
+- The xterm terminal is now replaced with Thrush, so there's complete continuity between the web, macOS, and iOS clients.
+
 ## 📅 v0.4.12 (12/02/26)
 
 - Linux now supports screen sharing, which allows you to run Toy Box on a headless cloud VM and/or WSL and peek at what your agents are up to.

@@ -1,6 +1,6 @@
-import { terminalRuntime } from "./runtime";
+import { terminalHost } from "./host";
 
-/** Live PTYs would outlive the server, so they close with it. */
+/** Live shells would keep the server running, so they close with it. */
 export default function startTerminal() {
-  return () => terminalRuntime.dispose();
+  return () => terminalHost.dispose();
 }

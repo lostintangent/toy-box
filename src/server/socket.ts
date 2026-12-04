@@ -1,19 +1,25 @@
-import type { Hooks } from "crossws";
+import type { Hooks, Peer } from "crossws";
 import { byFeature } from "@/shared/features";
 import { shutdown } from "@/shared/server/shutdown";
 import { isTrustedOrigin } from "./middleware/origin";
 
-/** A feature's socket service: the hooks serving one connection, bound to what its URL names. */
-export type SocketService = (request: Request) => Partial<Hooks> | Promise<Partial<Hooks>>;
+/** What a feature does with one open socket's messages, and when that socket closes. */
+export type SocketConnection = {
+  /** Each message as the socket library hands it over: text as a string, binary as bytes. */
+  message(data: unknown): void;
+  close(): void;
+};
+
+/** A feature's socket service: opens a connection on each socket, bound to what its URL names. */
+export type SocketService = (request: Request, socket: Peer) => SocketConnection;
 
 /** Each feature's `server/websocket.ts` serves `/socket?service=<feature folder>`,
  * loaded when its first connection arrives. */
 const services = byFeature(
   import.meta.glob<SocketService>("../features/*/server/websocket.ts", { import: "default" }),
 );
-const loaded: Record<string, Promise<SocketService>> = {};
 
-/** Binds a connection to its feature's hooks once, as it upgrades, for its complete lifetime. */
+/** Binds a socket to its feature's service as it upgrades, for its complete lifetime. */
 export async function socketHooks(request: Request): Promise<Partial<Hooks>> {
   const service = new URL(request.url).searchParams.get("service");
   if (service === null || !Object.hasOwn(services, service))
@@ -22,31 +28,27 @@ export async function socketHooks(request: Request): Promise<Partial<Hooks>> {
   // Upgrades are GETs, which the origin middleware passes, and any page may open a socket to any host.
   if (!isTrustedOrigin(request)) return refuse(403, "Cross-site sockets are refused.");
 
-  const connect = await (loaded[service] ??= services[service]());
-  return closedAtShutdown(await connect(request));
-}
-
-/** A connection's hooks, closing it as the server shuts down so clients reconnect to the next one. */
-function closedAtShutdown(hooks: Partial<Hooks>): Partial<Hooks> {
+  const connect = await services[service]();
+  let connection: SocketConnection | undefined;
   let unlisten = () => {};
   return {
-    ...hooks,
     open(peer) {
+      // Every socket closes as the server shuts down, so its client reconnects to the next one.
       const leave = () => peer.close(1001, "The server is shutting down.");
+      if (shutdown.signal.aborted) return leave();
       shutdown.signal.addEventListener("abort", leave, { once: true });
       unlisten = () => shutdown.signal.removeEventListener("abort", leave);
-      const opened = hooks.open?.(peer);
-      if (shutdown.signal.aborted) leave();
-      return opened;
+      connection = connect(request, peer);
     },
-    close(peer, details) {
+    message: (_, message) => connection?.message(message.rawData),
+    close() {
       unlisten();
-      return hooks.close?.(peer, details);
+      connection?.close();
     },
   };
 }
 
 /** Hooks that turn a socket away before it opens. */
-export function refuse(status: number, reason: string): Partial<Hooks> {
+function refuse(status: number, reason: string): Partial<Hooks> {
   return { upgrade: () => new Response(reason, { status }) };
 }

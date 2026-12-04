@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TerminalShell } from "@terminal/components/TerminalShell";
+import { TerminalShell } from "@terminal/client/TerminalShell";
 import { Sidebar, type SidebarProps } from "@workspace/components/sidebar/Sidebar";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import {

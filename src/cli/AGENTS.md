@@ -23,11 +23,13 @@ dependencies, so a package manager installs only its platform's, and its `toy-bo
 
 ## Socket gateway
 
-`src/server/socket.ts` binds each `/socket?service=<feature>` connection to its feature's
-`SocketService` once, as it upgrades. The gateway refuses cross-site browsers and closes every
-socket at shutdown, and each feature owns its protocol and connection lifetimes. Nitro serves it in
-production. In development, `socketDevelopment.ts` serves it from a Bun listener in Vite's process,
-so RPCs and sockets share the same feature runtimes.
+`src/server/socket.ts` hands each `/socket?service=<feature>` connection to its feature's
+`SocketService`, loaded as the socket upgrades. A service is one function: given the upgrade
+request and the open socket, it returns the `SocketConnection` that takes the socket's messages and
+its close. So each feature owns only its protocol, and the gateway owns crossws's hooks: it refuses
+unknown services and cross-site browsers, and closes every socket with 1001 at shutdown. Nitro
+serves it in production. In development, `socketDevelopment.ts` serves it from a Bun listener in
+Vite's process, so RPCs and sockets share the same feature runtimes.
 
 ## Cross-site requests
 

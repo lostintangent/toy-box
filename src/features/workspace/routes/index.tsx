@@ -39,7 +39,7 @@ import { channelQueries } from "@channels/queries";
 import { automationQueries } from "@automations/queries";
 import { appQueries } from "@apps/queries";
 const Terminal = lazy(() =>
-  import("@terminal/components/Terminal").then((m) => ({
+  import("@terminal/client/Terminal").then((m) => ({
     default: m.Terminal,
   })),
 );
@@ -185,10 +185,6 @@ function WorkspacePage() {
     setIsTerminalOpen(!isTerminalOpen);
   }
 
-  function handleTerminalClose() {
-    setIsTerminalOpen(false);
-  }
-
   // The sidebar's filter narrows only its primary entity's list.
   const [primaryEntity] = useLayoutPref("primaryEntity");
   const sessionQuery = useDeferredValue(primaryEntity === "sessions" ? query : "");
@@ -266,7 +262,7 @@ function WorkspacePage() {
   const terminalBody = (
     <ClientOnly fallback={terminalBodySkeleton}>
       <Suspense fallback={terminalBodySkeleton}>
-        <Terminal onClose={handleTerminalClose} />
+        <Terminal />
       </Suspense>
     </ClientOnly>
   );

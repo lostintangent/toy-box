@@ -1,38 +1,39 @@
-import { Fragment, type ReactNode } from "react";
+import { createContext, Fragment, useRef, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, X, type LucideIcon } from "lucide-react";
+import type { TerminalView } from "thrush";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
 
-export type TerminalShellProps = {
-  onClose?: () => void;
-  children?: ReactNode;
-};
+type TerminalShellProps = { onClose?: () => void; children?: ReactNode };
 
-type QuickKey = { label: string; data: string; icon?: LucideIcon };
+type QuickKey = { label: string; key: { key: string; ctrlKey?: boolean }; icon?: LucideIcon };
 
 /** Keys a phone keyboard lacks, in visual groups. A key without an icon shows its label. */
 const QUICK_KEYS: QuickKey[][] = [
   [
-    { label: "Left arrow", data: "\x1b[D", icon: ArrowLeft },
-    { label: "Up arrow", data: "\x1b[A", icon: ArrowUp },
-    { label: "Down arrow", data: "\x1b[B", icon: ArrowDown },
-    { label: "Right arrow", data: "\x1b[C", icon: ArrowRight },
+    { label: "Left arrow", key: { key: "ArrowLeft" }, icon: ArrowLeft },
+    { label: "Up arrow", key: { key: "ArrowUp" }, icon: ArrowUp },
+    { label: "Down arrow", key: { key: "ArrowDown" }, icon: ArrowDown },
+    { label: "Right arrow", key: { key: "ArrowRight" }, icon: ArrowRight },
   ],
   [
-    { label: "Tab", data: "\t" },
-    { label: "Esc", data: "\x1b" },
+    { label: "Tab", key: { key: "Tab" } },
+    { label: "Esc", key: { key: "Escape" } },
   ],
-  [{ label: "Ctrl+C", data: "\x03" }],
+  [{ label: "Ctrl+C", key: { key: "c", ctrlKey: true } }],
 ];
 
-// Keep the xterm-backed client runtime out of the initial application bundle.
-function loadTerminalManager() {
-  return import("../client/terminalManager").then(({ terminalManager }) => terminalManager);
-}
+/** The view the pane shows, for the controls around it, and how the pane closes. */
+export const TerminalContext = createContext<{
+  viewRef: RefObject<TerminalView | null>;
+  onClose?: () => void;
+}>({ viewRef: { current: null } });
 
 export function TerminalShell({ onClose, children }: TerminalShellProps) {
+  const viewRef = useRef<TerminalView>(null);
+
   function handleClose() {
-    void loadTerminalManager().then((terminalManager) => terminalManager.close());
+    viewRef.current?.session?.close();
     onClose?.();
   }
 
@@ -50,7 +51,7 @@ export function TerminalShell({ onClose, children }: TerminalShellProps) {
               key={group[0]!.label}
               className="flex items-center rounded-md border border-border bg-muted/40 shadow-xs overflow-hidden"
             >
-              {group.map(({ label, data, icon: Icon }, index) => (
+              {group.map(({ label, key, icon: Icon }, index) => (
                 <Fragment key={label}>
                   {index > 0 && <div className="h-4 w-px bg-border/70" />}
                   <Button
@@ -61,11 +62,9 @@ export function TerminalShell({ onClose, children }: TerminalShellProps) {
                       "h-6 rounded-none hover:bg-muted/60",
                       Icon ? "w-6" : "px-2 text-2xs font-semibold tracking-wide",
                     )}
-                    onClick={() =>
-                      void loadTerminalManager().then((terminalManager) =>
-                        terminalManager.sendInput(data),
-                      )
-                    }
+                    // Focus stays in the terminal, so a key neither raises nor drops the keyboard.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => viewRef.current?.sendKey(key)}
                     aria-label={label}
                     title={label}
                   >
@@ -87,7 +86,9 @@ export function TerminalShell({ onClose, children }: TerminalShellProps) {
         <X className="h-4 w-4 text-muted-foreground hover:text-foreground" />
       </button>
 
-      <div className="flex-1 min-h-0 bg-panel">{children}</div>
+      <div className="flex-1 min-h-0 bg-panel">
+        <TerminalContext value={{ viewRef, onClose }}>{children}</TerminalContext>
+      </div>
     </div>
   );
 }
