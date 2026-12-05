@@ -43,7 +43,7 @@ const workspaceLayoutSchema = z.object({
   sidebarCollapsed: z.boolean().default(false),
   terminalOpen: z.boolean().default(false),
   /** The entity whose list fills the sidebar and its header's filter, count, and create action. */
-  primaryEntity: z.enum(["sessions", "channels"]).default("sessions"),
+  primaryEntity: z.enum(["sessions", "channels"]).default("channels"),
   panels: sidebarPanelsSchema.default({}),
   // The sidebar filter's toggles. Its query belongs to the page and isn't kept.
   hiddenProviders: z.array(z.string()).default([]),
