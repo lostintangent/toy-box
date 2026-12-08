@@ -15,6 +15,7 @@ export function selectSessionActivity(activities: SessionsActivity, sessionId: s
     waiting: activity?.status === "waiting",
     background: activity?.status === "background",
     unread: activity?.status === "unread",
+    error: activity?.status === "unread" ? activity.error : undefined,
     since: activity && "since" in activity ? activity.since : undefined,
   };
 }

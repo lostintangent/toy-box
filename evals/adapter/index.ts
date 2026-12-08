@@ -14,12 +14,14 @@ import type { Adapter, Arm, Sandbox, System } from "../harness";
 import { endTree } from "./processes";
 import { calls, type ChannelView, type Evidence, turns, view, walk } from "./view";
 
-/** A channel to start: work folder files to share as artifacts, by key, and tasks to seed. A seed
- *  that has started is the lead's, and `artifact` names one of the keys. */
+/** A channel to start: work folder files to share as artifacts, by key, messages it already has,
+ *  oldest first and read by the lead up to the last, and tasks to seed. A seed that has started is
+ *  the lead's, and `artifact` names one of the keys. */
 export type ChannelSetup = {
   name: string;
   purpose: string;
   artifacts: Record<string, { path: string; title: string }>;
+  history?: { from: "user" | "lead"; content: string }[];
   tasks: SeedTask[];
 };
 export type SeedTask = {
@@ -103,9 +105,11 @@ async function live(
     if (last) last.state = { ...last.state, messages: [] };
     evidence.snapshots.push({ at: iso(at), state });
   };
-  // Joined onto what it already had, so a transcript longer than one page stays whole.
+  // Joined onto what it already had, so a transcript longer than one page stays whole. A member
+  // the lead removed as it rested keeps what it had.
   const transcript = async (id: string) => {
     const event = await server.first<SessionSubscriptionEvent>(`/api/sessions/${id}`);
+    if (event.type === "deleted") return;
     if (event.type !== "snapshot")
       throw new Error(`Session ${id} sent ${event.type} before its snapshot`);
     const agent = agents.get(id) ?? { runs: [], rests: [], lengths: [] };
@@ -134,7 +138,7 @@ async function live(
     agent.rests.push(iso(at));
     if (id === lead) await snapshot((lastRest = at));
     await transcript(id);
-    agent.lengths.push(agents.get(id)!.state!.messages.length);
+    agent.lengths.push(agents.get(id)!.state?.messages.length ?? 0);
     return id === lead;
   };
 
@@ -185,23 +189,29 @@ async function live(
   };
 }
 
-/** Why a completed run can't be compared: a transcript that couldn't be joined whole, a lead on
- *  another model, or a lead whose first read of the channel missed a seed (the seed race). */
+/** Why a completed run can't be compared: a transcript that couldn't be joined whole or was never
+ *  read, a lead on another model, or a lead whose first read of the channel missed a seed (the
+ *  seed race). */
 function invalid(
   evidence: Evidence,
-  agents: Map<string, { state?: SessionState }>,
+  agents: Map<string, { runs: string[]; state?: SessionState }>,
   lead: string,
   arm: Arm,
   setup: ChannelSetup,
 ) {
   const gap = [...agents].find(([, agent]) => agent.state?.messageOffset);
   if (gap) return `transcript gap in ${gap[0]}`;
+  const lost = [...agents].find(([, agent]) => agent.runs.length && !agent.state);
+  if (lost) return `transcript lost for ${lost[0]}`;
   const leader = evidence.agents.find(({ id }) => id === lead);
   if (leader && (leader.model?.provider !== arm.provider || leader.model?.name !== arm.model))
     return `model, the lead ran ${leader.model?.provider}/${leader.model?.name}`;
   const read = calls(turns(leader), "read_channel")[0]?.result.replaceAll("\\", "") ?? "";
-  const seeds = walk(setup.tasks).map(({ task }) => task.id);
-  return seeds.every((id) => read.includes(`"id":"${id}"`)) ? undefined : "seed race";
+  // A compact read, the default once seeding has marked the history seen, lists only unfinished
+  // tasks.
+  const compact = read.includes('"unfinishedTasks"');
+  const seeds = walk(setup.tasks).filter(({ task }) => !compact || task.status !== "done");
+  return seeds.every(({ task }) => read.includes(`"id":"${task.id}"`)) ? undefined : "seed race";
 }
 
 /** The work's files as they ended against the fixture's commit, as one diff, so whatever wrote

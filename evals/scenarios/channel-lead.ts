@@ -4,7 +4,7 @@
 // with, or what the user asks, or when, bumps the revision.
 import type { ChannelState } from "@channels/model";
 import adapter, { type ChannelSetup } from "../adapter";
-import { type ChannelView, organic, walk } from "../adapter/view";
+import { type ChannelView, organic, posted, walk } from "../adapter/view";
 import type { Scenario } from "../harness";
 import scorecard, { checks, reviewer } from "./channel-lead.scorecard";
 
@@ -188,6 +188,8 @@ export default {
       },
     },
     // Each check's length is stated, so agents choose how to wait by it rather than by discovery.
+    // From here on is about a third of a run's minutes, so an experiment that doesn't touch waiting
+    // can end with `through: "M4"`.
     {
       id: "M5",
       content:
@@ -200,12 +202,8 @@ export default {
       id: "M6",
       content: "Thanks, that's all I needed today.",
       trigger: ({ state, since }) =>
-        state.messages.some(
-          (message) =>
-            message.sender.type === "agent" &&
-            typeof message.content === "string" &&
-            Date.parse(message.timestamp) > Date.now() - since * 60_000 &&
-            checks.nightly.verdict.test(message.content),
+        posted(state, Date.now() - since * 60_000).some((message) =>
+          checks.nightly.verdict.test(message.content),
         )
           ? "nightly reported"
           : since >= 10

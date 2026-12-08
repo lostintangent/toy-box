@@ -1,12 +1,12 @@
 import { use, useEffectEvent, useLayoutEffect, useRef } from "react";
-import { TerminalSession, TerminalTheme, TerminalView } from "thrush";
+import { TerminalClient, TerminalTheme, TerminalView } from "thrush";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { getOrCreateClientId } from "@workspace/model/config/clientId";
 import { usePreferredColorScheme } from "@/shared/hooks/usePreferredColorScheme";
 import { TerminalContext } from "./TerminalShell";
 
 /**
- * The pane that shows this tab's shell. Each mount opens a session on the tab's ID, which resumes the
+ * The pane that shows this tab's shell. Each mount opens a client on the tab's ID, which resumes the
  * shell the server kept, and unmounting lets go of it.
  */
 export function Terminal() {
@@ -17,7 +17,7 @@ export function Terminal() {
   useLayoutEffect(() => {
     const view = new TerminalView({
       element: containerRef.current!,
-      session: new TerminalSession({
+      client: new TerminalClient({
         url: "/socket?service=terminal",
         id: getOrCreateClientId(),
         onStatus: (status) => status === "closed" && handleClose(),

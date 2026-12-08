@@ -1,15 +1,21 @@
 // The words channel scorecards and scripts are written in: a finished run's turns and calls, its
-// lead and members, the channel at any moment and around each step, and its tasks.
-import type { ChannelState, ChannelTask } from "@channels/model";
+// lead and members, the channel at any moment and around each step, what agents posted, the files
+// the work changed, and its tasks.
+import type { ChannelConversationMessage, ChannelState, ChannelTask } from "@channels/model";
+import {
+  channelLeadTools,
+  channelMemberTools,
+  channelTools as sessionTools,
+} from "@channels/server/tools";
 import type { ModelConfiguration } from "@providers/model";
 import type { Message, ToolCall } from "@sessions/model";
-import { parseUnifiedDiff } from "@sessions/model/fileDiffs";
+import { type FileDiff, parseUnifiedDiff } from "@sessions/model/fileDiffs";
 import type { Run } from "../harness";
 
 /** What a run keeps beside the harness's fields. */
 export type Evidence = {
-  /** The first line of the provider CLI's `--version`. Runs recorded before it lack it. */
-  cli?: string;
+  /** The first line of the provider CLI's `--version`. */
+  cli: string;
   /** The channel as seeded, at each lead rest, before each step, and at the end. Only the last
    *  keeps its messages. */
   snapshots: { at: string; state: ChannelState }[];
@@ -25,8 +31,8 @@ export type Agent = {
   /** When the server started each of its runs, and when each came to rest. */
   runs: string[];
   rests: string[];
-  /** How many messages its transcript had at each rest. Runs recorded before it lack it. */
-  lengths?: number[];
+  /** How many messages its transcript had at each rest. */
+  lengths: number[];
   /** Its canonical transcript, complete from the first message. */
   messages: Message[];
 };
@@ -51,15 +57,19 @@ export type ChannelView = {
   final?: ChannelState;
   /** The tasks the channel started with. */
   seeded: Set<string>;
-  /** The lines the work gained by the end, whatever wrote them. */
-  added: string[];
+  /** Each file the work changed by the end, by its path in the work, with the lines it gained,
+   *  whatever wrote them. */
+  files: Map<string, string[]>;
   /** Minutes to the lead's first rest, and from the start to the end. */
   kickoff?: number;
   minutes: number;
   /** The channel at any moment of the run. */
   channel(at: number): ChannelState | undefined;
-  /** The lead's turns that handled a step, and the channel before and after them. */
-  step(id: string): { before?: ChannelState; turns: Turn[]; after: ChannelState } | undefined;
+  /** When a step was sent, the lead's turns that handled it, and the channel before and after
+   *  them. */
+  step(
+    id: string,
+  ): { at: number; before?: ChannelState; turns: Turn[]; after: ChannelState } | undefined;
 };
 
 export function view(record: Run): ChannelView {
@@ -80,7 +90,7 @@ export function view(record: Run): ChannelView {
       .flatMap((member) => turns(member)),
     final,
     seeded: new Set(walk(run.snapshots[0]?.state.channel.tasks).map(({ task }) => task.id)),
-    added: additions(run.work),
+    files: new Map(parseUnifiedDiff(run.work).map((file) => [file.path, additions(file)])),
     kickoff: rests[0] === undefined ? undefined : (rests[0] - started) / 60_000,
     minutes: (Date.parse(run.endedAt) - started) / 60_000,
     channel,
@@ -92,7 +102,7 @@ export function view(record: Run): ChannelView {
       const after = end === undefined ? undefined : channel(end);
       if (!after || (id !== "kickoff" && !sent)) return undefined;
       const before = sent ? channel(at) : run.snapshots[0]?.state;
-      return { before, turns: lead.filter((turn) => turn.at > at && turn.end === end), after };
+      return { at, before, turns: lead.filter((turn) => turn.at > at && turn.end === end), after };
     },
   };
 }
@@ -104,7 +114,6 @@ export function view(record: Run): ChannelView {
 export function turns(agent: Agent | undefined): Turn[] {
   if (!agent) return [];
   const rests = agent.rests.map(Date.parse);
-  const lengths = agent.lengths ?? [];
   const result: Turn[] = agent.runs.map(Date.parse).map((at) => ({
     agent: agent.name,
     at,
@@ -115,7 +124,7 @@ export function turns(agent: Agent | undefined): Turn[] {
   let turn: Turn | undefined;
   for (const [index, message] of agent.messages.entries()) {
     if (message.role === "assistant") {
-      const later = result[lengths.filter((length) => length <= index).length];
+      const later = result[agent.lengths.filter((length) => length <= index).length];
       if (turn && later && later.at > turn.at) turn = later;
       turn?.calls.push(...(message.toolCalls ?? []).map(call));
       continue;
@@ -127,22 +136,34 @@ export function turns(agent: Agent | undefined): Turn[] {
   return result;
 }
 
-function call({ name, arguments: args, result }: ToolCall): Call {
+/** A tool call as every provider reports it, named without its MCP server. */
+export function call({ name, arguments: args, result }: ToolCall): Call {
   const edit = ["create", "edit", "patch"].includes(name) && result?.success && result.details;
   return {
     name: name.replace(/^mcp__.+?__/, ""),
     args,
     result: result?.content ?? "",
     failed: result?.success === false,
-    added: edit ? additions(edit) : [],
+    added: edit ? parseUnifiedDiff(edit).flatMap(additions) : [],
   };
 }
 
-const additions = (diff: string) =>
-  parseUnifiedDiff(diff)
-    .flatMap((file) => file.hunks.flat())
+const additions = (file: FileDiff) =>
+  file.hunks
+    .flat()
     .filter((line) => line.type === "added")
     .map((line) => line.text);
+
+/** The input that wakes an agent when its run_wake_command exits. */
+export const woken = (message: Message) =>
+  message.role === "system" && message.content.label.startsWith("Wake command ");
+
+/** What agents posted to the channel after a moment, earliest first. */
+export const posted = (state: ChannelState | undefined, after: number) =>
+  (state?.messages ?? []).filter(
+    (message): message is ChannelConversationMessage =>
+      message.sender.type === "agent" && Date.parse(message.timestamp) > after,
+  );
 
 export const calls = (turns: Turn[], name?: string) =>
   turns.flatMap((turn) => turn.calls).filter((call) => !name || call.name === name);
@@ -152,11 +173,7 @@ export const complete = (turns: Turn[]) => turns.filter((turn) => turn.end !== u
 
 /** Every tool a channel agent or session can call, for rules about calling them correctly. */
 export const channelTools = new Set(
-  `read_channel set_agent_status react_to_channel_message share_channel_artifact finish_agent_turn
-  send_channel_message create_channel_members update_channel_member remove_channel_member update_member
-  update_channel edit_channel_tasks set_routine delete_routine remove_channel_artifact message_channel_lead
-  list_channels create_channel post_channel_message wait_for_channel_agents
-  run_wake_command`.split(/\s+/),
+  [...channelLeadTools, ...channelMemberTools, ...sessionTools].map(({ name }) => name),
 );
 
 export type Node<Task = ChannelTask> = { task: Task; parent?: Task; depth: number };

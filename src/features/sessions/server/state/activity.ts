@@ -22,11 +22,16 @@ export function getSessionActivity(sessionId: string): SessionActivity | undefin
   return store.activities[sessionId];
 }
 
-export function setSessionActivity(sessionId: string, status: SessionActivityStatus): void {
+/** A failed run's unread activity carries its error, so supervisors can say why it ended. */
+export function setSessionActivity(
+  sessionId: string,
+  status: SessionActivityStatus,
+  error?: string,
+): void {
   commit(
     status === "running" || status === "waiting" || status === "background"
       ? { type: `session.${status}`, sessionId, at: Date.now() }
-      : { type: `session.${status}`, sessionId },
+      : { type: `session.${status}`, sessionId, ...(error ? { error } : {}) },
   );
 }
 

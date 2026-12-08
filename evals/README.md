@@ -1,18 +1,18 @@
 # Evals
 
-Did a change to instructions, tools or a model make agents worse at something we care about? An eval answers that by running the same scripted work on each variant several times, scoring every run against criteria written before it ran, and flagging where a variant falls behind. It runs straight from source with bun, and every run gets its own HOME, server and work folder, so it never touches yours.
+Did a change to instructions, tools or a model make agents worse at something we care about? An eval answers that by running the same scripted work on each variant several times, scoring every run against criteria written before it ran, and saying where a variant falls behind or pulls ahead. It runs straight from source with bun, and every run gets its own HOME, server and work folder, so it never touches yours.
 
 ```
 evals/           everything below, plus this README with the method
   harness/       runs an experiment's arms through its scenario, records each run, scores and compares (copied unchanged)
   adapter/       plugs Toy Box into the harness: a sandboxed server, messages, and reading back what happened
-  scenarios/     channel-lead.ts (the script) and channel-lead.scorecard.ts (its scorecard)
-  experiments/   opus-vs-gemini.ts (arms, runs and predictions: the pre-registration)
+  scenarios/     a script and its scorecard: channel-lead (leading a busy channel) and late-joiner (recalling old decisions)
+  experiments/   arms, runs and predictions, one file per pre-registration, like opus-vs-gemini.ts
 ```
 
 The nouns, one per type in `harness/index.ts`:
 
-- **Experiment:** arms, runs and predictions, registered before any run. The first arm is the baseline.
+- **Experiment:** arms, runs and predictions, registered before any run. An arm's baseline is the first arm before it on the same model, or failing that on the same tree.
 - **Arm:** one variant: a tree (a ref plus any patches) and a model.
 - **Scenario:** a script plus a scorecard. Its revision goes up whenever its fixture, setup or script changes.
 - **Step:** one user message in the script, sent when its trigger gives a reason.
@@ -21,11 +21,11 @@ The nouns, one per type in `harness/index.ts`:
 - **System:** the product, live during one run. The harness waits for it to rest and sends it messages.
 - **Sandbox:** a run's own HOME, work folder and environment, so nothing touches the real ones. A Claude arm is the one exception: it shares the login keychain.
 - **Run:** one arm through one scenario, kept as JSON, so a later scorecard can rescore it.
-- **Report:** the runs scored and compared, flagging where an arm trails the baseline by more than the noise rule allows.
+- **Report:** the runs scored, and each arm's criteria compared with its baseline by the noise rule.
 
 ## Running one
 
-Write an experiment, then run it. Results go in `test-results/eval/<time>-<experiment>/`, one folder per run plus `experiment.json` (what was registered) and `report.json`:
+Write an experiment, then run it. Results go in `test-results/eval/<time>-<experiment>/`, one folder per run plus `experiment.json` (what was registered), and the report prints when they finish:
 
 ```sh
 bun eval evals/experiments/opus-vs-gemini.ts --parallel 2
@@ -44,15 +44,15 @@ Patches stay local, since `.gitignore` covers `evals/**/*.patch`. Commit an expe
 ## The method
 
 - **Register first.** Write the arms, runs and predictions before anything runs, and don't edit them after. A criterion changed after seeing results gets rescored beside the original prediction, which stays recorded as missed.
-- **Every run ends with one outcome.** It's completed when the script ran to its end, stalled when the scenario's cap passed first, failed on an error, interrupted on Ctrl-C, and invalid when it measured something else, like a model its server doesn't offer. Only completed runs are scored, so retry the rest rather than count them as misses. Whatever the outcome, the run's JSON is written, its system ends and its sandbox is removed.
+- **Every run ends with one outcome.** It's completed when the script ran to its end, stalled when the scenario's cap passed first, failed on an error, interrupted on Ctrl-C or SIGTERM, and invalid when it measured something else, like a model its server doesn't offer. Only completed runs are scored, so retry the rest rather than count them as misses. Whatever the outcome, the run's JSON is written, its system ends and its sandbox is removed.
 - **A criterion whose step was never sent doesn't apply.** The report shows `passes/scored` for each criterion and each arm's outcomes, so it's plain how many runs it took to get the completed ones.
-- **The noise rule.** A criterion is flagged when a candidate has 2 or more fewer passes than the baseline. That's a threshold for a closer look, not proof of a regression. Treat a flag as one only when the rule it governs changed, or when it reproduces in 3 fresh runs. Passes are compared, not rates, so an arm with fewer completed runs can be flagged for that alone.
+- **The noise rule.** A criterion is worse or better than the baseline when their pass rates differ by two runs' worth of the smaller arm, so 3 of 3 against 1 of 3, or 6 of 6 against 4 of 6. Anything closer is within noise, and fewer than 3 scored runs on either side is too few to tell. It's a threshold for a closer look, not proof. Treat a difference as real only when the rule it governs changed, or when it reproduces in 3 fresh runs.
 - **Sample size.** At 3 runs per arm only gross regressions show up. A criterion that passes about 70% of the time needs about 8 runs per arm to separate.
 - **Rescore, don't rerun.** Changing a scorecard rescores old runs with no revision bump. Changing what a run starts from, or what the script asks, or when, bumps the revision, and runs of different revisions never pool. Neither do completed runs that sent different steps, or two specs under one arm name.
 
 ## Isolation
 
-Each run gets fresh HOME, temp, bin and work folders, with the fixture committed as the work folder's only commit. Its environment holds only HOME, TMPDIR, PATH, LANG, USER, SHELL and the arm's credential. Copilot takes `COPILOT_GITHUB_TOKEN` or `gh auth token`. Claude shares your login keychain, so its runs use your real login and aren't isolated from it. Codex gets nothing, since refreshing a copy of its login would rotate the real one, so its runs are invalid.
+Each run gets fresh HOME, temp, bin and work folders, with the fixture committed as the work folder's only commit. Its environment holds only HOME, TMPDIR, PATH, LANG, USER, SHELL and the arm's credential. Copilot takes `COPILOT_GITHUB_TOKEN` or `gh auth token`. Claude shares your login keychain, so its runs use your real login and aren't isolated from it. Codex gets nothing, since refreshing a copy of its login would rotate the real one, so its runs are invalid. An agent that writes a literal `/tmp` path instead of `$TMPDIR` writes outside its sandbox, where concurrent runs can share the file.
 
 The Toy Box adapter starts the arm's server on a free port that's never 3100, in its own process group, with the other providers turned off and the arm's model as the member default. A fake `tailscale` first on PATH reports no peers, so no server reaches the tailnet. Each run records its provider CLI's version line as `cli`, read the way its server finds that CLI, so a batch that straddles a CLI update shows in its runs. No registry credentials reach a run, though an agent can still install public packages.
 
@@ -61,6 +61,6 @@ When a run ends, however it ends, the adapter ends the server and every process 
 ## Adding to it
 
 - **A criterion or measure** is one entry in its scorecard. Return a string saying why it missed rather than false, then rescore old results to see what it says about runs you already have.
-- **A scenario** is a script file and a scorecard file in `scenarios/`. Channels decides what the channel scenarios and their criteria mean, so changes to `channel-lead` go through them.
+- **A scenario** is a script file and a scorecard file in `scenarios/`. Channels decides what the channel scenarios and their criteria mean, so changes to `channel-lead` and `late-joiner` go through them.
 - **A project** copies `harness/` unchanged and writes an adapter: `build` a tree once, `start` a system in a run's sandbox (or return why the arm can't run as asked), and `view` a finished run in its scorecards' words. Its scenarios and experiments import only `harness/index.ts` and the adapter.
 - **Tests** cover the parts every run depends on: how a transcript splits into turns and ending only the processes a server started (`bun test evals`).

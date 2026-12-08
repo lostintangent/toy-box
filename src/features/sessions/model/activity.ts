@@ -2,11 +2,11 @@ import type { WorkspaceEvent } from "@workspace/model/events";
 
 /**
  * A session's shared activity, the same on the server and every client. Missing means idle.
- * Live activity remembers `since`, when its current run began.
+ * Live activity remembers `since`, when its current run began, and an unread failed run its error.
  */
 export type SessionActivity =
   | { status: "running" | "waiting" | "background"; since: number }
-  | { status: "unread" };
+  | { status: "unread"; error?: string };
 
 /** A session's activity status, including idle, which has no stored activity. */
 export type SessionActivityStatus = SessionActivity["status"] | "idle";
@@ -36,10 +36,12 @@ export function reduceSessionsActivity(
       const since = current && "since" in current ? current.since : event.at;
       return { ...activities, [event.sessionId]: { status, since } };
     }
-    case "session.unread":
-      return activities[event.sessionId]?.status === "unread"
-        ? activities
-        : { ...activities, [event.sessionId]: { status: "unread" } };
+    case "session.unread": {
+      const current = activities[event.sessionId];
+      if (current?.status === "unread" && current.error === event.error) return activities;
+      const error = event.error ? { error: event.error } : {};
+      return { ...activities, [event.sessionId]: { status: "unread", ...error } };
+    }
     case "session.read":
       return activities[event.sessionId]?.status === "unread"
         ? forget(activities, event.sessionId)

@@ -1,3 +1,9 @@
+## 📅 v0.4.14 (12/07/26)
+
+- Channel members now show when they've errored out, which is primarily useful to see when a member hits a rate limit or another provider-specific issue.
+- The sidebar now displays a status for sessions that ran into an error (e.g. they hit a provider rate limit).
+- The terminal now displays an indicator next to failed commands, and allows you to navigate between commands.
+
 ## 📅 v0.4.13 (12/04/26)
 
 - The xterm terminal is now replaced with Thrush, so there's complete continuity between the web, macOS, and iOS clients.

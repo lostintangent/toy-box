@@ -6,12 +6,12 @@ import { scratch } from "./arm";
 import { isolate } from "./sandbox";
 
 /** Runs every arm `runs` times, interleaved so a slow hour slows every arm alike, `parallel` at a
- *  time, writing each run's JSON as it ends. It stops starting runs on Ctrl-C, or when free disk
- *  falls below 400 MB per parallel run plus 2 GB. */
+ *  time, writing each run's JSON as it ends. It stops starting runs on Ctrl-C or SIGTERM, or when
+ *  free disk falls below 400 MB per parallel run plus 2 GB. */
 export async function runAll(experiment: Experiment, arms: Arm[], parallel: number, out: string) {
   script(experiment); // Throws before any run starts when `through` names no step.
   const interrupt = new AbortController();
-  process.once("SIGINT", () => interrupt.abort());
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => interrupt.abort());
   // Run folders sort by arm, so the first arm stays the baseline whenever they're scored.
   const queue = Array.from({ length: experiment.runs }, (_, n) =>
     arms.map((arm, index) => ({

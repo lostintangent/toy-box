@@ -28,6 +28,12 @@ describe("channel agent presence", () => {
     expect(channelAgentPresence({}, false)).toEqual({ state: "idle" });
   });
 
+  test("an idle agent shows why its last run failed", () => {
+    const failed = { status: { state: "error", text: "You've hit your 5-hour limit" } } as const;
+    expect(channelAgentPresence(failed, false)).toEqual(failed.status);
+    expect(channelAgentPresence(failed, true)).toEqual({ state: "working" });
+  });
+
   test("running takes precedence over a waiting status", () => {
     expect(channelAgentPresence(waiting, true)).toEqual({ state: "working" });
   });

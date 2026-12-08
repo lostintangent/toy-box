@@ -49,6 +49,7 @@ export function SessionListItem({
       <SidebarSessionItem
         sessionId={session.id}
         status={activity.status}
+        error={activity.error}
         title={sessionLabel}
         titleContent={<SessionListItemTitle title={sessionLabel} loading={isTitleLoading} />}
         titleControl={

@@ -15,7 +15,7 @@ const called = (name: string, result: ToolCall["result"] = { content: "", succes
     content: "",
     toolCalls: [{ id: name, name, arguments: {}, result }],
   }) as Message;
-const agent = (messages: Message[], runs: number[], rests: number[], lengths?: number[]) =>
+const agent = (messages: Message[], runs: number[], rests: number[], lengths: number[] = []) =>
   turns({ id: "lead", name: "lead", runs: runs.map(at), rests: rests.map(at), lengths, messages });
 
 describe("turns", () => {
@@ -94,6 +94,7 @@ describe("view", () => {
       name,
       runs: [at(0)],
       rests: [at(9)],
+      lengths: [2],
       messages: [input(1), called("read_channel")],
     });
     const { lead, members } = view({

@@ -2,17 +2,19 @@ import type { ComponentProps } from "react";
 import { cn } from "@/shared/utils";
 
 /** An agent is doing work: a slow arc on a faint track, turning in step with every other one. While
- *  it waits on the user, the arc holds still and turns amber, its track raised in dark mode so the
- *  bright arc still reads as part of a ring. */
+ *  it waits on the user, the arc holds still and turns amber, or red when its run failed, its track
+ *  raised in dark mode so the bright arc still reads as part of a ring. */
 export function RunningIndicator({
   waiting = false,
+  failed = false,
   className,
   ...props
-}: Omit<ComponentProps<"svg">, "ref" | "children"> & { waiting?: boolean }) {
+}: Omit<ComponentProps<"svg">, "ref" | "children"> & { waiting?: boolean; failed?: boolean }) {
+  const still = waiting || failed;
   return (
     <svg
       // Remounting when the arc starts turning again realigns it with every other one.
-      key={waiting ? "waiting" : "running"}
+      key={still ? "still" : "running"}
       ref={alignToDocumentTimeline}
       data-slot="running-indicator"
       viewBox="0 0 24 24"
@@ -25,14 +27,17 @@ export function RunningIndicator({
       aria-hidden={!props["aria-label"]}
       {...props}
       className={cn(
-        !waiting && "animate-[spin_1.5s_linear_infinite] motion-reduce:animate-none",
+        !still && "animate-[spin_1.5s_linear_infinite] motion-reduce:animate-none",
         className,
       )}
     >
-      <circle cx={12} cy={12} r={9} opacity={0.25} className={cn(waiting && "dark:opacity-40")} />
+      <circle cx={12} cy={12} r={9} opacity={0.25} className={cn(still && "dark:opacity-40")} />
       <path
         d="M12 3a9 9 0 0 1 9 9"
-        className={cn(waiting && "stroke-amber-600 dark:stroke-amber-400")}
+        className={cn(
+          waiting && "stroke-amber-600 dark:stroke-amber-400",
+          failed && "stroke-destructive",
+        )}
       />
     </svg>
   );

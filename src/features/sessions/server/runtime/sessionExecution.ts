@@ -222,13 +222,15 @@ export class SessionExecution {
 
   /** @internal Complete this execution; external controls should abort or delete the session. */
   finish(reason: StreamEndReason = "idle", error?: string): void {
-    if (!this.#settle(reason, error)) return;
+    const completion = this.#settle(reason, error);
+    if (!completion) return;
     if (reason === "idle" && !this.#abortRequested) {
       cacheSnapshot(this.sessionId, this.#sessionState);
     }
     // A finished turn waits to be read, even by a watching client, which marks it
-    // read itself. A stopped one was already seen.
-    setSessionActivity(this.sessionId, this.#abortRequested ? "idle" : "unread");
+    // read itself, and a failed one carries its error. A stopped one was already seen.
+    if (this.#abortRequested) setSessionActivity(this.sessionId, "idle");
+    else setSessionActivity(this.sessionId, "unread", completion.error);
     releaseConnection(this.sessionId);
   }
 
@@ -253,17 +255,19 @@ export class SessionExecution {
   }
 
   /** End the stream, settle waiters, and leave the runtime, once, so a stale reference can't
-   *  emit or accept a message afterwards. Returns whether this call settled it. */
-  #settle(reason: StreamEndReason, error?: string): boolean {
-    if (this.#finished) return false;
+   *  emit or accept a message afterwards. Returns the completion if this call settled it. */
+  #settle(reason: StreamEndReason, error?: string): SessionCompletion | undefined {
+    if (this.#finished) return;
     this.#finished = true;
     this.#emit({ type: "end", reason, ...(error ? { error } : {}) });
-    this.#completion.resolve(
-      completionResult(this.#sessionState.messages, reason === "error" ? "failed" : "completed"),
+    const completion = completionResult(
+      this.#sessionState.messages,
+      reason === "error" ? "failed" : "completed",
     );
+    this.#completion.resolve(completion);
     this.#unsubscribeProvider();
     this.#onSettled();
-    return true;
+    return completion;
   }
 
   /** Stop and delete can overlap, so they join one provider abort. */

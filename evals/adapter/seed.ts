@@ -1,12 +1,13 @@
-// Seeds a channel's artifacts and tasks through the arm's own ChannelDatabase, imported by path so
-// its aliases resolve inside that tree. It follows today's ChannelDatabase API, so a ref older than
-// that API can't be seeded.
-// Usage, with HOME set to the run's home: bun seed.ts <tree> <channel id> <work folder> <setup JSON>
+// Seeds a channel's artifacts, history and tasks through the arm's own ChannelDatabase, imported by
+// path so its aliases resolve inside that tree. It follows today's ChannelDatabase API, so a ref
+// older than that API can't be seeded.
+// Usage, with HOME set to the run's home:
+//   bun seed.ts <tree> <channel id> <work folder> <setup JSON>
 import { join } from "node:path";
 import type { ChannelSetup, SeedTask } from ".";
 
 const [tree, channelId, work, json] = process.argv.slice(2) as [string, string, string, string];
-const { artifacts, tasks }: ChannelSetup = JSON.parse(json);
+const { artifacts, history = [], tasks }: ChannelSetup = JSON.parse(json);
 const { getStateDatabase } = await import(join(tree, "src/server/database.ts"));
 const { ChannelDatabase } = await import(join(tree, "src/features/channels/server/database.ts"));
 const { machineFile, workspaceFileId } = await import(
@@ -35,6 +36,19 @@ for (const [key, { path, title }] of Object.entries(artifacts)) {
   });
   shared[key] = workspaceFileId(file);
 }
+// Read by the lead up to the last message, as a lead that lived it would have, though its
+// transcript doesn't hold it. The tasks come after, so a lead whose first read holds them all read
+// with its cursor already here.
+let [seen, last] = [0, 0];
+for (const { from, content } of history) {
+  const sender =
+    from === "user" ? { type: "user" as const } : { type: "agent" as const, agentId: channelId };
+  seen = last;
+  ({ sequence: last } = (
+    await channels.appendMessage({ id: crypto.randomUUID(), channelId, sender, content })
+  ).message);
+}
+if (seen) await channels.markAgentSeen(channelId, seen);
 const task = ({ artifact, children, ...seed }: SeedTask): object => ({
   ...seed,
   ...(artifact && { artifactId: shared[artifact] }),

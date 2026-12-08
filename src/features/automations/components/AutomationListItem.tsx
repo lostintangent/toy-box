@@ -36,6 +36,7 @@ export function AutomationListItem({
     <SidebarSessionItem
       sessionId={automation.id}
       status={isRunning && !activity.waiting ? "running" : activity.status}
+      error={activity.error}
       title={automation.title}
       time={
         isRunning ? (

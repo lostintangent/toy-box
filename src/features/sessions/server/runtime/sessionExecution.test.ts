@@ -381,7 +381,7 @@ describe("SessionExecution lifecycle", () => {
     cleanUpExecutionAfterTest("session-error-no-cache");
 
     const cacheSnapshot = mock((_sessionId: string, _snapshot: SessionState) => {});
-    const setSessionActivity = mock((_sessionId: string, _status: string) => {});
+    const setSessionActivity = mock((_sessionId: string, _status: string, _error?: string) => {});
     mockRuntimeModules({ snapshotCache: { cacheSnapshot }, activity: { setSessionActivity } });
 
     const aborted = createExecution("session-abort-no-cache", makeFakeSession());
@@ -394,16 +394,18 @@ describe("SessionExecution lifecycle", () => {
     failed.finish("error");
 
     expect(cacheSnapshot).toHaveBeenCalledTimes(0);
-    // A stopped turn was already seen, but a failed one waits to be read.
+    // A stopped turn was already seen, but a failed one waits to be read with its error.
     expect(setSessionActivity.mock.calls).toEqual([
       ["session-abort-no-cache", "idle"],
-      ["session-error-no-cache", "unread"],
+      ["session-error-no-cache", "unread", "An error occurred. Please try again."],
     ]);
   });
 
   test("preserves the provider error in the terminal event and transcript", async () => {
     cleanUpExecutionAfterTest("session-provider-error");
 
+    const setSessionActivity = mock((_sessionId: string, _status: string, _error?: string) => {});
+    mockRuntimeModules({ activity: { setSessionActivity } });
     const { session, emit } = makeControllableSession();
     const settled = mock();
 
@@ -426,6 +428,7 @@ describe("SessionExecution lifecycle", () => {
       content: "",
       error,
     });
+    expect(setSessionActivity).toHaveBeenLastCalledWith("session-provider-error", "unread", error);
     expect(settled).toHaveBeenCalledTimes(1);
   });
 

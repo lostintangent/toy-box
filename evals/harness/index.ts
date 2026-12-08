@@ -2,7 +2,8 @@
 // only these, so the harness can be copied into another project unchanged.
 
 /** One question put to the eval: its arms, how many runs each gets, and what's predicted, all
- *  registered before anything runs. The first arm is the baseline. */
+ *  registered before anything runs. An arm's baseline is the first arm before it on the same
+ *  model, or failing that on the same tree. */
 export type Experiment = {
   scenario: Scenario<any, any, any>;
   runs: number;
@@ -13,7 +14,7 @@ export type Experiment = {
   predictions: string[];
 };
 
-/** One variant: a tree (a ref plus any patches) and a model. `spec` is what its name resolved to. */
+/** One variant: a tree (a ref plus any patches) and a model. `spec` is its name, resolved. */
 export type Arm = {
   name: string;
   spec: string;
@@ -111,7 +112,7 @@ export type Run = {
   [evidence: string]: unknown;
 };
 
-/** Each arm's runs scored, with a flag wherever a candidate trails the baseline by the noise rule. */
+/** Each arm's runs scored, with each criterion compared to its baseline by the noise rule. */
 export type Report = {
   arms: {
     name: string;
@@ -124,5 +125,10 @@ export type Report = {
     }[];
     medians: Record<string, number | undefined>;
   }[];
-  flags: { arm: string; criterion: string }[];
+  comparisons: {
+    arm: string;
+    baseline: string;
+    criterion: string;
+    verdict: "worse" | "better" | "within noise" | "too few runs";
+  }[];
 };

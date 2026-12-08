@@ -37,16 +37,13 @@ if (!folders.length) {
   folders.push(out);
 }
 
-// Each folder's report.json scores its own runs, and the printed report pools them all, beside the
-// predictions each folder registered before it ran.
+// The report pools every folder's runs, beside the predictions each registered before it ran.
 const pooled = { runs: [] as Run[], predictions: new Set<string>() };
 for (const folder of folders) {
   const paths = (await Array.fromAsync(new Bun.Glob("*/run.json").scan(folder))).sort();
   if (!paths.length) throw new Error(`${folder} has no runs`);
   const runs: Run[] = await Promise.all(paths.map((path) => Bun.file(join(folder, path)).json()));
   const { predictions = [] } = await Bun.file(join(folder, "experiment.json")).json();
-  const report = compare(runs, scenario);
-  await Bun.write(join(folder, "report.json"), JSON.stringify(report, null, 2));
   pooled.runs.push(...runs);
   for (const prediction of predictions) pooled.predictions.add(prediction);
 }

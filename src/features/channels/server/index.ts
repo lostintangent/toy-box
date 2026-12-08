@@ -667,6 +667,6 @@ function channelLeadMessageWake({
 async function wakeChannelAgent(agentId: string, wake: SystemMessageInput): Promise<void> {
   await deliverSystemMessage(agentId, { ...wake, immediate: true });
   const database = new ChannelDatabase(await getStateDatabase());
-  const change = await database.clearAgentStatus(agentId, "waiting");
+  const change = await database.clearAgentStatus(agentId, ["waiting"]);
   if (change) publishChannelChange(change);
 }

@@ -53,6 +53,17 @@ describe("session activity", () => {
     },
   );
 
+  test("an unread failed run keeps its error until it's read", () => {
+    const failed = reduceSessionsActivity(
+      { [sessionId]: { status: "running", since: 1 } },
+      { type: "session.unread", sessionId, error: "You've hit your 5-hour limit" },
+    );
+    expect(failed).toEqual({
+      [sessionId]: { status: "unread", error: "You've hit your 5-hour limit" },
+    });
+    expect(reduceSessionsActivity(failed, { type: "session.read", sessionId })).toEqual({});
+  });
+
   test("reading forgets only unread results", () => {
     const running: SessionsActivity = { [sessionId]: { status: "running", since: 1 } };
     expect(reduceSessionsActivity(running, { type: "session.read", sessionId })).toBe(running);

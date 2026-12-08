@@ -67,7 +67,7 @@ previews, location controls, and output pills directly. Its neighbors own the re
 - **Activity.** Shared activity says whether a session is running, waiting on a blocking question,
   working in the background, or finished and unread. The same pure reducer runs in the server store
   and every browser, and no entry means idle. Background sessions are live but don't count as
-  foreground work.
+  foreground work. A failed run's `session.unread` carries its error, for supervisors like Channels.
 - **Location.** `Session.context` carries the execution directory and the catalog's Git metadata. A
   session with no chosen directory works in its artifacts folder and has no `directory`. Creation and
   parent inheritance carry only the directory and worktree choice, and a worktree keeps its own state.

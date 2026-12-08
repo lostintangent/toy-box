@@ -163,9 +163,11 @@ syntax, and each match shows the next message as `next` when someone else wrote 
 that settles a question rarely repeats its words. A window returns one message and up to five on
 each side in `read_channel`'s shape. Search misses what only system notices or the task list hold.
 
-Presence (working, waiting, or idle) is derived, never streamed: `channelAgentPresence` combines an
-agent's stored status with whether its Session is running. Tools and push read server Session
-activity, the browser reads its own, and native clients read the catalog's `working`.
+Presence (working, waiting, error, or idle) is derived, never streamed: `channelAgentPresence`
+combines an agent's stored status with whether its Session is running. Tools and push read server
+Session activity, the browser reads its own, and native clients read the catalog's `working`. A
+run whose `session.unread` carries an error sets the agent's `error` status to it, which stays
+through reads and restarts until the agent's next run ends and clears or replaces it.
 
 ## Server
 

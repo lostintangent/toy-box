@@ -15,6 +15,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
   channelAgentMetadataSchema,
+  type ChannelAgentStatus,
   type ChannelCatalogEntry,
   type ChannelEvent,
 } from "@channels/model";
@@ -43,7 +44,7 @@ afterAll(() => {
 const { detachManagedSession } = await import("@/server/managedSessions");
 const { RefusalError } = await import("@/shared/server/http");
 const { getWorker } = await import("@workers/server");
-const { deleteSessionActivity, setSessionActivity } =
+const { deleteSessionActivity, markSessionRead, setSessionActivity } =
   await import("@sessions/server/state/activity");
 const workspaceEvents = await import("@workspace/server/events");
 const { ChannelDatabase } = await import("./database");
@@ -1205,6 +1206,39 @@ test("session completion and startup clear working status, preserving waits and 
   });
   expect((await channels.getAgent(waiting.id))?.status).toEqual(wait);
   expect(events.every(({ type }) => type === "status")).toBe(true);
+});
+
+test("a failed run shows its error until the agent's next run ends", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Errors", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "designer", "Designer"));
+  onTestFinished(() => deleteSessionActivity(member.id));
+  onTestFinished(await startChannels());
+  await setChannelAgentStatus(member.id, { status: "Designing the drop" });
+
+  const statuses: (ChannelAgentStatus | undefined)[] = [];
+  onTestFinished(
+    subscribeChannelEvents(channel.id, (event) => {
+      if (event.type === "status") statuses.push(event.status);
+    }),
+  );
+  setSessionActivity(member.id, "running");
+  const limit = `You've hit your 5-hour limit.\n${"Upgrade for more usage. ".repeat(8)}`;
+  setSessionActivity(member.id, "unread", limit);
+  await waitFor(() => statuses.length === 1);
+  expect(statuses[0]).toEqual({
+    state: "error",
+    text: expect.stringMatching(/^You've hit your 5-hour limit\. Upgrade for more usage\..*…$/),
+  });
+  expect(statuses[0]?.text.length).toBeLessThanOrEqual(100);
+
+  // Reading the session leaves the error, and the next run's clean end clears it.
+  markSessionRead(member.id);
+  setSessionActivity(member.id, "running");
+  setSessionActivity(member.id, "unread");
+  await waitFor(() => statuses.length === 2);
+  expect(statuses[1]).toBeUndefined();
+  expect((await channels.getAgent(member.id))?.status).toBeUndefined();
 });
 
 function spyOnDelivery() {

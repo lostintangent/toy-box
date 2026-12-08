@@ -340,6 +340,8 @@ declare module "@workspace/model/events" {
           sessionId: string;
           at: number;
         }
-      | { type: "session.idle" | "session.unread" | "session.read"; sessionId: string };
+      | { type: "session.idle" | "session.read"; sessionId: string }
+      /** A finished run, with the error it ended in when it failed. */
+      | { type: "session.unread"; sessionId: string; error?: string };
   }
 }

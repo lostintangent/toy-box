@@ -31,13 +31,14 @@ test("ending a tree ends what the root started, however it left, and spares a pr
   const observer = Bun.spawn(loop, { cwd: folder });
   const { value } = await root.stdout.getReader().read();
   const child = Number(new TextDecoder().decode(value));
-  const recorded = () =>
-    Bun.file(record)
-      .text()
-      .catch(() => "");
-  for (let wait = 0; wait < 20 && !(await recorded()).trim(); wait++) await Bun.sleep(100);
-  const orphan = Number(await recorded());
+  let orphan = 0;
   try {
+    const recorded = () =>
+      Bun.file(record)
+        .text()
+        .catch(() => "");
+    for (let wait = 0; wait < 20 && !(await recorded()).trim(); wait++) await Bun.sleep(100);
+    orphan = Number(await recorded());
     expect((await $`ps -o ppid= -p ${orphan}`.text()).trim()).toBe("1");
     await endTree(root.pid);
     await root.exited;
@@ -52,6 +53,6 @@ test("ending a tree ends what the root started, however it left, and spares a pr
     expect(observed).toBe("running");
   } finally {
     observer.kill("SIGKILL");
-    for (const pid of [child, orphan]) if (alive(pid)) process.kill(pid, "SIGKILL");
+    for (const pid of [child, orphan]) if (pid && alive(pid)) process.kill(pid, "SIGKILL");
   }
-});
+}, 15_000);

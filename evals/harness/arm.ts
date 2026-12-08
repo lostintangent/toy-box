@@ -1,5 +1,6 @@
 import { $ } from "bun";
 import { existsSync } from "node:fs";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Arm, Experiment } from ".";
@@ -35,16 +36,27 @@ export async function prepare(experiment: Experiment, file: string): Promise<Arm
 }
 
 /** Exports the commit, applies the patches in order and has the adapter build the result. A tree
- *  is reused once its build has finished, so a failed build starts over. */
+ *  is reused once its marker says its build finished, so a failed build starts over, and so does a
+ *  tree macOS has purged from $TMPDIR, since that takes the marker too. It's built aside and moved
+ *  into place, so when two experiments build it at once, the later one discards its copy. */
 async function build(key: string, sha: string, patches: string[], { scenario }: Experiment) {
   const tree = join(scratch, key);
   if (existsSync(`${tree}.built`)) return tree;
   console.log(`building ${key}`);
-  await $`rm -rf ${tree} && mkdir -p ${tree}`;
-  await $`git archive ${sha} | tar -x -C ${tree}`.cwd(repo);
-  for (const patch of patches) await $`git apply ${patch}`.cwd(tree);
-  await scenario.adapter.build(tree);
-  await Bun.write(`${tree}.built`, "");
+  const aside = `${tree}.${process.pid}`;
+  try {
+    await mkdir(aside, { recursive: true });
+    await $`git archive ${sha} | tar -x -C ${aside}`.cwd(repo);
+    for (const patch of patches) await $`git apply ${patch}`.cwd(aside);
+    await scenario.adapter.build(aside);
+    if (!existsSync(`${tree}.built`)) {
+      await rm(tree, { recursive: true, force: true });
+      await rename(aside, tree);
+      await Bun.write(`${tree}.built`, "");
+    }
+  } finally {
+    await rm(aside, { recursive: true, force: true });
+  }
   return tree;
 }
 

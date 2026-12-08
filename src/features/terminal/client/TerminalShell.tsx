@@ -33,7 +33,7 @@ export function TerminalShell({ onClose, children }: TerminalShellProps) {
   const viewRef = useRef<TerminalView>(null);
 
   function handleClose() {
-    viewRef.current?.session?.close();
+    viewRef.current?.client.close();
     onClose?.();
   }
 

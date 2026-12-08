@@ -139,7 +139,8 @@ export function channelMemberIdentity({
   return { id, channelId, name, ...(avatar ? { avatar } : {}) };
 }
 
-const channelStatusTextSchema = z.string().trim().min(1).max(100);
+export const CHANNEL_STATUS_TEXT_LIMIT = 100;
+const channelStatusTextSchema = z.string().trim().min(1).max(CHANNEL_STATUS_TEXT_LIMIT);
 
 const channelStatusTargetSchema = z
   .object({
@@ -180,6 +181,8 @@ const channelAgentStatusSchema = z.discriminatedUnion("state", [
       wakeCommand: z.string().min(1).optional(),
     })
     .strict(),
+  /** The error the agent's last run ended in. Toy Box sets it, and the next run's end clears it. */
+  z.object({ state: z.literal("error"), text: channelStatusTextSchema }).strict(),
 ]);
 export type ChannelAgentStatus = z.output<typeof channelAgentStatusSchema>;
 

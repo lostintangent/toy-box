@@ -315,8 +315,9 @@ export class ChannelDatabase {
     return changeAgentStatus(this.db, agentId, status, required);
   }
 
-  async clearAgentStatus(agentId: string, state: ChannelAgentStatus["state"]) {
-    return changeAgentStatus(this.db, agentId, undefined, false, state);
+  /** Clears the agent's status only while it's in one of `states`. */
+  async clearAgentStatus(agentId: string, states: readonly ChannelAgentStatus["state"][]) {
+    return changeAgentStatus(this.db, agentId, undefined, false, states);
   }
 
   /** The lead's update, whose ID is its Channel's. */
@@ -967,7 +968,7 @@ async function changeAgentStatus(
   agentId: string,
   status: ChannelAgentStatus | undefined,
   required: boolean,
-  requiredState?: ChannelAgentStatus["state"],
+  requiredStates?: readonly ChannelAgentStatus["state"][],
 ) {
   return inStateTransaction(db, async (transaction) => {
     const worker = await new WorkerDatabase(transaction).get(agentId, "channel");
@@ -976,7 +977,8 @@ async function changeAgentStatus(
       return null;
     }
     const metadata = channelAgentMetadataSchema.parse(worker.metadata);
-    if (requiredState && metadata.status?.state !== requiredState) return null;
+    if (requiredStates && !(metadata.status && requiredStates.includes(metadata.status.state)))
+      return null;
     const { wakeCommand } = metadata;
     const next = status?.state === "waiting" && wakeCommand ? { ...status, wakeCommand } : status;
     if (Bun.deepEquals(metadata.status, next)) return null;

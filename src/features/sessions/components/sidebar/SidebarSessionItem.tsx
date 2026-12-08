@@ -13,12 +13,15 @@ import { SessionPreview } from "../SessionPreview";
 type SidebarSessionItemProps = Omit<SidebarListItemProps, "status"> & {
   sessionId: string;
   status?: SessionActivityStatus;
+  /** The error an unread run ended in. */
+  error?: string;
   previewDisabled?: boolean;
 };
 
 export function SidebarSessionItem({
   sessionId,
   status,
+  error,
   previewDisabled = false,
   title,
   titleContent,
@@ -39,7 +42,14 @@ export function SidebarSessionItem({
     Boolean(workspace.drafts[`session:${sessionId}`]?.text.trim()),
   );
   const justFinished = useJustFinished(status);
-  const sidebarStatus = getSessionListItemStatus(title, status, hasDraft, isActive, justFinished);
+  const sidebarStatus = getSessionListItemStatus(
+    title,
+    status,
+    error,
+    hasDraft,
+    isActive,
+    justFinished,
+  );
 
   return (
     <SidebarListItemLayout
@@ -93,6 +103,7 @@ function useJustFinished(status: SessionActivityStatus | undefined): boolean {
 function getSessionListItemStatus(
   title: string,
   status: SessionActivityStatus | undefined,
+  error: string | undefined,
   hasDraft: boolean,
   isActive: boolean,
   justFinished: boolean,
@@ -114,6 +125,9 @@ function getSessionListItemStatus(
       ariaLabel: `${title} has background tasks running`,
       tooltip: "Background tasks running",
     };
+  }
+  if (attention === "unread" && error) {
+    return { kind: "error", ariaLabel: `${title} failed`, tooltip: error };
   }
   if (justFinished) {
     return { kind: "finished", ariaLabel: `${title} finished`, tooltip: "Session finished" };
