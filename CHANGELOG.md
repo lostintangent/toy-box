@@ -1,3 +1,8 @@
+## 📅 v0.4.15 (12/09/26)
+
+- The terminal now lets programs copy to your clipboard (e.g. yanking in Neovim, including through tmux), and displays images that use the kitty graphics protocol.
+- A failed command in the terminal is now marked with a small red dot beside its prompt, and clicking on a zsh or fish command line moves the cursor there.
+
 ## 📅 v0.4.14 (12/07/26)
 
 - Channel members now show when they've errored out, which is primarily useful to see when a member hits a rate limit or another provider-specific issue.
