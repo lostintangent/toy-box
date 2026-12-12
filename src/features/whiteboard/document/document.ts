@@ -46,8 +46,9 @@ export type SvgDocumentSnapshot = {
 /** The given elements, deduplicated, without any that descend from another given element, so a
  *  group and its descendant are never transformed or removed twice. */
 export function topLevelElements<T extends Element>(elements: readonly T[]): T[] {
-  const included = new Set<Element>(elements);
-  return [...new Set(elements)].filter((element) => {
+  const unique = new Set(elements);
+  const included: ReadonlySet<Element> = unique;
+  return [...unique].filter((element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       if (included.has(parent)) return false;
     }
@@ -57,8 +58,6 @@ export function topLevelElements<T extends Element>(elements: readonly T[]): T[]
 
 /** Owns one parsed SVG document, its mounted DOM, and serialized source. */
 export class SvgDocument {
-  #root: SVGSVGElement | null = null;
-  #page = DEFAULT_PAGE;
   #shadowRoot: ShadowRoot | null = null;
   #mountStyle: HTMLStyleElement | null = null;
   #editingHost: HTMLElement | null = null;
@@ -79,12 +78,13 @@ export class SvgDocument {
   }
 
   get root(): SVGSVGElement {
-    if (!this.#root) throw new Error("The SVG document has not been loaded.");
-    return this.#root;
+    const { root } = this.#snapshot;
+    if (!root) throw new Error("The SVG document has not been loaded.");
+    return root;
   }
 
   get page(): Rect {
-    return this.#page;
+    return this.#snapshot.page;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -101,31 +101,20 @@ export class SvgDocument {
 
   load(content: string): void {
     this.setTextEditing(false);
-    const parsed = parseSvgDocument(content, this.#sourceIO?.parser);
-    if (!parsed.root) {
-      this.#root = null;
-      this.#page = DEFAULT_PAGE;
-      this.#authoredXmlBase = null;
+    const { root = null, error = null } = parseSvgDocument(content, this.#sourceIO?.parser);
+    this.#authoredXmlBase = root?.getAttributeNS(XML_NAMESPACE, "base") ?? null;
+    // The new root takes its base and mount before observers hear of it.
+    if (root) {
+      this.#applyRuntimeBase(root);
+      this.#mountLoadedRoot(root);
+    } else {
       this.#editingHost?.replaceChildren();
-      this.#publish({
-        error: parsed.error,
-        root: null,
-        page: this.#page,
-        isEmpty: true,
-      });
-      return;
     }
-
-    this.#root = parsed.root;
-    this.#page = readSvgPage(parsed.root);
-    this.#authoredXmlBase = parsed.root.getAttributeNS(XML_NAMESPACE, "base");
-    this.#applyRuntimeBase();
-    this.#mountLoadedRoot();
     this.#publish({
-      error: null,
-      root: this.#root,
-      page: this.#page,
-      isEmpty: this.listSelectionCandidates().length === 0,
+      error,
+      root,
+      page: root ? readSvgPage(root) : DEFAULT_PAGE,
+      isEmpty: !root || selectionCandidates(root).length === 0,
     });
   }
 
@@ -176,13 +165,12 @@ export class SvgDocument {
   }
 
   serialize(): { content: string; error?: never } | { content?: never; error: string } {
-    if (!this.#root) {
-      return { error: this.#snapshot.error ?? "The SVG document has not been loaded." };
-    }
-    const validationError = validateSvgRoot(this.#root);
+    const { root } = this.#snapshot;
+    if (!root) return { error: this.#snapshot.error ?? "The SVG document has not been loaded." };
+    const validationError = validateSvgRoot(root);
     if (validationError) return { error: validationError };
 
-    const clone = this.#root.cloneNode(true) as SVGSVGElement;
+    const clone = root.cloneNode(true) as SVGSVGElement;
     restoreXmlBase(clone, this.#authoredXmlBase);
     return { content: serializeSvgDocument(clone, this.#sourceIO?.serializer) };
   }
@@ -194,10 +182,8 @@ export class SvgDocument {
       console.error("Unable to save SVG document:", serialized.error);
       return false;
     }
-    this.#publish({
-      ...this.#snapshot,
-      isEmpty: this.#root ? this.listSelectionCandidates().length === 0 : true,
-    });
+    const { root } = this.#snapshot;
+    this.#publish({ ...this.#snapshot, isEmpty: !root || selectionCandidates(root).length === 0 });
     for (const listener of this.#sourceListeners) listener(serialized.content);
     return true;
   }
@@ -244,13 +230,9 @@ export class SvgDocument {
     definitions: readonly SVGElement[] = [],
     parent: Element = this.root,
   ): HistoryEntry {
-    const definitionsEntry = this.appendDefinitions(definitions);
-    const before = Array.from(parent.childNodes);
-    const trailingWhitespace = getTrailingWhitespace(parent);
-    parent.insertBefore(element, trailingWhitespace);
     return createCompoundHistoryEntry([
-      definitionsEntry,
-      createChildrenHistoryEntry(parent, before, Array.from(parent.childNodes)),
+      this.appendDefinitions(definitions),
+      this.appendElements([element], parent),
     ])!;
   }
 
@@ -271,19 +253,11 @@ export class SvgDocument {
       );
     }
 
-    const before = Array.from(defs.childNodes);
-    const trailingWhitespace = getTrailingWhitespace(defs);
-    for (const definition of definitions) defs.insertBefore(definition, trailingWhitespace);
-    return createCompoundHistoryEntry([
-      creationEntry,
-      createChildrenHistoryEntry(defs, before, Array.from(defs.childNodes)),
-    ]);
+    return createCompoundHistoryEntry([creationEntry, this.appendElements(definitions, defs)]);
   }
 
   deleteElements(elements: readonly Element[]): HistoryEntry | null {
-    const topLevel = topLevelElements(
-      elements.filter((element) => isDescendantOf(element, this.root)),
-    );
+    const topLevel = topLevelElements(elements.filter((element) => this.root.contains(element)));
     const beforeByParent = new Map<Element, readonly Node[]>();
     for (const element of topLevel) {
       const parent = element.parentElement;
@@ -349,9 +323,7 @@ export class SvgDocument {
 
   /** Enumerates marquee candidates using the same authored-group boundaries as hit testing. */
   listSelectionCandidates(): readonly SVGGraphicsElement[] {
-    const candidates: SVGGraphicsElement[] = [];
-    collectSelectionCandidates(this.root, candidates);
-    return candidates;
+    return selectionCandidates(this.root);
   }
 
   measureContentBounds(): Rect {
@@ -363,18 +335,18 @@ export class SvgDocument {
     } catch {
       // Detached and empty SVG roots may not expose geometry yet.
     }
-    return this.#page;
+    return this.page;
   }
 
-  #applyRuntimeBase(): void {
-    if (!this.#root) return;
-    if (this.#baseUri) this.#root.setAttributeNS(XML_NAMESPACE, "xml:base", this.#baseUri);
-    else restoreXmlBase(this.#root, this.#authoredXmlBase);
+  #applyRuntimeBase(root = this.#snapshot.root): void {
+    if (!root) return;
+    if (this.#baseUri) root.setAttributeNS(XML_NAMESPACE, "xml:base", this.#baseUri);
+    else restoreXmlBase(root, this.#authoredXmlBase);
   }
 
-  #mountLoadedRoot(): void {
-    if (!this.#shadowRoot || !this.#mountStyle || !this.#editingHost || !this.#root) return;
-    this.#editingHost.replaceChildren(this.#root);
+  #mountLoadedRoot(root = this.#snapshot.root): void {
+    if (!this.#shadowRoot || !this.#mountStyle || !this.#editingHost || !root) return;
+    this.#editingHost.replaceChildren(root);
     this.#shadowRoot.replaceChildren(this.#mountStyle, this.#editingHost);
   }
 
@@ -454,6 +426,13 @@ function textTargetFromPath(
   return null;
 }
 
+/** Marquee candidates, using the same authored-group boundaries as hit testing. */
+function selectionCandidates(root: Element): SVGGraphicsElement[] {
+  const candidates: SVGGraphicsElement[] = [];
+  collectSelectionCandidates(root, candidates);
+  return candidates;
+}
+
 function collectSelectionCandidates(parent: Element, candidates: SVGGraphicsElement[]): void {
   for (const child of Array.from(parent.children)) {
     const name = child.localName.toLowerCase();
@@ -466,13 +445,4 @@ function collectSelectionCandidates(parent: Element, candidates: SVGGraphicsElem
       candidates.push(child as SVGGraphicsElement);
     }
   }
-}
-
-function isDescendantOf(element: Element, ancestor: Element): boolean {
-  let current: Element | null = element;
-  while (current) {
-    if (current === ancestor) return true;
-    current = current.parentElement;
-  }
-  return false;
 }

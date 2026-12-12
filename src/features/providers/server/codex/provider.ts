@@ -1,4 +1,4 @@
-import type { JsonValue, ModelListResponse, ThreadListResponse } from "./protocol";
+import type { JsonValue } from "./protocol";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,9 +9,10 @@ import {
 } from "@providers/server/provider";
 import type { ProviderSubscription } from "@providers/model";
 import type { SessionSkill } from "@sessions/model";
-import { startCodexClient, stopCodexClient } from "./protocol/transport";
+import { readPages, startCodexClient, stopCodexClient } from "./protocol/transport";
 import { CodexConnection } from "./connection";
 import { readThreadHistory } from "./history";
+import { hydrateThreadInputs } from "./messages";
 import {
   codexHistoryEvents,
   codexModel,
@@ -21,7 +22,6 @@ import {
 } from "./projector";
 import type {
   GetAccountRateLimitsResponse,
-  Model,
   RateLimitSnapshot,
   Thread,
   ThreadStartParams,
@@ -37,13 +37,9 @@ export const codexProvider: SessionProvider = {
   },
   async listModels() {
     const rpc = await startCodexClient();
-    const models: Model[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: ModelListResponse = await rpc.request("model/list", { cursor, limit: 100 });
-      models.push(...page.data);
-      cursor = page.nextCursor;
-    } while (cursor);
+    const models = await Array.fromAsync(
+      readPages((cursor) => rpc.request("model/list", { cursor, limit: 100 })),
+    );
     return models
       .filter((model) => !model.hidden)
       .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
@@ -66,7 +62,8 @@ export const codexProvider: SessionProvider = {
   listSkills,
   async readHistory(nativeId) {
     const rpc = await startCodexClient();
-    const thread = await readThreadHistory(rpc, nativeId);
+    // Only the root transcript shows its inputs, so only its images are read.
+    const thread = await hydrateThreadInputs(await readThreadHistory(rpc, nativeId));
     const subagents = await Promise.all(
       thread.turns
         .flatMap((turn) => turn.items.flatMap((item) => subagentThreadId(item) ?? []))
@@ -82,19 +79,17 @@ export const codexProvider: SessionProvider = {
   },
   async listSessions() {
     const rpc = await startCodexClient();
-    const sessions: Thread[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: ThreadListResponse = await rpc.request("thread/list", {
-        cursor,
-        limit: 100,
-        sourceKinds: ["cli", "vscode", "exec", "appServer"],
-        sortKey: "updated_at",
-        useStateDbOnly: true,
-      });
-      sessions.push(...page.data);
-      cursor = page.nextCursor;
-    } while (cursor);
+    const sessions = await Array.fromAsync(
+      readPages((cursor) =>
+        rpc.request("thread/list", {
+          cursor,
+          limit: 100,
+          sourceKinds: ["cli", "vscode", "exec", "appServer"],
+          sortKey: "updated_at",
+          useStateDbOnly: true,
+        }),
+      ),
+    );
     return sessions.map(toSession);
   },
   async readSession(nativeId) {
@@ -126,7 +121,7 @@ export const codexProvider: SessionProvider = {
     const connection = new CodexConnection(
       rpc,
       result.thread.id,
-      configuration,
+      configuration.tools,
       codexModel(result.model, result.reasoningEffort),
       skills,
     );
@@ -150,7 +145,7 @@ export const codexProvider: SessionProvider = {
     return new CodexConnection(
       rpc,
       nativeId,
-      configuration,
+      configuration.tools,
       codexModel(result.model, result.reasoningEffort),
       skills,
     );

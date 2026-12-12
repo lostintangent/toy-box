@@ -40,11 +40,13 @@ export function SessionList({ sessions, emptyMessage, showArchived, panel }: Ses
     showArchived,
   });
 
+  // An archived session is out of the user's way, so the collapsed panel neither counts nor marks it.
+  const listed = sessions.filter(({ group }) => group !== "archived");
   const activity = useSessionsActivity(
     (activities) =>
       panel && {
-        waiting: sessions.some(({ id }) => activities[id]?.status === "waiting"),
-        unread: sessions.some(
+        waiting: listed.some(({ id }) => activities[id]?.status === "waiting"),
+        unread: listed.some(
           ({ id }) =>
             sessionAttention(activities[id]?.status, isOpen(createSessionPane(id))) === "unread",
         ),
@@ -95,7 +97,7 @@ export function SessionList({ sessions, emptyMessage, showArchived, panel }: Ses
         </CommandButton>
       }
       emptyMessage={empty}
-      count={sessions.filter(({ group }) => group !== "archived").length}
+      count={listed.length}
     >
       {rows}
     </SidebarPanel>

@@ -2,13 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { SvgDocument } from "./document";
 import { applyHistoryEntry } from "./history";
-import {
-  readElementStyle,
-  setElementColor,
-  setElementFill,
-  setElementWidth,
-  styleElements,
-} from "./style";
+import { readElementStyle, styleElements } from "./style";
 
 const parser = new DOMParser() as unknown as globalThis.DOMParser;
 const serializer = new XMLSerializer() as unknown as globalThis.XMLSerializer;
@@ -34,8 +28,8 @@ describe("SVG element styling", () => {
       fill: { color: "red", style: "solid" },
     });
 
-    const colorEntry = setElementColor([rectangle], "blue")!;
-    const widthEntry = setElementWidth([rectangle], 6)!;
+    const colorEntry = styleElements(document, [rectangle], { property: "color", value: "blue" })!;
+    const widthEntry = styleElements(document, [rectangle], { property: "strokeWidth", value: 6 })!;
     expect(readElementStyle([rectangle], document.getSnapshot())).toMatchObject({
       color: "blue",
       strokeWidth: 6,
@@ -51,9 +45,9 @@ describe("SVG element styling", () => {
 
   test("records a generated fill definition and attribute as one entry", () => {
     const { document, rectangle } = createStyledRectangle();
-    const entry = setElementFill(document, [rectangle], {
-      color: "#2563eb",
-      style: "dots",
+    const entry = styleElements(document, [rectangle], {
+      property: "fill",
+      value: { color: "#2563eb", style: "dots" },
     })!;
 
     expect(rectangle.getAttribute("fill")).toContain("whiteboard-fill-dots");
@@ -62,17 +56,5 @@ describe("SVG element styling", () => {
     applyHistoryEntry(entry, "undo");
     expect(rectangle.getAttribute("fill")).toBe("red");
     expect(document.root.getElementsByTagName("pattern")).toHaveLength(0);
-  });
-
-  test("routes a supported style change through native element styling", () => {
-    const { document, rectangle } = createStyledRectangle();
-    const entry = styleElements(document, [rectangle], {
-      property: "color",
-      value: "purple",
-    })!;
-
-    expect(rectangle.getAttribute("stroke")).toBe("purple");
-    applyHistoryEntry(entry, "undo");
-    expect(rectangle.getAttribute("stroke")).toBe("black");
   });
 });

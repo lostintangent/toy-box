@@ -164,4 +164,13 @@ export default [
         VALUES ('delete', old.rowid, old.content);
     END;
   `,
+  // Each attachment becomes an object, which can carry an image's size beside its name.
+  `
+    UPDATE channel_messages
+    SET attachments = (
+      SELECT json_group_array(json_object('name', value))
+      FROM (SELECT value FROM json_each(channel_messages.attachments) ORDER BY key)
+    )
+    WHERE attachments IS NOT NULL;
+  `,
 ];

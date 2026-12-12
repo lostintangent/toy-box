@@ -1,14 +1,7 @@
 import { addDuplicateIssues, addEntityReferenceIssue, type RefinementContext } from "../issues";
 import { briefEntitiesFrom, type BriefEntity } from "../query/entities";
 import { buildBriefIndex } from "../query/structure";
-import type {
-  Change,
-  FlowConnection,
-  FlowExhibit,
-  FlowNode,
-  FlowPath,
-  BriefDocument,
-} from "../schema";
+import type { Change, FlowConnection, FlowExhibit, FlowNode, BriefDocument } from "../schema";
 
 /**
  * An authoritative directed flow. The exhibit owns its local nodes, connections,
@@ -46,6 +39,7 @@ export type FlowGraph = {
   /** Connections that belong to no path; they add context without forming a route. */
   supportingConnections: FlowConnection[];
   stages: FlowGraphNode[][];
+  nodesById: ReadonlyMap<string, FlowGraphNode>;
   paths: FlowGraphPath[];
   regions: FlowGraphRegion[];
 };
@@ -260,14 +254,21 @@ export function flowGraph(document: BriefDocument, flow: FlowExhibit): FlowGraph
     if (to) to.incoming.push(connection);
   }
 
+  const connectionsById = new Map(
+    flow.connections.map((connection) => [connection.id, connection]),
+  );
   const projectedPaths = flow.paths.map((path) => ({
     path,
-    connections: projectedPathConnections(path, flow.connections),
+    connections: flowConnectionsReachableFrom(
+      path.start,
+      path.connectionIds.flatMap((connectionId) => connectionsById.get(connectionId) ?? []),
+    ),
   }));
-  const pathConnections = uniqueConnections(projectedPaths.flatMap((path) => path.connections));
+  // Paths share the authored connection objects, so one set deduplicates them.
+  const pathConnections = new Set(projectedPaths.flatMap((path) => path.connections));
   const stageById = flowPathStages(
     authoredNodes.map((node) => node.id),
-    pathConnections,
+    [...pathConnections],
   );
   const stages: FlowGraphNode[][] = [];
   for (const node of authoredNodes) {
@@ -298,13 +299,13 @@ export function flowGraph(document: BriefDocument, flow: FlowExhibit): FlowGraph
       ? [{ id: region.id, title: region.title, nodes: regionNodes }]
       : [];
   });
-  const pathConnectionIds = new Set(pathConnections.map((connection) => connection.id));
   return {
     connections: flow.connections,
     supportingConnections: flow.connections.filter(
-      (connection) => !pathConnectionIds.has(connection.id),
+      (connection) => !pathConnections.has(connection),
     ),
     stages: compactStages,
+    nodesById,
     paths,
     regions,
   };
@@ -340,18 +341,6 @@ function entityHasChange(entity: BriefEntity): entity is Extract<BriefEntity, { 
   return "change" in entity;
 }
 
-function projectedPathConnections(
-  path: FlowPath,
-  available: readonly FlowConnection[],
-): FlowConnection[] {
-  const availableById = new Map(available.map((connection) => [connection.id, connection]));
-  const candidates = path.connectionIds.flatMap((connectionId) => {
-    const connection = availableById.get(connectionId);
-    return connection ? [connection] : [];
-  });
-  return flowConnectionsReachableFrom(path.start, candidates);
-}
-
 export function flowConnectionsReachableFrom(
   start: string,
   connections: readonly FlowConnection[],
@@ -376,15 +365,6 @@ export function flowConnectionsReachableFrom(
     }
   }
   return projected;
-}
-
-function uniqueConnections(connections: readonly FlowConnection[]): FlowConnection[] {
-  const seen = new Set<string>();
-  return connections.filter((connection) => {
-    if (seen.has(connection.id)) return false;
-    seen.add(connection.id);
-    return true;
-  });
 }
 
 function connectionCycle(

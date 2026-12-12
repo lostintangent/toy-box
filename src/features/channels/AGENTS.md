@@ -136,8 +136,11 @@ wake, and the next boot wakes the owner of a command its server stopped.
 
 A lead coordinates with another Channel through that Channel's lead, never its transcript:
 `message_channel_lead` delivers into the target lead's Session, and neither transcript records the
-exchange. Peer servers are the owner's other Toy Box computers, which
-[Workspace lists](../workspace/AGENTS.md#the-server), and only words cross them. Peers trust each
+exchange. A lead can also create a Channel and brief its new lead the same way. Peer servers are
+the owner's other Toy Box computers, which
+[Workspace lists](../workspace/AGENTS.md#the-server), and only words cross them. Every agent lists
+their Channels and can create one on a peer by its name, with a model from that server's
+`list_models`, while the tools that act on one Channel by ID stay on this server. Peers trust each
 other the way a server trusts its clients, on the owner's private network, without authentication.
 
 ## Agents
@@ -222,8 +225,10 @@ gone. Reading the stream never acknowledges the Channel.
 
 A message `id` the Channel already has returns its stored message without delivering again, and an
 `id` from another Channel returns 422. A post carries its images and videos inline as base64, each
-at most 20 MB, so anything larger or of another type returns 400. Reading acknowledges completion
-but never answers a request.
+at most 20 MB, so anything larger or of another type returns 400. An image attachment carries the
+`width` and `height` it displays at, read once as it's stored, so a client can size its row before
+it loads. Videos, and images whose header the server can't read, have neither. Reading
+acknowledges completion but never answers a request.
 A member's provider is fixed when it's created, so a model from another provider returns 422.
 
 Errors follow every [`/api/v1` route](../workspace/AGENTS.md#ownership-and-extension). Bodies never

@@ -1,5 +1,4 @@
 import type { SessionActivityStatus, SessionsActivity } from "@sessions/model/activity";
-import type { Worker } from "@workers/model";
 import { reducedQuery } from "@/shared/query";
 import type { InboxEntry } from "./model";
 import { listInboxEntries } from "./server/functions";
@@ -9,8 +8,10 @@ export const inboxQueries = {
   list: reducedQuery({
     queryKey: ["inbox", "list"],
     fetch: ({ signal }) => listInboxEntries({ signal }),
-    reduce: (entries: InboxEntry[], { sessionId }: { sessionId: string }) =>
-      entries.filter(({ id }) => id !== sessionId),
+    reduce: (entries: InboxEntry[], { sessionId }: { sessionId: string }) => {
+      const remaining = entries.filter(({ id }) => id !== sessionId);
+      return remaining.length === entries.length ? entries : remaining;
+    },
   }),
 };
 
@@ -18,9 +19,9 @@ export const inboxQueries = {
 export function sortInboxEntries(
   entries: InboxEntry[],
   activities: SessionsActivity,
-  workers: readonly Worker[],
+  admitted: ReadonlySet<string>,
 ): InboxEntry[] {
-  const isRunning = (id: string) => isInboxTaskRunning(activities[id]?.status, workers, id);
+  const isRunning = (id: string) => isInboxTaskRunning(activities[id]?.status, admitted.has(id));
   return [...entries].sort(
     (left, right) =>
       Number(isRunning(right.id)) - Number(isRunning(left.id)) ||
@@ -31,8 +32,7 @@ export function sortInboxEntries(
 /** A task runs once its session does, and from the moment its Worker is admitted. */
 export function isInboxTaskRunning(
   status: SessionActivityStatus | undefined,
-  workers: readonly Worker[],
-  sessionId: string,
+  admitted: boolean,
 ): boolean {
-  return status === "running" || workers.some((worker) => worker.sessionId === sessionId);
+  return status === "running" || admitted;
 }

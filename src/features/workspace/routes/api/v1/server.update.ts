@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { updateServer } from "@workspace/server/installation";
+import { getServer, updateServer } from "@workspace/server/installation";
 import { disableIdleTimeout, respond } from "@/shared/server/http";
 
 export const Route = createFileRoute("/api/v1/server/update")({
@@ -7,7 +7,10 @@ export const Route = createFileRoute("/api/v1/server/update")({
     handlers: {
       POST: ({ request }) => {
         disableIdleTimeout(request);
-        return respond("update the server", updateServer);
+        return respond("update the server", async () => {
+          await updateServer();
+          return getServer();
+        });
       },
     },
   },

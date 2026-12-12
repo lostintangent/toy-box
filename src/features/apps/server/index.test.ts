@@ -28,18 +28,15 @@ const arrayState = {
 const gistManifest = JSON.stringify({ title: "Café Board", state: arrayState });
 const listDefinitionsMock = mock(async (): Promise<AppDefinition[]> => []);
 const deleteWorkersForAppMock = mock(async (_appId: string) => {});
-const getDefinitionMock = mock(
-  async (definitionId: string): Promise<AppDefinition & { tsx: string }> => ({
-    id: definitionId,
-    title: "Shared board",
-    color: "#3b82f6" as const,
-    accepts: [],
-    opens: [],
-    revision: "definition-a",
-    state: objectState,
-    tsx: "export default function App() { return null; }",
-  }),
-);
+const getDefinitionMock = mock(async (definitionId: string): Promise<AppDefinition> => ({
+  id: definitionId,
+  title: "Shared board",
+  color: "#3b82f6" as const,
+  accepts: [],
+  opens: [],
+  revision: "definition-a",
+  state: objectState,
+}));
 const installDefinitionMock = mock(
   async (
     definitionId: string,
@@ -264,8 +261,8 @@ describe("app lifecycle", () => {
 
   test("serializes instance creation with definition removal", async () => {
     await openTestDatabase();
-    const entered = deferred<void>();
-    const release = deferred<void>();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     getDefinitionMock.mockImplementationOnce(async (definitionId) => {
       entered.resolve();
       await release.promise;
@@ -347,11 +344,3 @@ describe("app lifecycle", () => {
     expect(events).toEqual([]);
   });
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
-}

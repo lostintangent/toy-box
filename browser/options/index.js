@@ -3,13 +3,9 @@ import { getErrorMessage, getRequiredElement } from "../ui.js";
 
 const ui = getOptionsElements();
 
-startOptions();
-
-function startOptions() {
-  ui.form.addEventListener("submit", handleSubmit);
-  ui.serverUrl.addEventListener("input", handleInput);
-  void loadServerSetting();
-}
+ui.form.addEventListener("submit", handleSubmit);
+ui.serverUrl.addEventListener("input", handleInput);
+void loadServerSetting();
 
 async function loadServerSetting() {
   renderServerSetting(await getServerSetting());
@@ -25,9 +21,9 @@ function handleInput() {
 async function handleSubmit(event) {
   event.preventDefault();
 
-  let serverUrl;
+  let next;
   try {
-    serverUrl = parseServerSetting(ui.serverUrl.value).serverUrl;
+    next = parseServerSetting(ui.serverUrl.value);
   } catch (error) {
     const message = getErrorMessage(error, "Enter a valid Toy Box server URL.");
     ui.serverUrl.setCustomValidity(message);
@@ -36,11 +32,11 @@ async function handleSubmit(event) {
     return;
   }
 
-  ui.form.toggleAttribute("aria-busy", true);
+  ui.form.setAttribute("aria-busy", "true");
   ui.save.disabled = true;
 
   try {
-    const setting = await saveServerSetting(serverUrl);
+    const setting = await saveServerSetting(next);
     renderServerSetting(setting);
     renderStatus(`Saved. Inbox tasks will be sent to ${setting.inboxEndpoint}.`, "success");
   } catch (error) {

@@ -36,15 +36,14 @@ export function PlanContent({
   focusedEntityId?: BriefEntityId;
   onInspect: (entityId: BriefEntityId) => void;
 }) {
-  const stepIds = new Set(plan.steps.map((step) => step.id));
   const phases: VisiblePhase[] =
     "phases" in section
       ? section.phases.flatMap((phase) => {
-          const steps = phase.steps.filter((step) => stepIds.has(step.id));
+          const steps = phase.steps.filter((step) => plan.targetsByStepId.has(step.id));
           return steps.length > 0 ? [{ id: phase.id, phase, steps }] : [];
         })
       : section.steps.flatMap((step) =>
-          stepIds.has(step.id) ? [{ id: step.id, steps: [step] }] : [],
+          plan.targetsByStepId.has(step.id) ? [{ id: step.id, steps: [step] }] : [],
         );
 
   const unsettled = [

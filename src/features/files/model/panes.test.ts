@@ -20,12 +20,11 @@ describe("editor panes", () => {
   });
 
   test("a user's pick outranks the mode a publisher asked for, which outranks the owner's default", () => {
-    const sourceSessionId = "11111111-1111-4111-8111-111111111111";
-    const pane = createEditorPane(sessionFile(sourceSessionId, "plan.md"));
+    const pane = createEditorPane(sessionFile("automation", "plan.md"));
 
-    expect(resolveEditorPaneMode(pane, [sourceSessionId])).toBe("read");
-    expect(resolveEditorPaneMode(pane, [])).toBe("edit");
-    expect(resolveEditorPaneMode({ ...pane, mode: "edit" }, [sourceSessionId])).toBe("edit");
-    expect(resolveEditorPaneMode({ ...pane, mode: "read" }, [], "shared")).toBe("shared");
+    expect(resolveEditorPaneMode(pane, true)).toBe("read");
+    expect(resolveEditorPaneMode(pane, false)).toBe("edit");
+    expect(resolveEditorPaneMode({ ...pane, mode: "edit" }, true)).toBe("edit");
+    expect(resolveEditorPaneMode({ ...pane, mode: "read" }, false, "shared")).toBe("shared");
   });
 });

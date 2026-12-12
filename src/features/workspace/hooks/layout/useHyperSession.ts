@@ -90,8 +90,8 @@ export function useHyperSession({
   }
 
   return {
-    state,
-    isOpen: state !== null && isDeckOpen,
+    /** The deck while it's open on the hyper session, or null. */
+    deck: isDeckOpen ? state : null,
     getOrCreateSessionId,
     toggle,
     openApp,

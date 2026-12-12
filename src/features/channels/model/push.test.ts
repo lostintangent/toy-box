@@ -99,16 +99,18 @@ for (const kind of ["request", "completion"] as const)
     });
   });
 
-test("badge counts channels with open requests, even when read, not unread or completed channels", () => {
+test("badge counts channels with open requests, even when read, not unread, completed or archived channels", () => {
+  const listed = { ...channel, group: null };
   expect(
     channelBadgeCount([
-      { ...channel, seenThrough: 100 },
-      { ...channel, id: "second", requestSequence: 99 },
-      { ...channel, id: "completed", requestSequence: null, completedSequence: 16 },
-      { ...channel, id: "unread", requestSequence: null, completedSequence: null },
+      { ...listed, seenThrough: 100 },
+      { ...listed, id: "second", requestSequence: 99, group: "pinned" },
+      { ...listed, id: "archived", group: "archived" },
+      { ...listed, id: "completed", requestSequence: null, completedSequence: 16 },
+      { ...listed, id: "unread", requestSequence: null, completedSequence: null },
     ]),
   ).toBe(2);
-  expect(channelBadgeCount([{ ...channel, requestSequence: null }])).toBe(0);
+  expect(channelBadgeCount([{ ...listed, requestSequence: null }])).toBe(0);
   expect(channelBadgeCount([])).toBe(0);
 });
 

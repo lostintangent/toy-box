@@ -24,11 +24,7 @@ const TOKEN_WINDOW_FORMATTER = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-function findModel(models: readonly Model[], configuration: ModelConfiguration) {
-  return models.find((model) => modelCatalogKey(model) === modelConfigurationKey(configuration));
-}
-
-function ModelPicker({
+export function ModelConfigurationPicker({
   models,
   value,
   onValueChange,
@@ -39,8 +35,8 @@ function ModelPicker({
 }) {
   if (models.length === 0) return null;
 
-  const selectedModelName = findModel(models, value)?.name ?? value.name;
   const selectedValue = modelConfigurationKey(value);
+  const selected = models.find((model) => modelCatalogKey(model) === selectedValue);
   const groups = new Map<string, Model[]>();
   for (const model of models) {
     const group = groups.get(model.provider);
@@ -53,49 +49,52 @@ function ModelPicker({
   };
 
   return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" className="h-6 gap-1 px-2 text-xs" />}
-      >
-        {selectedModelName}
-        <ChevronDown className="h-3 w-3 opacity-50" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        {[...groups].map(([provider, group], index) => (
-          <Fragment key={provider}>
-            {index > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuRadioGroup value={selectedValue} onValueChange={selectModel}>
-              <DropdownMenuLabel className="text-xs text-muted-foreground">
-                {group[0].providerName ?? provider}
-              </DropdownMenuLabel>
-              {group.map((model) => (
-                <DropdownMenuRadioItem
-                  key={modelCatalogKey(model)}
-                  value={modelCatalogKey(model)}
-                  className="text-xs"
-                >
-                  {model.name}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </Fragment>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="sm" className="h-6 gap-1 px-2 text-xs" />}
+        >
+          {selected?.name ?? value.name}
+          <ChevronDown className="h-3 w-3 opacity-50" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {[...groups].map(([provider, group], index) => (
+            <Fragment key={provider}>
+              {index > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuRadioGroup value={selectedValue} onValueChange={selectModel}>
+                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                  {group[0].providerName ?? provider}
+                </DropdownMenuLabel>
+                {group.map((model) => (
+                  <DropdownMenuRadioItem
+                    key={modelCatalogKey(model)}
+                    value={modelCatalogKey(model)}
+                    className="text-xs"
+                  >
+                    {model.name}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </Fragment>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {selected && (
+        <ModelOptionsPicker model={selected} value={value} onValueChange={onValueChange} />
+      )}
+    </>
   );
 }
 
 function ModelOptionsPicker({
-  models,
+  model,
   value,
   onValueChange,
 }: {
-  models: readonly Model[];
+  model: Model;
   value: ModelConfiguration;
   onValueChange: (value: ModelConfiguration) => void;
 }) {
-  const model = findModel(models, value);
-  if (!model) return null;
   const { reasoningEffort, contextTier } = modelConfiguration(model, value);
   const supportedReasoningEfforts = model.supportedReasoningEfforts ?? [];
   if (supportedReasoningEfforts.length === 0 || !reasoningEffort) return null;
@@ -145,22 +144,5 @@ function ModelOptionsPicker({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-export function ModelConfigurationPicker({
-  models,
-  value,
-  onValueChange,
-}: {
-  models: readonly Model[];
-  value: ModelConfiguration;
-  onValueChange: (value: ModelConfiguration) => void;
-}) {
-  return (
-    <>
-      <ModelPicker models={models} value={value} onValueChange={onValueChange} />
-      <ModelOptionsPicker models={models} value={value} onValueChange={onValueChange} />
-    </>
   );
 }

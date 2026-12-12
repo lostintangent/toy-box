@@ -5,7 +5,7 @@ import {
   updateServers,
   updateSettings as requestSettingsUpdate,
 } from "./server/functions";
-import { areSettingsEqual, type Settings } from "./model/config/settings";
+import { isSettingEqual, type Settings } from "./model/config/settings";
 import type { DraftKey } from "./model/state/drafts";
 import { workspaceQueries } from "./queries";
 import { applyWorkspaceEvent } from "./sync";
@@ -50,7 +50,7 @@ export function updateWorkspaceSetting<Key extends keyof Settings>(
   if (!workspace) return;
 
   const settings = { ...workspace.settings, [key]: value };
-  if (areSettingsEqual(workspace.settings, settings)) return;
+  if (isSettingEqual(key, workspace.settings, settings)) return;
   // Catalog membership depends on persisted providers. Publish that preference
   // after saving so its refetch sees the accepted selection.
   const changesCatalog = key === "disabledProviders";

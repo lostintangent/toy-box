@@ -104,7 +104,12 @@ impl Frames {
         if is_full {
             region = full;
         }
-        let payload = self.encoder.encode(pixels, width, region)?;
+        // An empty region carries no image: the viewer repaints the full frame it applies to.
+        let payload = if region.is_empty() {
+            Vec::new()
+        } else {
+            self.encoder.encode(pixels, width, region)?
+        };
         // Pixels change only where damaged, and the baseline differs from what was last sent only
         // within the previous region, so neither copy needs the whole frame.
         copy(pixels, &mut self.last_sent, width, dirty);
@@ -367,6 +372,20 @@ mod tests {
             })
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn returning_to_the_full_frame_sends_an_empty_region() {
+        let mut frames = Frames::new(0.7).unwrap();
+        frames.refit((64, 64), (64, 64));
+        frames.frame(Rect::full(64, 64)).unwrap();
+        let corner = Rect::full(16, 16);
+        frames.source[0] = 255;
+        frames.frame(corner).unwrap().unwrap();
+        frames.source[0] = 0;
+        let (frame, payload) = frames.frame(corner).unwrap().unwrap();
+        assert_eq!((frame.region, payload.len()), (Some(Rect::default()), 0));
+        assert!(frames.frame(corner).unwrap().is_none());
     }
 
     #[test]

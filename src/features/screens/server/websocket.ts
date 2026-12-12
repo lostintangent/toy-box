@@ -8,7 +8,7 @@ export default ((request, socket) => {
   const params = new URL(request.url).searchParams;
   const screenId = params.get("screen") ?? "";
   const size = { width: Number(params.get("width")), height: Number(params.get("height")) };
-  screenRuntime.attach(screenId, socket, frameSizeSchema.safeParse(size).data);
+  const viewer = screenRuntime.attach(screenId, socket, frameSizeSchema.safeParse(size).data);
 
   return {
     async message(data) {
@@ -16,15 +16,15 @@ export default ((request, socket) => {
         const command = screenClientMessageSchema.parse(JSON.parse(String(data)));
         switch (command.type) {
           case "ack":
-            return screenRuntime.acknowledge(screenId, socket.id, command.sequence);
+            return viewer.acknowledge(command.sequence);
           case "resize":
-            return screenRuntime.resize(screenId, socket.id, command.size);
+            return viewer.resize(command.size);
           case "take-control":
-            return await screenRuntime.takeControl(screenId, socket.id);
+            return await viewer.takeControl();
           case "release-control":
-            return await screenRuntime.releaseControl(screenId, socket.id);
+            return await viewer.releaseControl();
           case "input":
-            return await screenRuntime.input(screenId, socket.id, command.actions);
+            return await viewer.input(command.actions);
         }
       } catch (error) {
         const refusal: ScreenServerMessage = {
@@ -34,6 +34,6 @@ export default ((request, socket) => {
         socket.send(JSON.stringify(refusal));
       }
     },
-    close: () => screenRuntime.detach(screenId, socket.id),
+    close: () => viewer.detach(),
   };
 }) satisfies SocketService;

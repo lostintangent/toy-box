@@ -25,11 +25,14 @@ export async function getWorkspaceState(): Promise<WorkspaceState> {
 const settingsChangeQueue = new SerialTaskQueue();
 
 export function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  return settingsChangeQueue.enqueue(() => commitSettingsChange(patch));
+  return settingsChangeQueue.enqueue(async () => commitSettingsChange(await getSettings(), patch));
 }
 
-async function commitSettingsChange(patch: Partial<Settings>): Promise<Settings> {
-  const current = await getSettings();
+/** Persists and broadcasts a patch to the settings read inside the same queued operation. */
+async function commitSettingsChange(
+  current: Settings,
+  patch: Partial<Settings>,
+): Promise<Settings> {
   const settings = normalizeSettings({ ...current, ...patch });
   if (!areSettingsEqual(current, settings)) {
     await saveSettings(settings);
@@ -43,8 +46,9 @@ export function deleteSessionWorkspaceState(sessionId: string): Promise<void> {
   deleteSavedDraft(`session:${sessionId}`);
   // Reading inside the queue keeps this check from racing another settings change.
   return settingsChangeQueue.enqueue(async () => {
-    if ((await getSettings()).hyperSessionId !== sessionId) return;
-    await commitSettingsChange({ hyperSessionId: null });
+    const current = await getSettings();
+    if (current.hyperSessionId === sessionId)
+      await commitSettingsChange(current, { hyperSessionId: null });
   });
 }
 

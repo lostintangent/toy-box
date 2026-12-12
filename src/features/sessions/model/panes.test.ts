@@ -55,7 +55,7 @@ describe("linked panes", () => {
     const opened = sessionFile("B", "notes.md");
 
     expect(
-      createLinkedPanes("A", ["child"], [canvas()], ["plan.md"], [opened], {
+      createLinkedPanes("A", ["child"], [canvas()], "plan.md", [opened], {
         kind: "screen",
         screenId: "window",
       }),

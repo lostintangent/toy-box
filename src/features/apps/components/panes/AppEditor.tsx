@@ -1,20 +1,17 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
 import type { EditorProps } from "@files/components/editor/kinds";
 import { createEditorPane } from "@files/model/panes";
-import { fileExtension } from "@files/model/paths";
 import { useMountedContent } from "@files/useFile";
-import { definitionOpening } from "@apps/model";
+import type { AppDefinition } from "@apps/model";
 import { appQueries } from "@apps/queries";
 import { AppHost, AppMount, type AppBundle } from "../host/AppHost";
 
 /** Renders a file through the installed definition that opens its extension. */
-export function AppEditor({ title, mode, file }: EditorProps) {
-  const { data: definition } = useSuspenseQuery({
-    ...appQueries.list,
-    select: ({ definitions }) => definitionOpening(definitions, fileExtension(file.source.path)),
-  });
-  if (!definition) return null;
-
+export function AppEditor({
+  definition,
+  title,
+  mode,
+  file,
+}: EditorProps & { definition: AppDefinition }) {
   return (
     <AppMount
       title={title}

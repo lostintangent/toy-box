@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   Check,
@@ -22,7 +22,7 @@ import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/shared/
 import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import { cn } from "@/shared/utils";
+import { cn, preferredScrollBehavior } from "@/shared/utils";
 import { briefActionKey, type BriefAction } from "./actions";
 import {
   canRegenerateSection,
@@ -66,10 +66,6 @@ export type BriefEditorProps = {
   onRunAction?: (request: BriefAction) => Promise<void>;
 };
 
-function briefSectionElementId(sectionId: string): string {
-  return `brief-section-${sectionId}`;
-}
-
 function briefSectionIsOpen(
   editable: boolean,
   sectionOpenById: Readonly<Record<string, boolean>>,
@@ -81,9 +77,11 @@ function briefSectionIsOpen(
 
 function BriefTableOfContents({
   sections,
+  sectionElementId,
   onNavigate,
 }: {
   sections: BriefDocument["sections"];
+  sectionElementId: (sectionId: string) => string;
   onNavigate: (sectionId: string) => void;
 }) {
   return (
@@ -108,7 +106,7 @@ function BriefTableOfContents({
             {sections.map((section, index) => (
               <li key={section.id}>
                 <PopoverClose
-                  aria-controls={briefSectionElementId(section.id)}
+                  aria-controls={sectionElementId(section.id)}
                   onClick={() => onNavigate(section.id)}
                   className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                 >
@@ -184,6 +182,9 @@ export function BriefEditor({
   onRunAction,
 }: BriefEditorProps) {
   const editable = !readOnly;
+  // Briefs reuse section IDs, so each editor scopes its section elements to itself.
+  const sectionIdPrefix = useId();
+  const sectionElementId = (sectionId: string) => `${sectionIdPrefix}section-${sectionId}`;
   const [buffer, setBuffer] = useState(() => ({
     revision,
     parsed: parseBrief(content),
@@ -372,8 +373,8 @@ export function BriefEditor({
       setSectionOpen(section.id, true);
     }
     document
-      .getElementById(briefSectionElementId(section.id))
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      .getElementById(sectionElementId(section.id))
+      ?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
   }
 
   function dispatch(request: BriefAction) {
@@ -391,7 +392,11 @@ export function BriefEditor({
           <h1 className="text-lg font-semibold">{brief.title}</h1>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <BriefTabPicker tabs={tabs} activeTab={activeTab} onSelect={setSelectedTabSectionId} />
-            <BriefTableOfContents sections={visibleSections} onNavigate={navigateToSection} />
+            <BriefTableOfContents
+              sections={visibleSections}
+              sectionElementId={sectionElementId}
+              onNavigate={navigateToSection}
+            />
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -518,7 +523,7 @@ export function BriefEditor({
           return (
             <SectionPanel
               key={section.id}
-              id={briefSectionElementId(section.id)}
+              id={sectionElementId(section.id)}
               title={section.title}
               purpose={section.purpose}
               count={countSectionItems(brief, section)}

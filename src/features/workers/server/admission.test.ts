@@ -1,350 +1,201 @@
-import { afterAll, beforeEach, describe, expect, mock, onTestFinished, test } from "bun:test";
-import { join } from "node:path";
-import * as runtimeWorkersModule from "./supervisor";
-import type { WorkerSpawn } from "./supervisor";
-import { createWorker } from "./database";
-import type { WorkerOwner } from "../model";
-import { waitForSessions } from "@sessions/server/runtime";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
+import * as sessionsRuntime from "@sessions/server/runtime";
+import * as filePaths from "@files/server/paths";
 import { sessionFile } from "@files/model";
-import * as filePathsModule from "@files/server/paths";
-import { openTestDatabase } from "@/server/testFixtures";
 import { AppDatabase } from "@apps/server/database";
+import { openTestDatabase } from "@/server/testFixtures";
 import type { SessionCompletion } from "@sessions/model";
-import type { WorkspaceEvent } from "@workspace/model/events";
+import { WorkerDatabase } from "./database";
 
-const realRuntimeWorkersModule = { ...runtimeWorkersModule };
-const realFilePathsModule = { ...filePathsModule };
+const realSessionsRuntime = { ...sessionsRuntime };
+const realFilePaths = { ...filePaths };
 
-type Spawn = WorkerSpawn<WorkerOwner, unknown>;
-const workerFor = ({ owner, retention, name, metadata, sessionId }: Spawn) =>
-  createWorker({ ...owner, ephemeral: retention === "ephemeral", name, metadata }, sessionId);
+/** Each started Session runs until its test settles it. */
+let sessions: Map<string, ReturnType<typeof Promise.withResolvers<SessionCompletion>>>;
+let workers: WorkerDatabase;
+let apps: AppDatabase;
 
-let completions: Promise<SessionCompletion>[];
-/** Spawns like the real supervisor: the run is registered at once and admission
- *  resolves, while execution settles with the next queued completion. */
-async function spawn(input: Spawn) {
-  const completion = completions.shift() ?? Promise.resolve({ status: "completed" as const });
-  const worker = workerFor(input);
-  void startWorkerRun(worker, () => completion).catch(() => {});
-  return { sessionId: worker.sessionId, value: await input.admit?.(worker) };
-}
-const spawnWorkerMock = mock(spawn);
+const createSessionMock = mock(
+  async (...[sessionId]: Parameters<typeof sessionsRuntime.createSession>) => {
+    const completion = Promise.withResolvers<SessionCompletion>();
+    sessions.set(sessionId, completion);
+    return { disposition: "started" as const, waitForCompletion: () => completion.promise };
+  },
+);
 
-mock.module("@workers/server/supervisor", () => ({
-  ...realRuntimeWorkersModule,
-  spawnWorker: spawnWorkerMock,
+mock.module("@sessions/server/runtime", () => ({
+  ...realSessionsRuntime,
+  createSession: createSessionMock,
+  deleteSession: async (sessionId: string) => {
+    await workers.delete(sessionId);
+  },
+  abortSession: async (sessionId: string) => {
+    sessions.get(sessionId)?.resolve({ status: "completed" });
+    return true;
+  },
+  getSessionDirectory: async () => undefined,
+  getSessionSnapshot: async () => undefined,
 }));
 mock.module("@files/server/paths", () => ({
-  ...realFilePathsModule,
-  resolveWorkspaceFile: (file: { path: string }) =>
-    file.path === "other.csv"
-      ? join(import.meta.dir, "../../../../package.json")
-      : import.meta.path,
+  ...realFilePaths,
+  resolveWorkspaceFile: () => import.meta.path,
 }));
 
-const { spawnWorkerFromRequest, buildWorkerPrompt, cancelWorkerFromRequest } =
-  await import("./admission");
-const { getActiveWorker, startWorkerRun } = await import("./registry");
+const { spawnWorkerFromRequest, cancelWorkerFromRequest } = await import("./admission");
+const { getActiveWorker } = await import("./registry");
 const { subscribeWorkspaceEvents } = await import("@workspace/server/events");
+const log = spyOn(console, "error").mockImplementation(() => {});
 
 afterAll(() => {
-  mock.module("@workers/server/supervisor", () => realRuntimeWorkersModule);
-  mock.module("@files/server/paths", () => realFilePathsModule);
+  mock.module("@sessions/server/runtime", () => realSessionsRuntime);
+  mock.module("@files/server/paths", () => realFilePaths);
+  log.mockRestore();
 });
 
-beforeEach(() => {
-  completions = [];
-  spawnWorkerMock.mockClear();
-  spawnWorkerMock.mockImplementation(spawn);
+beforeEach(async () => {
+  sessions = new Map();
+  const db = await openTestDatabase();
+  workers = new WorkerDatabase(db);
+  apps = new AppDatabase(db);
+  createSessionMock.mockClear();
+});
+
+afterEach(async () => {
+  for (const session of sessions.values()) session.resolve({ status: "completed" });
+  await sessionsRuntime.waitForSessions([...sessions.keys()]);
 });
 
 const file = sessionFile("toy-box-parent", "report.csv");
-const input = {
-  type: "file" as const,
-  file,
-  name: "Generate row 18",
-  message: { content: "Append one generated row that matches the existing headers." },
-  metadata: { type: "generate-row", placeholderId: "row-a" },
-};
+const createApp = () =>
+  apps.create({ definitionId: "regex", title: "Regex", color: "#8b5cf6", state: { flags: "g" } });
 
-describe("workers", () => {
-  test.each(["file", "app"] as const)(
-    "%s spawning waits for durable admission, not execution",
-    async (owner) => {
-      const db = await openTestDatabase();
-      const app = await new AppDatabase(db).create({
-        definitionId: "regex",
-        title: "Admission test",
-        color: "#8b5cf6",
-        state: {},
-      });
-      const admission = Promise.withResolvers<{ sessionId: string; value: unknown }>();
-      spawnWorkerMock.mockImplementationOnce(() => admission.promise);
-      const spawning =
-        owner === "file"
-          ? spawnWorkerFromRequest(input)
-          : spawnWorkerFromRequest({ type: "app", appId: app.id, message: input.message });
-      let returned = false;
-      void spawning.then(() => {
-        returned = true;
-      });
-      await waitFor(() => expect(spawnWorkerMock).toHaveBeenCalledTimes(1));
-      expect(returned).toBe(false);
-
-      admission.resolve({ sessionId: "admitted", value: undefined });
-      expect((await spawning).sessionId).toBe("admitted");
-    },
-  );
-
-  test("returns after admission and projects opaque metadata through workspace events", async () => {
-    const completion = Promise.withResolvers<SessionCompletion>();
-    completions.push(completion.promise);
-    const events: WorkspaceEvent[] = [];
-    let eventWait: Promise<SessionCompletion[]> | undefined;
-    const unsubscribe = subscribeWorkspaceEvents((event) => {
-      if (!event.type.startsWith("worker.")) return;
-      events.push(event);
-      if (event.type === "worker.started") {
-        eventWait = waitForSessions([event.worker.sessionId]);
-      }
+describe("worker admission", () => {
+  test("admits a file Worker grounded in the file's resolved path", async () => {
+    const { sessionId } = await spawnWorkerFromRequest({
+      type: "file",
+      file,
+      name: "Generate row 18",
+      metadata: { placeholderId: "row-a" },
+      message: { content: "Append one row." },
     });
-    onTestFinished(unsubscribe);
 
-    const { sessionId } = await spawnWorkerFromRequest(input);
-
+    expect(await workers.get(sessionId, { type: "file", file })).toEqual({
+      type: "file",
+      file,
+      sessionId,
+      createdAt: expect.any(String),
+      ephemeral: true,
+      name: "Generate row 18",
+      metadata: { placeholderId: "row-a" },
+    });
     expect(getActiveWorker(sessionId)).toBeDefined();
-    expect(events).toEqual([
-      {
-        type: "worker.started",
-        worker: {
-          createdAt: expect.any(String),
-          type: "file",
-          sessionId,
-          ephemeral: true,
-          file,
-          name: input.name,
-          metadata: input.metadata,
-        },
-      },
-    ]);
-
-    await waitFor(() => expect(spawnWorkerMock).toHaveBeenCalledTimes(1));
-    expect(spawnWorkerMock).toHaveBeenCalledWith({
-      owner: { type: "file", file },
-      name: input.name,
-      metadata: input.metadata,
-      message: { content: expect.stringContaining(input.message.content) },
-      location: undefined,
-      retention: "ephemeral",
-    });
-    expect(spawnWorkerMock.mock.calls[0]![0].message.content).toContain(import.meta.path);
-
-    completion.resolve({ status: "completed" });
-    await expect(eventWait).resolves.toEqual([{ status: "completed" }]);
-    await waitFor(() => expect(getActiveWorker(sessionId)).toBeUndefined());
-    expect(events.at(-1)).toEqual({ type: "worker.finished", sessionId });
+    const [, { content }] = createSessionMock.mock.calls[0]!;
+    expect(content).toStartWith(
+      `You are a focused background worker for a file. The file is ${import.meta.path}.`,
+    );
+    expect(content).toEndWith("\n\nTask from the editor:\nAppend one row.");
   });
 
-  test("adds the scoped app state contract to an existing app's task", async () => {
-    const db = await openTestDatabase();
-    const app = await new AppDatabase(db).create({
-      definitionId: "regex",
-      title: "Regex",
-      color: "#8b5cf6",
-      state: { pattern: "", flags: "", testText: "1.2.3" },
-    });
-    const completion = Promise.withResolvers<SessionCompletion>();
-    completions.push(completion.promise);
-
-    const worker = await spawnWorkerFromRequest({
+  test("scopes app Workers to their app, running them concurrently and retaining only durable ones", async () => {
+    const app = await createApp();
+    const ephemeral = await spawnWorkerFromRequest({
       type: "app",
       appId: app.id,
-      message: {
-        content: "Generate a semantic-version expression.",
-        model: { provider: "copilot", name: "gpt-5" },
-      },
+      message: { content: "Find a pattern.", model: { provider: "copilot", name: "gpt-5" } },
       location: { directory: "/repo", useWorktree: true },
     });
-
-    await waitFor(() => expect(spawnWorkerMock).toHaveBeenCalledTimes(1));
-    expect(spawnWorkerMock.mock.calls[0]![0]).toMatchObject({
-      owner: { type: "app", appId: app.id },
-      retention: "ephemeral",
-      message: { model: { provider: "copilot", name: "gpt-5" } },
-      location: { directory: "/repo", useWorktree: true },
-    });
-    const prompt = spawnWorkerMock.mock.calls[0]![0].message.content;
-    expect(prompt).toContain(`app instance ID is "${app.id}"`);
-    expect(prompt).toContain("tools are scoped to this owning app");
-    expect(prompt).not.toContain('"testText": "1.2.3"');
-    expect(prompt).not.toContain(`current revision is ${app.revision}`);
-    expect(prompt).toContain("Generate a semantic-version expression.");
-
-    completion.resolve({ status: "completed" });
-    await waitFor(() => expect(getActiveWorker(worker.sessionId)).toBeUndefined());
-  });
-
-  test("allows workers for the same app to execute concurrently", async () => {
-    const db = await openTestDatabase();
-    const app = await new AppDatabase(db).create({
-      definitionId: "regex",
-      title: "Regex",
-      color: "#8b5cf6",
-      state: { pattern: "current" },
-    });
-    const first = Promise.withResolvers<SessionCompletion>();
-    const second = Promise.withResolvers<SessionCompletion>();
-    completions.push(first.promise, second.promise);
-
-    const firstWorker = await spawnWorkerFromRequest({
-      type: "app",
-      appId: app.id,
-      message: { content: "First task." },
-    });
-    const secondWorker = await spawnWorkerFromRequest({
+    const durable = await spawnWorkerFromRequest({
       type: "app",
       appId: app.id,
       ephemeral: false,
-      message: { content: "Second task." },
+      message: { content: "Keep a pattern." },
     });
 
-    expect(
-      [firstWorker, secondWorker].map(({ sessionId }) => getActiveWorker(sessionId) !== undefined),
-    ).toEqual([true, true]);
-    expect(spawnWorkerMock.mock.calls.map(([request]) => request.retention)).toEqual([
-      "ephemeral",
-      "durable",
+    expect(createSessionMock).toHaveBeenCalledTimes(2);
+    const [, message, options] = createSessionMock.mock.calls[0]!;
+    expect(message).toMatchObject({ model: { provider: "copilot", name: "gpt-5" } });
+    expect(options).toMatchObject({ directory: "/repo", useWorktree: true });
+    const { content } = message;
+    expect(content).toStartWith('You are a background worker owned by the Toy Box app "Regex".');
+    expect(content).toContain(`The app instance ID is "${app.id}".`);
+    expect(content).not.toContain('"flags"');
+    expect(content).toEndWith("\n\nTask from the app:\nFind a pattern.");
+
+    for (const { sessionId } of [ephemeral, durable]) {
+      sessions.get(sessionId)!.resolve({ status: "completed" });
+    }
+    await sessionsRuntime.waitForSessions([ephemeral.sessionId, durable.sessionId]);
+    expect(await workers.list({ type: "app", appId: app.id })).toEqual([
+      expect.objectContaining({ sessionId: durable.sessionId, ephemeral: false }),
     ]);
-
-    first.resolve({ status: "completed" });
-    second.resolve({ status: "completed" });
-    await waitFor(() => expect(getActiveWorker(secondWorker.sessionId)).toBeUndefined());
   });
 
-  test("rejects an app worker whose app is deleted before admission", async () => {
-    const db = await openTestDatabase();
-    const apps = new AppDatabase(db);
-    const app = await apps.create({
-      definitionId: "regex",
-      title: "Regex",
-      color: "#8b5cf6",
-      state: {},
+  test("cancels a Worker only through its own file or app", async () => {
+    const app = await createApp();
+    const fileWorker = await spawnWorkerFromRequest({
+      type: "file",
+      file,
+      message: { content: "Append one row." },
     });
-    spawnWorkerMock.mockImplementationOnce(async (input) => {
-      await apps.delete(app.id);
-      await input.admit?.(workerFor(input));
-      throw new Error("A rejected admission must not start its worker.");
+    const appWorker = await spawnWorkerFromRequest({
+      type: "app",
+      appId: app.id,
+      message: { content: "Find a pattern." },
     });
 
-    await expect(
-      spawnWorkerFromRequest({
-        type: "app",
-        appId: app.id,
-        message: { content: "Generate a pattern." },
-      }),
-    ).rejects.toThrow("The app was deleted before its worker started.");
-  });
-
-  test("rejects workers for missing apps", async () => {
-    await openTestDatabase();
-
-    await expect(
-      spawnWorkerFromRequest({
-        type: "app",
-        appId: "missing-app",
-        message: { content: "Generate a pattern." },
-      }),
-    ).rejects.toThrow("existing app");
-    expect(spawnWorkerMock).not.toHaveBeenCalled();
-  });
-
-  test("cancels one concurrent file worker without affecting its sibling", async () => {
-    const first = Promise.withResolvers<SessionCompletion>();
-    const second = Promise.withResolvers<SessionCompletion>();
-    completions.push(first.promise, second.promise);
-
-    const firstWorker = await spawnWorkerFromRequest(input);
-    const secondWorker = await spawnWorkerFromRequest({
-      ...input,
-      metadata: { placeholderId: "row-b" },
-    });
-    await waitFor(() => expect(spawnWorkerMock).toHaveBeenCalledTimes(2));
-
-    await expect(
-      cancelWorkerFromRequest({ type: "file", file, workerSessionId: firstWorker.sessionId }),
-    ).resolves.toBe(true);
-    expect(getActiveWorker(firstWorker.sessionId)).toBeUndefined();
-    expect(getActiveWorker(secondWorker.sessionId)).toBeDefined();
-
-    first.resolve({ status: "completed" });
-    second.resolve({ status: "completed" });
-    await waitFor(() => expect(getActiveWorker(secondWorker.sessionId)).toBeUndefined());
-  });
-
-  test("does not cancel a worker through a different file", async () => {
-    const completion = Promise.withResolvers<SessionCompletion>();
-    completions.push(completion.promise);
-    const worker = await spawnWorkerFromRequest(input);
-
+    const workerSessionId = fileWorker.sessionId;
+    for (const owner of [
+      { type: "file", file: sessionFile("toy-box-parent", "other.csv") },
+      { type: "file", file: sessionFile("toy-box-other", "report.csv") },
+      { type: "app", appId: app.id },
+    ] as const) {
+      await expect(cancelWorkerFromRequest({ ...owner, workerSessionId })).resolves.toBe(false);
+    }
     await expect(
       cancelWorkerFromRequest({
-        type: "file",
-        file: sessionFile("toy-box-parent", "other.csv"),
-        workerSessionId: worker.sessionId,
+        type: "app",
+        appId: "other-app",
+        workerSessionId: appWorker.sessionId,
       }),
     ).resolves.toBe(false);
-    expect(getActiveWorker(worker.sessionId)).toBeDefined();
+    expect(getActiveWorker(workerSessionId)).toBeDefined();
 
-    completion.resolve({ status: "completed" });
+    await expect(cancelWorkerFromRequest({ type: "file", file, workerSessionId })).resolves.toBe(
+      true,
+    );
+    expect(getActiveWorker(workerSessionId)).toBeUndefined();
+    expect(getActiveWorker(appWorker.sessionId)).toBeDefined();
   });
 
-  test("rejects failed admission without interrupting an active sibling", async () => {
-    const completion = Promise.withResolvers<SessionCompletion>();
-    completions.push(completion.promise);
-    const sibling = await spawnWorkerFromRequest(input);
-    onTestFinished(() => completion.resolve({ status: "completed" }));
-    expect(getActiveWorker(sibling.sessionId)).toBeDefined();
-
-    spawnWorkerMock.mockRejectedValueOnce(new Error("Unable to spawn."));
+  test("rejects a missing app without starting a Session", async () => {
     await expect(
-      spawnWorkerFromRequest({
-        ...input,
-        metadata: { placeholderId: "row-b" },
+      spawnWorkerFromRequest({ type: "app", appId: "missing", message: { content: "Go." } }),
+    ).rejects.toThrow("Workers require an existing app.");
+    expect(createSessionMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects an app deleted once its Worker is published, without starting a Session", async () => {
+    const app = await createApp();
+    onTestFinished(
+      subscribeWorkspaceEvents((event) => {
+        if (event.type === "worker.started") void apps.delete(app.id);
       }),
-    ).rejects.toThrow("Unable to spawn.");
-    expect(getActiveWorker(sibling.sessionId)).toBeDefined();
+    );
 
-    completion.resolve({ status: "completed", response: "Sibling result" });
-    await expect(waitForSessions([sibling.sessionId])).resolves.toEqual([
-      { status: "completed", response: "Sibling result" },
-    ]);
-    expect(getActiveWorker(sibling.sessionId)).toBeUndefined();
+    await expect(
+      spawnWorkerFromRequest({ type: "app", appId: app.id, message: { content: "Go." } }),
+    ).rejects.toThrow("The app was deleted before its worker started.");
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect(await workers.list("app")).toEqual([]);
   });
 });
-
-describe("worker prompt", () => {
-  test("grounds the file task in its resolved path", () => {
-    const prompt = buildWorkerPrompt("Append one CSV row.", {
-      type: "file",
-      absolutePath: "/tmp/session/files/report.csv",
-    });
-
-    expect(prompt).toContain("/tmp/session/files/report.csv");
-    expect(prompt).toContain("Append one CSV row.");
-  });
-});
-
-async function waitFor(assertion: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let error: unknown;
-  while (Date.now() < deadline) {
-    try {
-      assertion();
-      return;
-    } catch (cause) {
-      error = cause;
-      await Bun.sleep(5);
-    }
-  }
-  throw error;
-}

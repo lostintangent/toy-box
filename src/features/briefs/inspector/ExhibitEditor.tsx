@@ -246,6 +246,7 @@ type TreeEditing<Entry extends TreeEntry> = {
   kindOf: (entry: Entry) => TreeEntryKind<Entry>;
   /** An entry's children, or undefined when it can't hold any. */
   children: (entry: Entry) => readonly Entry[] | undefined;
+  setChildren: (entry: Entry, children: Entry[]) => Entry;
   nameClassName?: string;
 };
 
@@ -267,6 +268,7 @@ const FILE_TREE: TreeEditing<FileTreeEntry> = {
   kinds: [FOLDER, FILE],
   kindOf: (entry) => (entry.kind === "folder" ? FOLDER : FILE),
   children: (entry) => (entry.kind === "folder" ? entry.children : undefined),
+  setChildren: (entry, children) => ({ ...entry, kind: "folder", children }),
   nameClassName: "font-mono",
 };
 
@@ -282,6 +284,9 @@ const DOMAIN_TREE: TreeEditing<DomainTreeEntry> = {
   kinds: [CONCEPT],
   kindOf: () => CONCEPT,
   children: (entry) => entry.children ?? [],
+  // A concept with no children omits them, while an empty folder keeps its own.
+  setChildren: ({ children: _children, ...entry }, children) =>
+    children.length > 0 ? { ...entry, children } : entry,
 };
 
 /* oxlint-disable react/no-array-index-key -- Tree entries are controlled authored detail, not identity-bearing entities. */
@@ -354,7 +359,7 @@ function TreeEntryFields<Entry extends TreeEntry>({
   const children = tree.children(entry);
 
   function changeChildren(next: Entry[]) {
-    onChange({ ...entry, children: next });
+    onChange(tree.setChildren(entry, next));
   }
 
   return (
@@ -476,93 +481,13 @@ function StepButton({
   );
 }
 
+/** The parser trims and validates the rest of an exhibit, so a draft only drops blank optional
+ *  text. */
 function normalizeExhibit(draft: ExhibitUpdate): ExhibitUpdate {
-  const title = draft.title.trim();
-  const description = draft.description?.trim();
-  const source = draft.source?.trim();
-  const common = {
-    title,
-    change: draft.change,
-    ...(description ? { description } : {}),
-    ...(source ? { source } : {}),
-  };
-  if (draft.kind === "pseudocode") {
-    const language = draft.language?.trim();
-    return {
-      ...common,
-      kind: "pseudocode",
-      ...(language ? { language } : {}),
-      content: draft.content,
-    };
-  }
-  if (draft.kind === "image") {
-    return {
-      ...common,
-      kind: "image",
-      uri: draft.uri.trim(),
-      altText: draft.altText.trim(),
-    };
-  }
-  if (draft.kind === "tree") {
-    return draft.type === "files"
-      ? {
-          ...common,
-          kind: "tree",
-          type: "files",
-          roots: draft.roots.map(normalizeFileTreeEntry),
-        }
-      : {
-          ...common,
-          kind: "tree",
-          type: "domain",
-          roots: draft.roots.map(normalizeDomainTreeEntry),
-        };
-  }
-  if (draft.kind === "flow") {
-    return {
-      ...common,
-      kind: "flow",
-      nodes: draft.nodes,
-      connections: draft.connections,
-      paths: draft.paths,
-      ...(draft.regions ? { regions: draft.regions } : {}),
-    };
-  }
-  if (draft.kind === "prototype") {
-    return "uri" in draft
-      ? {
-          ...common,
-          kind: "prototype",
-          uri: draft.uri.trim(),
-        }
-      : {
-          ...common,
-          kind: "prototype",
-          content: draft.content,
-        };
-  }
-  return draft;
-}
-
-function normalizeFileTreeEntry(entry: FileTreeEntry): FileTreeEntry {
-  const common = {
-    name: entry.name.trim(),
-    ...(entry.change ? { change: entry.change } : {}),
-  };
-  return entry.kind === "folder"
-    ? {
-        ...common,
-        kind: "folder",
-        children: entry.children.map(normalizeFileTreeEntry),
-      }
-    : { ...common, kind: "file" };
-}
-
-function normalizeDomainTreeEntry(entry: DomainTreeEntry): DomainTreeEntry {
-  const children = entry.children?.map(normalizeDomainTreeEntry);
   return {
-    name: entry.name.trim(),
-    ...(entry.change ? { change: entry.change } : {}),
-    ...(children?.length ? { children } : {}),
+    ...draft,
+    description: draft.description?.trim() || undefined,
+    source: draft.source?.trim() || undefined,
+    ...(draft.kind === "pseudocode" ? { language: draft.language?.trim() || undefined } : {}),
   };
 }

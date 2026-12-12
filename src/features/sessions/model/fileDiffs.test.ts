@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   computeFileDiffStats,
   getToolCallFileDiffs,
-  parsePatchTouchedFiles,
+  parsePatchPaths,
   parseUnifiedDiff,
   resolveFileDiffStats,
 } from "./fileDiffs";
@@ -142,25 +142,22 @@ index 0000000..0000000
     expect(getToolCallFileDiffs(toolCall, cwd)).toBeUndefined();
   });
 
-  test("parses touched files from apply_patch envelopes", () => {
-    const touchedFiles = parsePatchTouchedFiles(
-      `*** Begin Patch
+  test("parses touched paths from apply_patch envelopes", () => {
+    const paths = parsePatchPaths(`*** Begin Patch
 *** Add File: /Users/lostintangent/Desktop/toy-box/docs/new.md
 *** Update File: /Users/lostintangent/Desktop/toy-box/docs/notes.md
 *** Delete File: /Users/lostintangent/Desktop/toy-box/docs/old.md
-*** End Patch`,
-      cwd,
-    );
+*** End Patch`);
 
-    expect(touchedFiles).toEqual([
-      { path: "/Users/lostintangent/Desktop/toy-box/docs/new.md", status: "added" },
-      { path: "/Users/lostintangent/Desktop/toy-box/docs/notes.md", status: "modified" },
-      { path: "/Users/lostintangent/Desktop/toy-box/docs/old.md", status: "deleted" },
+    expect(paths).toEqual([
+      "/Users/lostintangent/Desktop/toy-box/docs/new.md",
+      "/Users/lostintangent/Desktop/toy-box/docs/notes.md",
+      "/Users/lostintangent/Desktop/toy-box/docs/old.md",
     ]);
   });
 
-  test("parses touched files from unified diff headers without hunk false positives", () => {
-    const touchedFiles = parsePatchTouchedFiles(
+  test("parses touched paths from unified diff headers without hunk false positives", () => {
+    const paths = parsePatchPaths(
       `diff --git a/docs/notes.md b/docs/notes.md
 --- a/docs/notes.md
 +++ b/docs/notes.md
@@ -172,13 +169,9 @@ diff --git a/docs/old.md b/docs/old.md
 +++ /dev/null
 @@ -1 +0,0 @@
 -old`,
-      cwd,
     );
 
-    expect(touchedFiles).toEqual([
-      { path: "docs/notes.md", status: "modified" },
-      { path: "docs/old.md", status: "deleted" },
-    ]);
+    expect(paths).toEqual(["docs/notes.md", "docs/old.md"]);
   });
 
   test("parses successful patch completion details", () => {

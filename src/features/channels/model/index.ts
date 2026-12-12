@@ -16,7 +16,7 @@ import { entityGroupSchema, type EntityGroup } from "@/shared/entityGroup";
 import { createPane } from "@workspace/model/panes";
 import { previewSchema, type Preview } from "@/shared/preview";
 import { hasChanges } from "./changes";
-import { channelTaskSchema, type ChannelTask } from "./tasks";
+import type { ChannelTask } from "./tasks";
 import {
   agentAvatarSchema,
   agentHandleFromName,
@@ -519,7 +519,6 @@ const channelChangesSchema = z
       .describe(
         "The working directory for all channel agents on their next execution, or null to clear it.",
       ),
-    tasks: channelTaskSchema.array().optional(),
     preview: previewSchema
       .nullable()
       .optional()
@@ -546,7 +545,7 @@ export const editChannelInputSchema = channelChangesSchema
   });
 
 export const updateChannelInputSchema = channelChangesSchema
-  .omit({ model: true, tasks: true })
+  .omit({ model: true })
   .refine(hasChanges, {
     message: "Update the name, purpose, directory, preview, avatar, or any combination of them.",
   });
@@ -573,6 +572,10 @@ export const postChannelMessageInputSchema = z
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {
     message: "A message or attachment is required",
   });
+
+/** How much of the Channel an agent's read brings beside its messages. */
+export const channelReadDetailSchema = z.enum(["compact", "tasks", "full"]);
+export type ChannelReadDetail = z.output<typeof channelReadDetailSchema>;
 
 export const markChannelReadInputSchema = z
   .object({
@@ -618,21 +621,14 @@ export function resolveChannelAudience({
   acknowledgedRequest?: boolean;
 }): ChannelAgent[] {
   const { handles, mentionAll } = extractAgentMentionHandles(content);
-  const mentionedHandles = new Set(handles);
-  const agents = [lead, ...members];
-  const mentionedIds = new Set(
-    agents
-      .filter(({ name }) => mentionedHandles.has(agentHandleFromName(name)))
-      .map(({ id }) => id),
-  );
   const senderId = sender.type === "agent" ? sender.agentId : undefined;
-  if (!mentionAll && handles.length === 0) {
-    return lead.id === senderId ? [] : [lead];
-  }
-  return agents.filter(
-    ({ id }) =>
-      id !== senderId &&
-      (mentionAll || mentionedIds.has(id) || (acknowledgedRequest && id === lead.id)),
+  if (!mentionAll && handles.size === 0) return lead.id === senderId ? [] : [lead];
+  return [lead, ...members].filter(
+    (agent) =>
+      agent.id !== senderId &&
+      (mentionAll ||
+        handles.has(agentHandleFromName(agent.name)) ||
+        (acknowledgedRequest && agent.id === lead.id)),
   );
 }
 

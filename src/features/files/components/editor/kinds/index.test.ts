@@ -17,23 +17,24 @@ const definition = (id: string, opens: string[]): AppDefinition => ({
 });
 const httpClient = definition("http-client", ["http", "rest"]);
 const machine = (name: string) => machineFile(`/repo/${name}`);
-const markdown = resolveEditorKind(machine("notes.md"), []);
 
 describe("resolveEditorKind", () => {
   test("an installed definition opens the files it claims, case-insensitively", () => {
     const kind = resolveEditorKind(machine("api.http"), [httpClient]);
 
     expect(kind.extensions).toEqual(["http", "rest"]);
-    expect(kind.Renderer).not.toBe(markdown.Renderer);
-    expect(resolveEditorKind(machine("API.REST"), [httpClient]).Renderer).toBe(kind.Renderer);
+    expect(kind).toMatchObject({ definition: httpClient });
+    expect(resolveEditorKind(machine("API.REST"), [httpClient])).toMatchObject({
+      definition: httpClient,
+    });
   });
 
   test("the first definition in catalog order wins a shared extension", () => {
     const first = definition("first", ["http"]);
 
-    expect(resolveEditorKind(machine("api.http"), [first, httpClient]).extensions).toEqual([
-      "http",
-    ]);
+    expect(resolveEditorKind(machine("api.http"), [first, httpClient])).toMatchObject({
+      definition: first,
+    });
   });
 
   test("a new definition revision is a new kind, so open panes remount it from their latest text", () => {
@@ -69,6 +70,6 @@ describe("resolveEditorKind", () => {
     const machineKind = resolveEditorKind(machine("board.toy"), []);
 
     expect(sessionKind).toMatchObject({ extensions: ["toy"], editable: false });
-    expect(machineKind.Renderer).not.toBe(sessionKind.Renderer);
+    expect(machineKind.id).not.toBe(sessionKind.id);
   });
 });

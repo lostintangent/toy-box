@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { SessionArtifact } from "../model";
+import type { SessionActivity } from "../model/activity";
 
 export type SessionPaneMode = "active" | "overlay" | "passive";
 
@@ -7,6 +8,7 @@ type CurrentSession = {
   sessionId: string;
   cwd?: string;
   mode: SessionPaneMode;
+  activityStatus?: SessionActivity["status"];
   artifacts?: readonly SessionArtifact[];
   onOpenArtifact?: (path: string) => void;
 };

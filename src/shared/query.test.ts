@@ -17,6 +17,21 @@ describe("reduced query", () => {
     expect(await fetch).toEqual(["snapshot", "live"]);
   });
 
+  test("an event that changes nothing skips the write but still reconciles a read in flight", async () => {
+    const { query, snapshots } = declareQuery();
+    const client = createQueryClient();
+    const snapshot = Promise.withResolvers<string[]>();
+    snapshots.push(snapshot.promise);
+    client.setQueryData(query.queryKey, []);
+
+    const fetch = client.fetchQuery({ ...query, staleTime: 0 });
+    query.apply(client, "-read");
+    expect(client.getQueryState(query.queryKey)?.dataUpdateCount).toBe(1);
+
+    snapshot.resolve(["read", "running"]);
+    expect(await fetch).toEqual(["running"]);
+  });
+
   test("a refresh carries buffered events into its replacement read", async () => {
     const { query, snapshots } = declareQuery();
     const client = createQueryClient();
@@ -101,13 +116,18 @@ describe("reduced query", () => {
   });
 });
 
-/** A declared query whose reads resolve the queued snapshots in order. */
+/** A declared query whose reads resolve the queued snapshots in order. An event adds its item,
+ *  and a "-" event removes one, keeping the state when the item is absent. */
 function declareQuery() {
   const snapshots: Promise<string[]>[] = [];
   const query = reducedQuery({
     queryKey: ["reduced"],
     fetch: () => snapshots.shift()!,
-    reduce: (state: string[], event: string) => [...state, event],
+    reduce: (state: string[], event: string) => {
+      if (!event.startsWith("-")) return [...state, event];
+      const item = event.slice(1);
+      return state.includes(item) ? state.filter((entry) => entry !== item) : state;
+    },
   });
   return { query, snapshots };
 }

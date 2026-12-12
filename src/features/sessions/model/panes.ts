@@ -27,12 +27,12 @@ export function createLinkedPanes(
   sessionId: string,
   linkedSessionIds: readonly string[],
   canvases: readonly SessionCanvas[],
-  artifacts: readonly string[] = [],
+  artifactPath?: string,
   openedFiles: readonly WorkspaceFile[] = [],
   preview?: Preview,
 ): WorkspacePane[] {
   return [
-    ...artifacts.map((path) => createEditorPane(sessionFile(sessionId, path))),
+    ...(artifactPath ? [createEditorPane(sessionFile(sessionId, artifactPath))] : []),
     ...openedFiles.map((file) => createEditorPane(file)),
     ...(preview?.kind === "screen" ? [createScreenPane(preview.screenId, sessionId)] : []),
     ...canvases.map((canvas) => createCanvasPane(sessionId, canvas)),

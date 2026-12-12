@@ -62,8 +62,14 @@ export function projectSessionArtifactPath(
   sessionId: string,
   path: string | undefined,
 ): string | undefined {
-  const absolutePath = resolveSdkSessionStatePath(path);
-  if (!absolutePath) return undefined;
+  const trimmed = path?.trim();
+  if (!trimmed) return undefined;
+  const absolutePath = isSessionStateRelativePath(trimmed)
+    ? resolve(homedir(), trimmed)
+    : trimmed.startsWith("~/")
+      ? resolve(homedir(), trimmed.slice(2))
+      : trimmed;
+  if (!isAbsolute(absolutePath)) return undefined;
   const file = workspaceFileFromAbsolutePath(absolutePath);
   return file.kind === "session" && file.sessionId === sessionId ? file.path : undefined;
 }
@@ -79,23 +85,6 @@ export function sessionArtifactDirectory(sessionId: string): string | null {
   )
     return null;
   return resolve(homedir(), SESSION_STORAGE_PATH, sessionId, SESSION_ARTIFACTS_DIRECTORY);
-}
-
-function resolveSdkSessionStatePath(path: string | undefined): string | null {
-  const trimmed = path?.trim();
-  if (!trimmed) return null;
-
-  let absolutePath = trimmed;
-  if (isSessionStateRelativePath(trimmed)) {
-    absolutePath = resolve(homedir(), trimmed);
-  } else if (trimmed.startsWith("~/")) {
-    absolutePath = resolve(homedir(), trimmed.slice(2));
-  }
-  if (!isAbsolute(absolutePath)) return null;
-
-  return isPathInsideRoot(resolve(homedir(), SESSION_STORAGE_PATH), absolutePath)
-    ? absolutePath
-    : null;
 }
 
 function isSessionStateRelativePath(path: string): boolean {

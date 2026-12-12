@@ -1,10 +1,10 @@
 import { cn } from "@/shared/utils";
-import { InkCloud, type Ink, type Reaction } from "./InkCloud";
+import { ToyBots, type Ink, type Reaction } from "./ToyBots";
 
-export type { Ink } from "./InkCloud";
+export type { Ink } from "./ToyBots";
 
-/** A pane before its first message: an idle ink cloud above a caption. */
-export function CloudPlaceholder({
+/** A pane before its first message: toy bots above a caption. */
+export function BotPlaceholder({
   inks,
   reaction,
   title,
@@ -20,7 +20,7 @@ export function CloudPlaceholder({
   return (
     <div className={cn("flex items-center justify-center p-8", className)}>
       <div className="max-w-sm space-y-4 text-center">
-        <InkCloud inks={inks} reaction={reaction} className="mx-auto h-44 w-64" />
+        <ToyBots inks={inks} reaction={reaction} className="mx-auto h-36 w-64" />
         <div className="space-y-2">
           <h2 className="text-lg font-semibold text-foreground">{title}</h2>
           <p className="text-sm text-muted-foreground">{description}</p>

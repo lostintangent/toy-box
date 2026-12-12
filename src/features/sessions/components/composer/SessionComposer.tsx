@@ -10,7 +10,7 @@ import { Composer, ComposerAction } from "@/shared/composers/Composer";
 import { useComposerDraft, type ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { promptReferences } from "../references/PromptReferences";
 import type { Model, ModelConfiguration } from "@providers/model";
-import type { SessionArtifact, SessionState, TodoItem, UserMessage } from "../../model";
+import type { SessionArtifact, SessionState, TodoItem } from "../../model";
 import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
 import {
   SessionLocationPicker,
@@ -37,7 +37,7 @@ import { cn } from "@/shared/utils";
 
 /** Delivers a message; a returned promise that rejects returns the message to the composer. */
 type SendMessage = (
-  message: Pick<UserMessage, "content" | "attachments">,
+  message: ComposerMessage,
   options?: { immediate?: true },
 ) => void | Promise<unknown>;
 

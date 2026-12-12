@@ -57,27 +57,26 @@ import {
   channelRoster,
   isChannelLead,
 } from "@channels/model/worker";
-import { channelAttachment, channelAvatar } from "./attachments";
+import { channelAttachment, channelAvatar, type StoredAttachment } from "./attachments";
 
 import { z } from "zod";
 
-/** The names of a message's attachments, which the Channel keeps in that message's folder. */
-const channelAttachmentsSchema = z.array(z.string().min(1));
+/** A message's attachments, which the Channel keeps in that message's folder. */
+const channelAttachmentsSchema = z.array(
+  z.object({
+    name: z.string().min(1),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+  }),
+) satisfies z.ZodType<StoredAttachment[]>;
 const channelBookmarksSchema = z.array(z.number().int().positive());
 /** How many words a search match's excerpt holds. */
 const EXCERPT_WORDS = 24;
-/** A Channel with its tasks, which only its detail carries; the catalog projects it without them. */
-type StoredChannel = Channel & Pick<ChannelCatalogEntry, "revision" | "request" | "group">;
-
-export function catalogEntry({ tasks: _tasks, ...entry }: StoredChannel): ChannelCatalogEntry {
-  return entry;
-}
-
-/** A committed public change; catalog metadata is present only when it changed. */
+/** A committed public change, with the catalog entry it leaves when it changed any. */
 export type ChannelChange = {
   channelId: string;
   events: readonly ChannelEvent[];
-  channel?: StoredChannel;
+  channel?: ChannelCatalogEntry;
 };
 
 /** Durable Channels, ordered messages, agent read positions, and shared file references. */
@@ -109,10 +108,18 @@ export class ChannelDatabase {
     };
   }
 
+  /** Each Channel's metadata and group, without the requests and members the catalog adds. */
+  async listChannelMetadata() {
+    return (await readChannelRows(this.db)).map((row) => ({
+      ...channelMetadataFromRow(row),
+      group: row.group_name,
+    }));
+  }
+
   async createChannel(
     input: CreateChannelInput,
     lead: Extract<Worker, { type: "channel" }>,
-  ): Promise<StoredChannel> {
+  ): Promise<ChannelCatalogEntry> {
     const id = lead.sessionId;
     return inStateTransaction(this.db, async (db) => {
       await db`
@@ -124,13 +131,21 @@ export class ChannelDatabase {
       `;
       await new WorkerDatabase(db).create(lead);
       const [row] = await readChannelRows(db, id);
-      return { ...channelFromRow(row!), revision: row!.revision, request: null, group: null };
+      return {
+        ...channelMetadataFromRow(row!),
+        revision: row!.revision,
+        request: null,
+        group: null,
+      };
     });
   }
 
-  async getChannel(channelId: string): Promise<StoredChannel | null> {
+  /** A Channel with the group the user filed it in. */
+  async getChannel(
+    channelId: string,
+  ): Promise<(Channel & Pick<ChannelCatalogEntry, "group">) | null> {
     const [row] = await readChannelRows(this.db, channelId);
-    return row ? readCatalogEntry(this.db, channelFromRow(row), row) : null;
+    return row ? { ...channelFromRow(row), group: row.group_name } : null;
   }
 
   async editChannel({ channelId, group, ...changes }: EditChannelInput) {
@@ -187,34 +202,37 @@ export class ChannelDatabase {
       const [row] = await readChannelRows(db, channelId);
       if (!row) return null;
       const channel = channelFromRow(row);
+      const messages = await listMessagesBefore(db, channelId, undefined, messageLimit);
+      const { requestSequence } = channel;
+      // The page usually holds the pending request already, with its reactions.
+      const request =
+        requestSequence === null
+          ? null
+          : (messages.find(
+              (message): message is ChannelConversationMessage =>
+                message.sequence === requestSequence && !isChannelSystemMessage(message),
+            ) ?? (await readRequest(db, channelId, requestSequence)));
       return {
         channel,
         bookmarks: channelBookmarksSchema.parse(JSON.parse(row.bookmarks)),
-        request:
-          channel.requestSequence === null
-            ? null
-            : await readRequest(db, channelId, channel.requestSequence),
+        request,
         revision: row.revision,
         ...channelRoster(await new WorkerDatabase(db).list({ type: "channel", channelId })),
-        messages: await listMessagesBefore(db, channelId, undefined, messageLimit),
+        messages,
         artifacts: await listArtifacts(db, channelId),
         routines: await listRoutines(db, channelId),
       };
     });
   }
 
-  /** An atomic replay position and the public roster, without reading public history. */
+  /** The public roster: the Channel's lead and its members. */
   async getRoster(channelId: string) {
-    return inStateTransaction(this.db, async (db) => {
-      const [channel] = await db<{ revision: number }[]>`
-        SELECT revision FROM channels WHERE id = ${channelId}
-      `;
-      if (!channel) return null;
-      return {
-        revision: channel.revision,
-        ...channelRoster(await new WorkerDatabase(db).list({ type: "channel", channelId })),
-      };
-    });
+    return channelRoster(await new WorkerDatabase(this.db).list({ type: "channel", channelId }));
+  }
+
+  /** The Channel's replay position, or undefined once it's gone. */
+  async getRevision(channelId: string) {
+    return inStateTransaction(this.db, (db) => readRevision(db, channelId));
   }
 
   async listMembers(channelId: string): Promise<ChannelMember[]> {
@@ -336,12 +354,19 @@ export class ChannelDatabase {
       const written = nameChannelTaskOwners(channel.tasks, (owner) =>
         owner.type === "user" ? "@user" : owner.agentId,
       );
-      const tasks = await resolveTaskReferences(
+      const edited = await resolveTaskReferences(
         db,
         channel.id,
         applyChannelTaskEdits(written, operations),
       );
-      return updateChannelFields(db, channel, { tasks }, { type: "agent", agentId: channelId });
+      const tasks = reconcileChannelTaskTiming(channel.tasks, edited, new Date().toISOString());
+      if (Bun.deepEquals(tasks, channel.tasks)) return recordChannelChange(db, channel, []);
+      const events: ChannelEvent[] = [
+        { type: "tasks", revision: await advanceRevision(db, channel.id), tasks },
+      ];
+      if (!channelTasksComplete(channel.tasks) && channelTasksComplete(tasks))
+        events.push(await appendSystemMessage(db, channel.id, { type: "tasks_completed" }));
+      return recordChannelChange(db, channel, events);
     });
   }
 
@@ -444,15 +469,10 @@ export class ChannelDatabase {
   /** History and reactions share a revision, so clients can reject an overtaken page. */
   async getHistory(channelId: string, beforeSequence: number) {
     return inStateTransaction(this.db, async (db) => {
-      const [channel] = await db<{ revision: number }[]>`
-        SELECT revision FROM channels WHERE id = ${channelId}
-      `;
-      return channel
-        ? {
-            revision: channel.revision,
-            messages: await listMessagesBefore(db, channelId, beforeSequence),
-          }
-        : null;
+      const revision = await readRevision(db, channelId);
+      return revision === undefined
+        ? null
+        : { revision, messages: await listMessagesBefore(db, channelId, beforeSequence) };
     });
   }
 
@@ -470,8 +490,8 @@ export class ChannelDatabase {
   > & {
     channelId: string;
     request?: boolean;
-    attachments?: string[];
-  }) {
+    attachments?: StoredAttachment[];
+  }): Promise<ChannelChange & { message: ChannelMessage; acknowledgedRequest: boolean }> {
     // A lead's Agent ID is its Channel's ID.
     if (request && !(message.sender.type === "agent" && message.sender.agentId === channelId)) {
       throw new Error("Only the channel lead can request input.");
@@ -482,10 +502,15 @@ export class ChannelDatabase {
       const [row] = await db<ChannelMessageRow[]>`
         SELECT * FROM channel_messages WHERE id = ${message.id}
       `;
+      // A retried post returns the stored message and commits nothing.
       if (row) {
         if (row.channel_id !== channelId) throw new RefusalError("Message ID already exists.");
-        const replay = await recordChannelChange(db, channel, []);
-        return { ...replay, message: messageFromRow(row, []), acknowledgedRequest: false };
+        return {
+          channelId,
+          events: [],
+          message: messageFromRow(row, []),
+          acknowledgedRequest: false,
+        };
       }
       const acknowledgedRequest =
         message.sender.type === "user" && channel.requestSequence !== null;
@@ -511,7 +536,6 @@ export class ChannelDatabase {
     reaction: ChannelReaction["reaction"] | null;
   }) {
     return inStateTransaction(this.db, async (db) => {
-      let reaction: ChannelReaction | null;
       if (input.reaction === null) {
         const rows = await db<{ agent_id: string }[]>`
           DELETE FROM channel_message_reactions
@@ -521,7 +545,6 @@ export class ChannelDatabase {
           RETURNING agent_id
         `;
         if (rows.length === 0) return null;
-        reaction = null;
       } else {
         const [row] = await db<{ agent_id: string }[]>`
           INSERT INTO channel_message_reactions (
@@ -537,11 +560,9 @@ export class ChannelDatabase {
           RETURNING agent_id
         `;
         if (!row) throw new Error("React to a user or Agent message in this Channel.");
-        reaction = { agentId: row.agent_id, reaction: input.reaction };
       }
       return {
         channelId: input.channelId,
-        reaction,
         events: [
           {
             type: "reaction" as const,
@@ -793,6 +814,13 @@ export class ChannelDatabase {
   }
 }
 
+async function readRevision(db: Bun.SQL, channelId: string) {
+  const [channel] = await db<Pick<ChannelRow, "revision">[]>`
+    SELECT revision FROM channels WHERE id = ${channelId}
+  `;
+  return channel?.revision;
+}
+
 async function advanceRevision(db: Bun.SQL, channelId: string): Promise<number> {
   const [channel] = await db<Pick<ChannelRow, "revision">[]>`
     UPDATE channels SET revision = revision + 1 WHERE id = ${channelId} RETURNING revision
@@ -845,9 +873,6 @@ async function updateChannelFields(
     ...changes,
     avatar: changes.avatar && channelAvatar(current.id, changes.avatar),
   });
-  if (changes.tasks) {
-    next.tasks = reconcileChannelTaskTiming(current.tasks, changes.tasks, new Date().toISOString());
-  }
   const events: ChannelEvent[] = [];
   if (Bun.deepEquals(next, current)) {
     return { ...(await recordChannelChange(db, current, events)), purposeChanged: false };
@@ -863,9 +888,7 @@ async function updateChannelFields(
     updates.push({ type: "channel_avatar_changed", actor, avatar: changes.avatar });
   if (!Bun.deepEquals(next.preview, current.preview))
     updates.push({ type: "preview_changed", actor, preview: next.preview ?? null });
-  if (!channelTasksComplete(current.tasks) && channelTasksComplete(next.tasks))
-    updates.push({ type: "tasks_completed" });
-  // User edits count as activity; task revisions alone stay quiet.
+  // User edits count as activity.
   const updatedAt = actor.type === "user" ? new Date().toISOString() : current.updatedAt;
   await db`
     UPDATE channels SET ${db({
@@ -875,13 +898,6 @@ async function updateChannelFields(
     })}
     WHERE id = ${current.id}
   `;
-  if (!Bun.deepEquals(next.tasks, current.tasks)) {
-    events.push({
-      type: "tasks",
-      revision: await advanceRevision(db, current.id),
-      tasks: next.tasks,
-    });
-  }
   if (!Bun.deepEquals(next.model, current.model)) {
     events.push({
       type: "model",
@@ -925,7 +941,7 @@ async function appendMessage(
   channelId: string,
   build: (
     position: Pick<ChannelMessage, "sequence" | "timestamp">,
-  ) => Omit<ChannelMessage, "attachments"> & { attachments?: string[] },
+  ) => Omit<ChannelMessage, "attachments"> & { attachments?: StoredAttachment[] },
 ) {
   const now = new Date().toISOString();
   const [channel] = await db<Pick<ChannelRow, "latest_sequence" | "revision">[]>`
@@ -1008,9 +1024,9 @@ async function getAgent(db: Bun.SQL, agentId: string) {
 /** The catalog shows a pending request without reactions, which only its transcript tracks. */
 async function readCatalogEntry(
   db: Bun.SQL,
-  channel: Channel,
+  { tasks: _tasks, ...channel }: Channel,
   { revision, group_name }: Pick<ChannelRow, "revision" | "group_name">,
-): Promise<StoredChannel> {
+): Promise<ChannelCatalogEntry> {
   const request =
     channel.requestSequence === null
       ? undefined
@@ -1264,7 +1280,7 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
   const attachments = row.attachments
     ? channelAttachmentsSchema
         .parse(JSON.parse(row.attachments))
-        .map((name) => channelAttachment(row.channel_id, row.id, name))
+        .map((attachment) => channelAttachment(row.channel_id, row.id, attachment))
     : undefined;
   const replies = row.replies ? channelRepliesSchema.parse(JSON.parse(row.replies)) : undefined;
   return {

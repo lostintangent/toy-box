@@ -6,7 +6,14 @@ const attachmentSchema = z.object({
 });
 
 export type Attachment = z.infer<typeof attachmentSchema>;
-export type AttachmentReference = { name: string; url: string; mimeType: string };
+export type AttachmentReference = {
+  name: string;
+  url: string;
+  mimeType: string;
+  /** An image's size as displayed, when its server could read it. */
+  width?: number;
+  height?: number;
+};
 
 export const attachmentsSchema = z.array(attachmentSchema);
 

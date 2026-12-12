@@ -15,7 +15,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { byFeature } from "@/shared/features";
-import { sharedMap } from "@/shared/server/processState";
+import { getProcessValue } from "@/shared/server/processState";
 
 const featureSchemas = byFeature(
   import.meta.glob<readonly string[]>("../features/*/server/schema.ts", {
@@ -24,25 +24,16 @@ const featureSchemas = byFeature(
   }),
 );
 
-const databases = sharedMap<Promise<Bun.SQL>>("state-databases");
+// The connection is published as a promise, so no reader can see it mid-migration.
+const state = getProcessValue<{ database?: Promise<Bun.SQL> }>("state-database", () => ({}));
 
 export function getStateDatabase(): Promise<Bun.SQL> {
-  let database = databases.get("default");
-  if (!database) {
-    const path = join(homedir(), ".toy-box", "toy-box.sqlite");
-    database = (async () => {
-      const db = createRuntimeDatabase(path);
-      await initializeSchema(db, path);
-      return db;
-    })();
-    databases.set("default", database);
-  }
-  return database;
+  return (state.database ??= openDatabase(join(homedir(), ".toy-box", "toy-box.sqlite")));
 }
 
 /** Serve a connection as the state database, as tests do with their own. */
 export function setStateDatabase(db: Bun.SQL): void {
-  databases.set("default", Promise.resolve(db));
+  state.database = Promise.resolve(db);
 }
 
 /** Run an operation atomically. Bun queues overlapping transactions on the
@@ -87,24 +78,19 @@ export async function migrate(
   }
 }
 
-function createRuntimeDatabase(path: string): Bun.SQL {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  return new Bun.SQL({ adapter: "sqlite", filename: path, strict: true });
+/** Create a standalone database connection for tests that need isolated state. */
+export function createTestDatabase(path = ":memory:"): Promise<Bun.SQL> {
+  return openDatabase(path);
 }
 
-async function initializeSchema(db: Bun.SQL, path: string): Promise<void> {
+async function openDatabase(path: string): Promise<Bun.SQL> {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new Bun.SQL({ adapter: "sqlite", filename: path, strict: true });
   await db`PRAGMA foreign_keys = ON`;
   if (path !== ":memory:") {
     await db`PRAGMA journal_mode = WAL`;
     await db`PRAGMA synchronous = NORMAL`;
   }
-
   await migrate(db, featureSchemas);
-}
-
-/** Create a standalone database connection for tests that need isolated state. */
-export async function createTestDatabase(path = ":memory:"): Promise<Bun.SQL> {
-  const db = createRuntimeDatabase(path);
-  await initializeSchema(db, path);
   return db;
 }

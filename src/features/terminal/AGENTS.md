@@ -12,8 +12,8 @@ the socket at the grid that fits the view and resumes after a drop. On the serve
 [protocol](https://github.com/lostintangent/thrush/blob/main/docs/protocol.md). Thrush owns the
 protocol and its replay, so this feature owns only Toy Box's policy around them.
 
-Workspace owns whether the terminal is visible and where it's placed: its route lazy-loads
-`Terminal`, the only module that loads Thrush, and its layouts mount `TerminalShell` around it. The
+Workspace owns whether the terminal is visible and where it's placed: its layouts mount
+`TerminalShell`, which lazy-loads `Terminal`, the only module that loads Thrush. The
 [socket gateway](../../cli/AGENTS.md#socket-gateway) hands `/socket?service=terminal` to Terminal.
 
 ## Server
@@ -39,8 +39,9 @@ pane, and unmounting disposes the view, which lets go of the socket while the se
 shell. So a refresh, a layout switch or reopening the pane resumes the same shell. The pane closes
 when its shell ends, by itself or through Close.
 
-`client/TerminalShell.tsx` frames the pane with Close and the phone's quick keys. Through
-`TerminalContext`, the shell reaches the pane's view and client, and the pane closes through the
+`client/TerminalShell.tsx` frames the pane with Close and the phone's quick keys, and shows a
+skeleton until the pane loads on the client. It holds the pane's view, so Close ends its client and
+the quick keys reach it, and Thrush's report that the shell ended closes the pane through the
 shell's `onClose`. The quick keys replace Thrush's key row, and the view encodes them as the program
 asked.
 

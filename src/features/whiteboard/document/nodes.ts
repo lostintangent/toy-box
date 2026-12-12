@@ -60,7 +60,7 @@ export function createSvgPath(
   points: readonly Point[],
   style: { color: string; width: number },
 ): SVGPathElement {
-  const path = createSvgNode(root, "path") as SVGPathElement;
+  const path = createSvgNode(root, "path");
   path.setAttribute("id", createSvgNodeId("path"));
   path.setAttribute("d", pointsToPathData(points));
   path.setAttribute("fill", "none");
@@ -77,7 +77,7 @@ export function createSvgText(
   point: Point,
   style: { color: string; fontSize: number; fontFamily: string },
 ): SVGTextElement {
-  const text = createSvgNode(root, "text") as SVGTextElement;
+  const text = createSvgNode(root, "text");
   text.setAttribute("id", createSvgNodeId("text"));
   text.setAttribute("x", formatNumber(point.x));
   text.setAttribute("y", formatNumber(point.y));
@@ -95,7 +95,7 @@ export function createSvgImage(
   point: Point,
   size: Size,
 ): SVGImageElement {
-  const image = createSvgNode(root, "image") as SVGImageElement;
+  const image = createSvgNode(root, "image");
   image.setAttribute("id", createSvgNodeId("image"));
   image.setAttribute("href", dataUrl);
   image.setAttribute("x", formatNumber(point.x - size.width / 2));
@@ -114,7 +114,7 @@ export function createSvgShape(
   style: { color: string; width: number; fill?: Fill },
 ): CreatedSvgShape {
   if (shapeType === "line" || shapeType === "arrow") {
-    const line = createSvgNode(root, "line") as SVGLineElement;
+    const line = createSvgNode(root, "line");
     line.setAttribute("id", createSvgNodeId(shapeType));
     applySvgLineStyle(line, style);
     updateSvgShape(line, shapeType, start, end);
@@ -126,29 +126,26 @@ export function createSvgShape(
     return { element: line, definitions: [] };
   }
 
-  let fillValue = "none";
-  let definitions: readonly SVGElement[] = [];
-  if (style.fill?.style === "solid") {
-    fillValue = style.fill.color;
-  } else if (style.fill) {
-    const pattern = resolveSvgFillPattern(root, style.fill.style, style.fill.color);
-    fillValue = `url(#${pattern.id})`;
-    definitions = pattern.definition ? [pattern.definition] : [];
-  }
+  const { value, definitions } = resolveFill(root, style.fill);
+  const element = createSvgNode(root, shapeType === "rectangle" ? "rect" : "ellipse");
+  applySvgShapeStyle(element, shapeType, style);
+  updateSvgShape(element, shapeType, start, end);
+  element.setAttribute("fill", value);
+  return { element, definitions };
+}
 
-  if (shapeType === "rectangle") {
-    const rectangle = createSvgNode(root, "rect") as SVGRectElement;
-    applySvgShapeStyle(rectangle, shapeType, style);
-    updateSvgShape(rectangle, shapeType, start, end);
-    rectangle.setAttribute("fill", fillValue);
-    return { element: rectangle, definitions };
-  }
-
-  const ellipse = createSvgNode(root, "ellipse") as SVGEllipseElement;
-  applySvgShapeStyle(ellipse, shapeType, style);
-  updateSvgShape(ellipse, shapeType, start, end);
-  ellipse.setAttribute("fill", fillValue);
-  return { element: ellipse, definitions };
+/** A fill's attribute value, with the pattern definition it needs if the document lacks one. */
+export function resolveFill(
+  root: SVGSVGElement,
+  fill: Fill | null | undefined,
+): { value: string; definitions: SVGElement[] } {
+  if (!fill) return { value: "none", definitions: [] };
+  if (fill.style === "solid") return { value: fill.color, definitions: [] };
+  const pattern = resolveSvgFillPattern(root, fill.style, fill.color);
+  return {
+    value: `url(#${pattern.id})`,
+    definitions: pattern.definition ? [pattern.definition] : [],
+  };
 }
 
 /** Mutates one provisional shape using document-space pointer geometry. */
@@ -193,7 +190,7 @@ export function createSvgEraserNodes(
   strokeWidth: number,
 ): SvgEraserNodes {
   const maskId = uniqueDefinitionId(root, "whiteboard-eraser-mask");
-  const mask = createSvgNode(root, "mask") as SVGMaskElement;
+  const mask = createSvgNode(root, "mask");
   mask.setAttribute("id", maskId);
   mask.setAttribute("data-whiteboard-eraser-mask", "");
   mask.setAttribute("maskUnits", "objectBoundingBox");
@@ -203,7 +200,7 @@ export function createSvgEraserNodes(
   mask.setAttribute("width", "200%");
   mask.setAttribute("height", "200%");
 
-  const background = createSvgNode(root, "rect") as SVGRectElement;
+  const background = createSvgNode(root, "rect");
   applySvgBounds(background, {
     x: page.x - page.width * 1_000,
     y: page.y - page.height * 1_000,
@@ -211,7 +208,7 @@ export function createSvgEraserNodes(
     height: page.height * 2_001,
   });
   background.setAttribute("fill", "white");
-  const path = createSvgNode(root, "path") as SVGPathElement;
+  const path = createSvgNode(root, "path");
   path.setAttribute("data-whiteboard-eraser-path", "");
   path.setAttribute("d", pointsToPathData(points));
   path.setAttribute("fill", "none");
@@ -222,8 +219,8 @@ export function createSvgEraserNodes(
   mask.appendChild(background);
   mask.appendChild(path);
 
-  const maskedContent = createSvgNode(root, "g") as SVGGElement;
-  const bounds = createSvgNode(root, "rect") as SVGRectElement;
+  const maskedContent = createSvgNode(root, "g");
+  const bounds = createSvgNode(root, "rect");
   bounds.setAttribute("data-whiteboard-eraser-bounds", "");
   applySvgBounds(bounds, page);
   bounds.setAttribute("fill", "none");
@@ -252,6 +249,14 @@ export function pointsToPathData(points: readonly Point[]): string {
     .join(" ");
 }
 
+/** Extends a stroke by one segment, formatting only the new point. */
+export function extendStrokePath(path: SVGPathElement, point: Point): void {
+  path.setAttribute(
+    "d",
+    `${path.getAttribute("d")} L${formatNumber(point.x)} ${formatNumber(point.y)}`,
+  );
+}
+
 /** Resolves an existing fill pattern or creates one detached definition for the caller to attach. */
 export function resolveSvgFillPattern(
   root: SVGSVGElement,
@@ -262,7 +267,7 @@ export function resolveSvgFillPattern(
   const existing = findOwnedDefinition(root, "pattern", key);
   if (existing) return { id: existing.getAttribute("id")!, definition: null };
 
-  const pattern = createSvgNode(root, "pattern") as SVGPatternElement;
+  const pattern = createSvgNode(root, "pattern");
   const id = uniqueDefinitionId(
     root,
     `whiteboard-fill-${patternName}-${color.replace(/[^a-z\d]/giu, "")}`,
@@ -315,8 +320,11 @@ function applySvgShapeStyle(
   element.setAttribute("stroke-linejoin", "round");
 }
 
-function createSvgNode(root: SVGSVGElement, name: string): SVGElement {
-  return root.ownerDocument.createElementNS(SVG_NAMESPACE, name) as SVGElement;
+function createSvgNode<Name extends keyof SVGElementTagNameMap>(
+  root: SVGSVGElement,
+  name: Name,
+): SVGElementTagNameMap[Name] {
+  return root.ownerDocument.createElementNS(SVG_NAMESPACE, name);
 }
 
 function findOwnedDefinition(root: Element, name: string, key: string): Element | null {

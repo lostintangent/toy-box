@@ -12,11 +12,10 @@ import { cn } from "@/shared/utils";
 import { CARD_CLASS, CARD_INSET_CLASS } from "@workspace/components/layout/card";
 import type { WorkspacePane } from "@workspace/model/panes";
 
-/** Resizable desktop host for up to four workspace panes. Pane count determines
+/** Resizable desktop host for up to four of its surface's panes. Pane count determines
  *  the grid shape; user resizing is preserved across incremental changes, and
  *  the shared focus value drives maximize and restore. */
 export interface WorkspaceGridProps {
-  panes: WorkspacePane[];
   resolvePaneClose: (pane: WorkspacePane) => (() => void) | undefined;
 }
 
@@ -100,10 +99,11 @@ function applyWorkspaceGridLayout(
   rowGroupRef.current?.setLayout(layout.rows);
 }
 
-export function WorkspaceGrid({ panes, resolvePaneClose }: WorkspaceGridProps) {
+export function WorkspaceGrid({ resolvePaneClose }: WorkspaceGridProps) {
+  const { panes, focusedPaneAtom } = useWorkspaceSurface();
   const count = panes.length;
   const [isDragging, setIsDragging] = useState(false);
-  const [focusedPaneId, setFocusedPaneId] = useAtom(useWorkspaceSurface().focusedPaneAtom);
+  const [focusedPaneId, setFocusedPaneId] = useAtom(focusedPaneAtom);
 
   // Group defaults are fixed at mount; later count changes apply a complete layout.
   const [initialLayout] = useState(() => defaultWorkspaceGridLayout(count));

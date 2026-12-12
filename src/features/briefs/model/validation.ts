@@ -45,7 +45,6 @@ export function validateDocument(document: BriefDocument, ctx: RefinementContext
   );
   addDuplicateIssues(relationshipIds, ctx, ["sections"], "Decision option relationship IDs");
 
-  const questionIds = new Set(index.questions.map((item) => item.id));
   const findingIds = new Set(index.findings.map((item) => item.id));
   const optionRecordIds = index.decisions.flatMap((item) =>
     item.options.flatMap((option) => option.adds.map((addition) => addition.id)),
@@ -65,7 +64,7 @@ export function validateDocument(document: BriefDocument, ctx: RefinementContext
 
   const decisionReferences: DecisionReferences = {
     findingIds,
-    questionIds,
+    questionsById: index.questionsById,
     relationshipEntities,
     recordsSectionsById: index.recordsSectionsById,
   };
@@ -117,7 +116,7 @@ function addQuestionIssues(
 
 type DecisionReferences = {
   findingIds: ReadonlySet<string>;
-  questionIds: ReadonlySet<string>;
+  questionsById: ReadonlyMap<string, Question>;
   relationshipEntities: ReadonlySet<string>;
   recordsSectionsById: ReadonlyMap<string, RecordsSection>;
 };
@@ -128,7 +127,7 @@ function addDecisionIssues(
   ctx: RefinementContext,
   path: PropertyKey[],
 ): void {
-  const { findingIds, questionIds, relationshipEntities, recordsSectionsById } = references;
+  const { findingIds, questionsById, relationshipEntities, recordsSectionsById } = references;
   addBasedOnIssues(decision, findingIds, ctx, path, "Decision");
   addDuplicateIssues(
     decision.affects,
@@ -137,7 +136,7 @@ function addDecisionIssues(
     `Affected entities for decision "${decision.id}"`,
   );
   decision.dependsOn.forEach((questionId, dependencyIndex) => {
-    if (!questionIds.has(questionId)) {
+    if (!questionsById.has(questionId)) {
       ctx.addIssue({
         code: "custom",
         message: `Decision "${decision.id}" depends on unknown question "${questionId}".`,

@@ -1,12 +1,16 @@
 import { z } from "zod";
-import { conciseChannelMessageSchema, durableIdSchema } from "@channels/model";
+import {
+  conciseChannelMessageSchema,
+  durableIdSchema,
+  type CreateChannelInput,
+} from "@channels/model";
 import { NotFoundError } from "@/shared/server/http";
 import { getServer } from "@workspace/server/installation";
-import { listPeers, post, read, readServer } from "@workspace/server/peers";
+import { findPeerServer, listPeers, post, read, readServer } from "@workspace/server/peers";
 
-// Leads reach the Channels on the owner's peer servers, the other Toy Box computers on its tailnet,
-// which Workspace lists. Each peer server lists its Channels under the name it gives itself, and
-// takes messages to their leads at its origin.
+// Agents reach the Channels on the owner's peer servers, the other Toy Box computers on its
+// tailnet, which Workspace lists. Each peer server lists its Channels under the name it gives
+// itself, creates them, and takes messages to their leads at its origin.
 
 /** A peer server's lead delivers its message here, naming its channel and server as they name
  *  themselves. */
@@ -21,12 +25,10 @@ export const peerLeadMessageInputSchema = z
   .strict();
 export type PeerLeadMessageInput = z.infer<typeof peerLeadMessageInputSchema>;
 
-/** Every answering peer server's channels, which a lead can message but not open, with that
- *  server's name as `server`. */
+/** Every answering peer server's channels, which leads can message but no agent can open, with
+ *  that server's name as `server`. */
 export async function listPeerChannels() {
-  return (await readPeerServers()).flatMap(({ server, channels }) =>
-    channels.map((channel) => ({ ...channel, server })),
-  );
+  return (await readPeerServers()).flatMap(({ channels }) => channels);
 }
 
 /** Delivers a lead's message to a channel on a peer server, once. The peer answers when its
@@ -48,9 +50,20 @@ export async function messagePeerChannelLead(
   });
 }
 
-const catalogSchema = z.object({
-  channels: z.array(z.object({ id: z.string(), name: z.string(), purpose: z.string().nullish() })),
+/** Creates a channel on the peer server with this name, allowing for a cold start as a lead's
+ *  message does. */
+export async function createPeerChannel(server: string, input: CreateChannelInput) {
+  const { origin } = await findPeerServer(server);
+  const response = await post(`${origin}/api/v1/channels`, input, 60_000);
+  return peerChannel(peerChannelSchema.parse(await response.json()), server);
+}
+
+const peerChannelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  purpose: z.string().nullish(),
 });
+const catalogSchema = z.object({ channels: z.array(peerChannelSchema) });
 
 /** Every answering peer server with its channels. One that doesn't answer within the bound lists
  *  none, so one sleeping machine never hides the others. */
@@ -67,10 +80,10 @@ async function readPeerServer(origin: string) {
   return {
     origin,
     server: server.name,
-    channels: channels.map(({ id, name, purpose }) => ({
-      channelId: id,
-      name,
-      ...(purpose ? { purpose } : {}),
-    })),
+    channels: channels.map((channel) => peerChannel(channel, server.name)),
   };
+}
+
+function peerChannel({ id, name, purpose }: z.infer<typeof peerChannelSchema>, server: string) {
+  return { channelId: id, name, ...(purpose ? { purpose } : {}), server };
 }

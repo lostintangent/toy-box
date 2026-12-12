@@ -11,7 +11,7 @@ import {
 } from "../../features/screens/backends/build";
 
 async function buildCli(): Promise<void> {
-  const projectRoot = resolve(Bun.fileURLToPath(new URL("../../../", import.meta.url)));
+  const projectRoot = resolve(import.meta.dir, "../../..");
   const temporaryDirectory = await mkdtemp(join(tmpdir(), "toy-box-build-"));
   // The standalone app compiler finds this basename below Bun's virtual root (`typecheck.ts`).
   const appTypeLibrary = join(temporaryDirectory, "app-type-library");
@@ -21,10 +21,9 @@ async function buildCli(): Promise<void> {
     await writeAppTypeLibrary(projectRoot, appTypeLibrary);
     if (SCREEN_BACKEND_SUPPORTED) await buildScreenBackend(screenBackend);
 
-    const result = await Bun.build({
+    await Bun.build({
       entrypoints: [join(projectRoot, "src/cli/index.ts")],
       minify: true,
-      throw: false,
       compile: {
         outfile: join(projectRoot, "toy-box"),
         assets: [
@@ -34,10 +33,6 @@ async function buildCli(): Promise<void> {
         ],
       },
     });
-
-    if (!result.success) {
-      throw new Error(result.logs.map((log) => log.message).join("\n"));
-    }
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
@@ -85,8 +80,7 @@ function getAppSdkTypeSources(projectRoot: string): string[] {
     .getSourceFiles()
     .map((source) => resolve(source.fileName))
     .filter((path) => path.startsWith(sourceRoot))
-    .map((path) => relative(projectRoot, path))
-    .sort();
+    .map((path) => relative(projectRoot, path));
 }
 
 if (import.meta.main) await buildCli();

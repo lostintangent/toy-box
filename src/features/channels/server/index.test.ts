@@ -397,6 +397,7 @@ test("a user's uploads become Channel files that clients resolve", async () => {
       name: basename(path),
       url: createFileServeUrl(machineFile(path)),
       mimeType: index < 2 ? "image/png" : "video/quicktime",
+      ...(index < 2 && { width: 1, height: 1 }),
     })),
   );
 });
@@ -488,18 +489,31 @@ test("a Channel lead edits and removes only its own members, by ID or mention", 
   });
 });
 
-test("leads also list the channels on peer servers", async () => {
-  const channels = await openChannels();
-  const lead = await createStoredChannel(channels, { name: "Core", ...CHANNEL_DEFAULTS });
-  onTestFinished(() => releaseChannelEvents(lead.id));
+test("agents list and create channels on peer servers by name", async () => {
+  await openChannels();
+  const created: unknown[] = [];
   const studio = servePeer(
-    toyBoxServer("Studio", channelCatalog([{ id: "apple", name: "Apple" }])),
+    toyBoxServer(
+      "Studio",
+      channelCatalog([{ id: "apple", name: "Apple" }], async (request) => {
+        const input = await request.json();
+        created.push(input);
+        return Response.json({ ...input, id: "web", directory: null }, { status: 201 });
+      }),
+    ),
   );
   setPeers(studio.href);
-  const own = await invokeTool("list_channels", {}, lead.id);
-  expect(await invokeTool("list_channels", {}, lead.id, true)).toEqual({
-    channels: [...own.channels, { channelId: "apple", name: "Apple", server: "Studio" }],
+  expect((await invokeTool("list_channels", {})).channels).toContainEqual({
+    channelId: "apple",
+    name: "Apple",
+    server: "Studio",
   });
+  expect(
+    await invokeTool("create_channel", { name: "Web", ...CHANNEL_DEFAULTS, server: "Studio" }),
+  ).toEqual({
+    channel: { channelId: "web", name: "Web", purpose: CHANNEL_DEFAULTS.purpose, server: "Studio" },
+  });
+  expect(created).toEqual([{ name: "Web", ...CHANNEL_DEFAULTS }]);
 });
 
 test("Sessions identify agents by agentId, while channel agents see only handles", async () => {
@@ -873,7 +887,7 @@ test("compact and full reads share paging and keep agent attachments as paths", 
     id: "evidence",
     sender: { type: "agent", agentId: "removed" },
     content: "Evidence from a former member.",
-    attachments: ["evidence.png", "evidence.mp4"],
+    attachments: [{ name: "evidence.png" }, { name: "evidence.mp4" }],
   });
   for (let index = 0; index < 100; index++) {
     await channels.appendMessage({

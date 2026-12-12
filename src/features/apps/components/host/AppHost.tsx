@@ -1,4 +1,5 @@
 import {
+  replaceEqualDeep,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -119,8 +120,8 @@ export function AppHost({
     appId: savedApp?.store.state.id,
     openPanes: visibleLinkedPanes,
   };
-  const [workspaceStore] = useState(() => new Store(projectAppWorkspace(workspaceSource)));
-  const workspace = projectAppWorkspace(workspaceSource, workspaceStore.state);
+  const workspace = projectAppWorkspace(workspaceSource);
+  const [workspaceStore] = useState(() => new Store(workspace));
   const actions = bindAppActions({
     publisherPaneId,
     queryClient,
@@ -129,7 +130,7 @@ export function AppHost({
   });
 
   useLayoutEffect(() => {
-    if (workspace !== workspaceStore.state) workspaceStore.setState(() => workspace);
+    workspaceStore.setState((previous) => replaceEqualDeep(previous, workspace));
   }, [workspace, workspaceStore]);
   useEffect(() => {
     if (retainedPanes.length !== linkedPanes.length) {

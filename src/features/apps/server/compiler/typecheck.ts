@@ -21,11 +21,7 @@ export const component: ComponentType = App;`;
 const appSdkFileName = join(typeLibraryRoot, ".toybox-sdk.ts");
 const typeScriptLib = join(typeLibraryNodeModules, "app-typescript/lib");
 const appFiles = [appFileName, componentCheckFileName];
-const compilerOptions: ts.CompilerOptions = {
-  ...readCompilerOptions(typeLibraryRoot),
-  // Authored apps have browser globals, not the host's Bun and Vite environment.
-  types: [],
-};
+const compilerOptions = readCompilerOptions(typeLibraryRoot);
 const virtualDependencyFiles = new Map([
   ["@toy-box/sdk", appSdkFileName],
   ["lucide-react", lucideFileName],

@@ -1,4 +1,4 @@
-import { CloudPlaceholder, type Ink } from "@/shared/ink-cloud/CloudPlaceholder";
+import { BotPlaceholder, type Ink } from "@/shared/toy-bots/BotPlaceholder";
 
 /** Two inks converging: the user's rising from below, the agents' descending from above. */
 const INKS: Ink[] = [
@@ -9,7 +9,7 @@ const INKS: Ink[] = [
 /** The channel before its first message: the inks meet in the middle, and the pointer stirs them. */
 export function ChannelPlaceholder() {
   return (
-    <CloudPlaceholder
+    <BotPlaceholder
       className="absolute inset-0"
       inks={INKS}
       reaction="stir"

@@ -56,8 +56,9 @@ export async function refreshSessionSnapshot(sessionId: string): Promise<Session
 /**
  * Declare the sessions whose snapshots must stay warm, replacing any previous
  * declaration. Cold sessions are loaded and every retained session keeps its
- * cache slot. Resolves once warming settles and never rejects, so callers can
- * declare interest without waiting on provider history replay.
+ * cache slot. A cached one is left for its next read to check. Resolves once
+ * warming settles and never rejects, so callers can declare interest without
+ * waiting on provider history replay.
  */
 export async function retainSessionSnapshots(sessionIds: readonly string[]): Promise<void> {
   retainedSessionIds.clear();
@@ -66,11 +67,13 @@ export async function retainSessionSnapshots(sessionIds: readonly string[]): Pro
   // Retention is declared before loading so warming a set larger than the cap
   // cannot rotate out the very snapshots it is warming.
   await Promise.all(
-    sessionIds.map((sessionId) =>
-      loadSessionSnapshot(sessionId).catch((error) => {
-        console.error(`Unable to warm the snapshot for session ${sessionId}:`, error);
-      }),
-    ),
+    sessionIds
+      .filter((sessionId) => !snapshotCache.has(sessionId))
+      .map((sessionId) =>
+        loadSessionSnapshot(sessionId).catch((error) => {
+          console.error(`Unable to warm the snapshot for session ${sessionId}:`, error);
+        }),
+      ),
   );
 }
 

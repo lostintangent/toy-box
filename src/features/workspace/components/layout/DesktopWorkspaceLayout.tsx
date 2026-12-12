@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
@@ -17,17 +17,11 @@ import {
 export type DesktopWorkspaceLayoutProps = {
   sidebar: SidebarProps;
   workspace: WorkspaceGridProps;
-  terminal: ReactNode;
   hyper: HyperSessionProps | null;
 };
 
 /** Desktop workspace composition: sidebar, pane grid, terminal drawer, and Hyper surface. */
-export function DesktopWorkspaceLayout({
-  sidebar,
-  workspace,
-  terminal,
-  hyper,
-}: DesktopWorkspaceLayoutProps) {
+export function DesktopWorkspaceLayout({ sidebar, workspace, hyper }: DesktopWorkspaceLayoutProps) {
   const [open, onOpenChange] = useLayoutPref("terminalOpen");
   const [size, onSizeChange] = useLayoutPref("terminalSize");
   const terminalPanelRef = useRef<ImperativePanelHandle>(null);
@@ -103,7 +97,7 @@ export function DesktopWorkspaceLayout({
                   className={cn("size-full", CARD_INSET_CLASS)}
                 >
                   <div className={cn(CARD_CLASS, "h-full")}>
-                    <TerminalShell onClose={() => onOpenChange(false)}>{terminal}</TerminalShell>
+                    <TerminalShell onClose={() => onOpenChange(false)} />
                   </div>
                 </m.div>
               )}

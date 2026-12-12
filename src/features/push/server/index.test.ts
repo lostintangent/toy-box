@@ -8,6 +8,7 @@ import { RelaySender, type APNsMessage, type APNsResult } from "./apns";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const registration = { registrationID: id, token: "aabb", environment: "sandbox" } as const;
+const alertSubscription = { registrationID: id, token: null, startedAt: null };
 const badgeTopics = ["requests", "completions"];
 const notification: NotificationEvent = {
   type: "notification",
@@ -62,7 +63,7 @@ async function setup(sending?: (message: APNsMessage) => Promise<APNsResult>) {
       result = value;
     },
     follow: async (token = "1122") => {
-      await store.subscribe({ registrationID: id, token, startedAt: now }, "topic");
+      await store.subscribe({ registrationID: id, topic: "topic", token, startedAt: now });
       await service.load("topic");
     },
     flushUpdate: async (event: UpdateEvent) => {
@@ -75,7 +76,7 @@ async function setup(sending?: (message: APNsMessage) => Promise<APNsResult>) {
 test("a badge source registered before Push starts survives startup and a consumer restart", async () => {
   const store = new PushDatabase(await openTestDatabase());
   await store.register(registration);
-  await store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await store.subscribe({ ...alertSubscription, topic: "requests" });
   const sending = spyOn(RelaySender.prototype, "send").mockResolvedValue({ status: 200 });
   let stop = () => {};
   onTestFinished(async () => {
@@ -101,7 +102,7 @@ test("alerts are lazy, route only to notification subscribers and make one attem
   await f.service.load();
   expect(f.service.publish("none", factory)).toBeUndefined();
   expect(factory).not.toHaveBeenCalled();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "topic");
+  await f.store.subscribe({ ...alertSubscription, topic: "topic" });
   await f.service.load();
   f.result({ status: 503 });
   await f.service.publish("topic", factory);
@@ -129,13 +130,13 @@ test("badge-only pushes deduplicate installs, include zero and stop when both al
   await f.service.load();
   await f.service.publishBadge(badgeTopics, current);
   expect(current).not.toHaveBeenCalled();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "unrelated");
+  await f.store.subscribe({ ...alertSubscription, topic: "unrelated" });
   await f.service.load();
   await f.follow();
   await f.service.publishBadge(badgeTopics, current);
   expect(f.sent).toEqual([]);
   for (const topic of ["requests", "completions"])
-    await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, topic);
+    await f.store.subscribe({ ...alertSubscription, topic });
   await f.service.load();
   expect(f.sent).toHaveLength(1);
   expect(f.sent[0]).toMatchObject({
@@ -163,7 +164,7 @@ test("badge-only pushes deduplicate installs, include zero and stop when both al
   await f.service.tick();
   expect(current).not.toHaveBeenCalled();
   expect(f.sent).toHaveLength(attempts);
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "completions");
+  await f.store.subscribe({ ...alertSubscription, topic: "completions" });
   await f.service.load();
   expect(f.sent.at(-1)?.payload).toEqual({ aps: { badge: 3 } });
   expect(f.sent).toHaveLength(attempts + 1);
@@ -171,7 +172,7 @@ test("badge-only pushes deduplicate installs, include zero and stop when both al
 
 test("opt-out during a held count prevents sending a badge through stale subscriptions", async () => {
   const f = await setup();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.store.subscribe({ ...alertSubscription, topic: "requests" });
   await f.service.load();
   const entered = Promise.withResolvers<void>(),
     value = Promise.withResolvers<number>();
@@ -188,7 +189,7 @@ test("opt-out during a held count prevents sending a badge through stale subscri
 
 test("an alert delivered after a newer badge-only push cannot restore an older count", async () => {
   const f = await setup();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.store.subscribe({ ...alertSubscription, topic: "requests" });
   await f.service.load();
   let count = 2;
   const current = mock(async () => count);
@@ -218,7 +219,7 @@ test("an alert delivered after a newer badge-only push cannot restore an older c
 
 test("a successful alert cannot acknowledge a failed badge-only push", async () => {
   const f = await setup();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.store.subscribe({ ...alertSubscription, topic: "requests" });
   await f.service.load();
   f.result({ status: 503 });
   await f.service.publishBadge(badgeTopics, async () => 2);
@@ -240,7 +241,7 @@ test("stopping during a badge send does not deliver the next install", async () 
   const otherID = "00000000-0000-4000-8000-000000000002";
   await f.store.register({ ...registration, registrationID: otherID, token: "bbcc" });
   for (const registrationID of [id, otherID])
-    await f.store.subscribe({ registrationID, token: null, startedAt: null }, "requests");
+    await f.store.subscribe({ ...alertSubscription, registrationID, topic: "requests" });
   await f.service.load();
   const work = f.service.publishBadge(badgeTopics, async () => 2);
   await entered.promise;
@@ -248,6 +249,33 @@ test("stopping during a badge send does not deliver the next install", async () 
   response.resolve({ status: 200 });
   await work;
   expect(f.sent).toHaveLength(1);
+});
+
+test("stopping during an Activity ending retires only the accepted token", async () => {
+  const entered = Promise.withResolvers<void>(),
+    response = Promise.withResolvers<APNsResult>();
+  const f = await setup(async () => {
+    entered.resolve();
+    return response.promise;
+  });
+  onTestFinished(() => response.resolve({ status: 200 }));
+  const otherID = "00000000-0000-4000-8000-000000000002";
+  await f.store.register({ ...registration, registrationID: otherID, token: "bbcc" });
+  await f.store.subscribe({
+    registrationID: otherID,
+    topic: "topic",
+    token: "ccdd",
+    startedAt: f.now(),
+  });
+  await f.follow();
+  await f.service.publish("topic", update(1, undefined, true));
+  const work = f.service.flush();
+  await entered.promise;
+  f.service.stop();
+  response.resolve({ status: 200 });
+  await work;
+  expect(f.sent.map(({ token }) => token)).toEqual(["1122"]);
+  expect((await f.store.subscriptions()).map(({ token }) => token)).toEqual(["ccdd"]);
 });
 
 test("serialized badge writes finish with the fresh count and catch up a rotated token", async () => {
@@ -263,7 +291,7 @@ test("serialized badge writes finish with the fresh count and catch up a rotated
     return { status: 200 };
   });
   onTestFinished(() => response.resolve({ status: 200 }));
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.store.subscribe({ ...alertSubscription, topic: "requests" });
   await f.service.load();
   let count = 2;
   const initial = f.service.publishBadge(badgeTopics, async () => count);
@@ -288,7 +316,7 @@ test.each([403, 429, 503])(
   "APNs %i does not acknowledge a badge and the tick catches up the latest count",
   async (status) => {
     const f = await setup();
-    await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+    await f.store.subscribe({ ...alertSubscription, topic: "requests" });
     await f.service.load();
     let count = 2;
     f.result({ status });
@@ -317,7 +345,7 @@ test.each([
     await f.store.register({ ...registration, registrationID: otherID, token: "bbcc" });
     for (const registrationID of [id, otherID])
       for (const topic of ["requests", "completions"])
-        await f.store.subscribe({ registrationID, token: null, startedAt: null }, topic);
+        await f.store.subscribe({ ...alertSubscription, registrationID, topic });
     await f.service.load();
     await f.service.publishBadge(badgeTopics, async () => 2);
     expect(f.sent.map(({ token }) => token)).toEqual(["aabb", "bbcc"]);
@@ -347,7 +375,12 @@ for (const ending of [false, true])
     await f.service.publish("topic", update(1, undefined, ending));
     const first = f.service.flush();
     await entered.promise;
-    await f.store.subscribe({ registrationID: id, token: "ccdd", startedAt: f.now() }, "topic");
+    await f.store.subscribe({
+      registrationID: id,
+      topic: "topic",
+      token: "ccdd",
+      startedAt: f.now(),
+    });
     await f.service.publish("topic", update(2));
     await f.service.publish("topic", update(3));
     const queued = [f.service.load("topic"), f.service.flush(), f.service.tick()];
@@ -414,7 +447,12 @@ test("delivery failures do not reload subscriptions and successful endings reloa
   await f.follow();
   const otherID = "00000000-0000-4000-8000-000000000002";
   await f.store.register({ ...registration, registrationID: otherID, token: "bbcc" });
-  await f.store.subscribe({ registrationID: otherID, token: "ccdd", startedAt: f.now() }, "topic");
+  await f.store.subscribe({
+    registrationID: otherID,
+    topic: "topic",
+    token: "ccdd",
+    startedAt: f.now(),
+  });
   await f.service.load("topic");
   const reads = spyOn(PushDatabase.prototype, "subscriptions");
   onTestFinished(() => reads.mockRestore());
@@ -438,10 +476,12 @@ test("a throttled install cannot repeatedly spend a healthy Activity's request b
     token: "bbcc",
   };
   await f.store.register(other);
-  await f.store.subscribe(
-    { registrationID: other.registrationID, token: "ccdd", startedAt: f.now() },
-    "topic",
-  );
+  await f.store.subscribe({
+    registrationID: other.registrationID,
+    topic: "topic",
+    token: "ccdd",
+    startedAt: f.now(),
+  });
   await f.service.load("topic");
   for (let index = 0; index < 6; index++) await f.flushUpdate(update(1, 15));
   expect(f.sent).toHaveLength(2);
@@ -471,7 +511,7 @@ test.each([
 ] as const)("APNs %i %s prunes only the dead activity address", async (status, reason) => {
   const f = await setup();
   await f.follow();
-  await f.store.subscribe({ registrationID: id, token: null, startedAt: null }, "requests");
+  await f.store.subscribe({ ...alertSubscription, topic: "requests" });
   await f.service.load();
   f.result({ status, reason });
   await f.flushUpdate(update(1));

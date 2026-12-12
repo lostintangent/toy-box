@@ -12,6 +12,7 @@ import { z } from "zod";
 import * as streamModule from "@sessions/server/runtime";
 import * as registryModule from "@sessions/server/state/registry";
 import * as modelProviders from "@providers/server";
+import { servePeer, setPeers, toyBoxServer } from "@workspace/server/testFixtures";
 import * as providers from "./providers";
 
 const realStreamModule = { ...streamModule };
@@ -78,6 +79,13 @@ test("model discovery returns the client catalog with provider and option metada
   const [tool] = modelTools;
   expect(await tool.handler({ provider: undefined }, context)).toEqual(catalog);
   expect(await tool.handler({ provider: "codex" }, context)).toEqual([catalog[1]]);
+
+  // Another server answers with its own models, which a channel created there uses.
+  const studio = servePeer(
+    toyBoxServer("Studio", () => Response.json({ models: catalog.slice(1), defaultModel: null })),
+  );
+  setPeers(studio.href);
+  expect(await tool.handler({ server: "Studio" }, context)).toEqual([catalog[1]]);
 });
 
 test("session discovery bounds results and searches titles across providers, newest first", async () => {

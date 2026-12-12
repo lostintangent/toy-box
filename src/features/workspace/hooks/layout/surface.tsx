@@ -52,13 +52,14 @@ export function useSurfacePanes(
   const publications = useSelector(panePublications);
   const focusedPaneId = useSelector(focusedPaneAtom);
 
-  const reachablePaneIds = deriveReachablePanes(rootPanes, publications).map(({ id }) => id);
+  const reachablePanes = deriveReachablePanes(rootPanes, publications);
+  const reachablePaneIds = reachablePanes.map(({ id }) => id);
   useEffect(() => {
     panePublications.actions.prunePanePublishers(new Set(reachablePaneIds));
   }, [panePublications, reachablePaneIds]);
 
   return deriveVisibleWorkspacePanes({
-    rootPanes,
+    reachablePanes,
     panePublications: publications,
     maxVisible: capacity,
     focusedPaneId,

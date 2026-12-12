@@ -149,7 +149,7 @@ export function resolveChannelAgentId(
 }
 
 export function extractAgentMentionHandles(content: string): {
-  handles: string[];
+  handles: Set<string>;
   mentionAll: boolean;
 } {
   const handles = new Set<string>();
@@ -159,7 +159,7 @@ export function extractAgentMentionHandles(content: string): {
     if (handle === "everyone") mentionAll = true;
     else handles.add(handle);
   }
-  return { handles: [...handles], mentionAll };
+  return { handles, mentionAll };
 }
 
 export function agentMatchesMentionQuery(

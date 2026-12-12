@@ -6,14 +6,14 @@ import * as stream from "./stream";
 import * as reducer from "@channels/model/reducer";
 import { PushDatabase } from "@push/server/database";
 import type { APNsMessage } from "@push/server/apns";
-import { ChannelDatabase, catalogEntry } from "./database";
+import { ChannelDatabase } from "./database";
 import { createStoredChannel } from "./testFixtures";
 import { publishChannelNotification, startChannelPush } from "./push";
 import { broadcast } from "@workspace/server/events";
 import { deleteSessionActivity, setSessionActivity } from "@sessions/server/state/activity";
 import type { ChannelSubscriptionEvent } from "@channels/model";
 
-test("the unread check builds current channel text and the lead's Reply handle on the server", async () => {
+test("the unread check builds current channel text and the lead's Reply handle on the server, unless archived", async () => {
   const db = await openTestDatabase();
   const channels = new ChannelDatabase(db);
   const channel = await createStoredChannel(channels, {
@@ -38,7 +38,7 @@ test("the unread check builds current channel text and the lead's Reply handle o
     (message) => message.sequence === change.message.sequence,
   );
   if (!message) throw new Error("Missing committed request.");
-  publishChannelNotification(change.channel, message);
+  publishChannelNotification(change.channelId, message);
   expect(publishing.mock.calls[0]?.[0]).toBe("requests");
   const factory = publishing.mock.calls[0]?.[1];
   if (typeof factory !== "function") throw new Error("Missing lazy request publication.");
@@ -50,6 +50,9 @@ test("the unread check builds current channel text and the lead's Reply handle o
     data: { handle: "lead", channelID: channel.id, sequence: change.message.sequence },
   });
   expect(sleep).toHaveBeenCalledWith(3000);
+  await channels.editChannel({ channelId: channel.id, group: "archived" });
+  expect(await factory()).toBeUndefined();
+  await channels.editChannel({ channelId: channel.id, group: null });
   await channels.markUserSeen(channel.id, change.message.sequence);
   expect(await factory()).toBeUndefined();
   expect((await channels.getChannel(channel.id))?.requestSequence).toBe(change.message.sequence);
@@ -80,7 +83,7 @@ test("workspace changes update badges from the catalog, and replacing or stoppin
   const store = new PushDatabase(db);
   await store.register({ registrationID, token: "aabb", environment: "sandbox" });
   for (const topic of ["requests", "completions"])
-    await store.subscribe({ registrationID, token: null, startedAt: null }, topic);
+    await store.subscribe({ registrationID, topic, token: null, startedAt: null });
   const sent: APNsMessage[] = [];
   const service = new push.PushService(db, {
     send: async (message) => {
@@ -101,33 +104,33 @@ test("workspace changes update badges from the catalog, and replacing or stoppin
   stop = startChannelPush();
   await service.load();
   expect(sent.map(({ payload }) => payload)).toEqual([{ aps: { badge: 2 } }]);
-  const read = await channels.markUserSeen(first.channel.id, first.message.sequence);
+  const read = await channels.markUserSeen(first.channelId, first.message.sequence);
   if (!read) throw new Error("Missing read transition.");
-  broadcast({ type: "channel.upserted", channel: catalogEntry(read.channel) });
+  broadcast({ type: "channel.upserted", channel: read.channel });
   await service.load();
   expect(sent).toHaveLength(1);
   const replied = await channels.appendMessage({
-    channelId: first.channel.id,
+    channelId: first.channelId,
     id: crypto.randomUUID(),
     sender: { type: "user" },
     content: "The blue door.",
   });
-  broadcast({ type: "channel.upserted", channel: catalogEntry(replied.channel) });
+  broadcast({ type: "channel.upserted", channel: replied.channel! });
   await service.load();
   expect(sent.at(-1)?.payload).toEqual({ aps: { badge: 1 } });
-  await channels.deleteChannel(second.channel.id);
-  broadcast({ type: "channel.deleted", channelId: second.channel.id });
+  await channels.deleteChannel(second.channelId);
+  broadcast({ type: "channel.deleted", channelId: second.channelId });
   await service.load();
   expect(sent.at(-1)?.payload).toEqual({ aps: { badge: 0 } });
   stop = startChannelPush();
   await service.load();
   publishing.mockClear();
-  broadcast({ type: "channel.upserted", channel: catalogEntry(replied.channel) });
+  broadcast({ type: "channel.upserted", channel: replied.channel! });
   await service.load();
   expect(publishing).toHaveBeenCalledTimes(1);
   stop();
   publishing.mockClear();
-  broadcast({ type: "channel.deleted", channelId: first.channel.id });
+  broadcast({ type: "channel.deleted", channelId: first.channelId });
   await service.load();
   expect(publishing).not.toHaveBeenCalled();
 });
@@ -206,10 +209,12 @@ test("Follow subscribes only to followed channels and promptly dismisses deleted
   const registrationID = "00000000-0000-4000-8000-000000000001";
   const store = new PushDatabase(db);
   await store.register({ registrationID, token: "aabb", environment: "sandbox" });
-  await store.subscribe(
-    { registrationID, token: "ccdd", startedAt: timestamp },
-    `channel:${channel.id}`,
-  );
+  await store.subscribe({
+    registrationID,
+    topic: `channel:${channel.id}`,
+    token: "ccdd",
+    startedAt: timestamp,
+  });
   const sent: APNsMessage[] = [];
   const service = new push.PushService(
     db,

@@ -4,7 +4,7 @@ import * as sessions from "@sessions/server/runtime";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import type { SessionCompletion } from "@sessions/model";
 import type { WorkspaceEvent } from "@workspace/model/events";
-import type { AutomationOptions } from "../model";
+import type { Automation, AutomationOptions } from "../model";
 import { AutomationDatabase } from "./database";
 import {
   createAutomation,
@@ -126,45 +126,53 @@ describe("automation lifecycle", () => {
     expect(await runAutomation(automation.id)).toEqual({ sessionId: automation.id, started: true });
   });
 
-  test("publishes due claims, continues after a failed start, and never redispatches a claim", async () => {
+  test("publishes every claim before the first start, so newer edits and deletes win", async () => {
     const { database, events, recreate, completion } = await setup();
     const log = spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => {
       log.mockRestore();
       setSystemTime();
     });
+    const every = { ...options, cron: "* * * * *" };
     setSystemTime(new Date("2026-02-14T10:00:00.000Z"));
-    const failing = await database.create({ ...options, title: "Fails", cron: "* * * * *" });
+    const failing = await database.create({ ...every, title: "Fails" });
     setSystemTime(new Date("2026-02-14T10:01:00.000Z"));
-    const succeeding = await database.create({ ...options, title: "Runs", cron: "* * * * *" });
-    setSystemTime(new Date("2026-02-14T10:02:30.000Z"));
-    const publishedAtDispatch: Array<WorkspaceEvent | undefined> = [];
+    const edited = await database.create({ ...every, title: "Edited" });
+    setSystemTime(new Date("2026-02-14T10:02:00.000Z"));
+    const deleted = await database.create({ ...every, title: "Deleted" });
+    setSystemTime(new Date("2026-02-14T10:03:30.000Z"));
+    let publishedBeforeFirstStart: WorkspaceEvent[] = [];
+    let renamed: Automation | undefined;
     recreate.mockImplementation(async (sessionId) => {
-      publishedAtDispatch.push(events.at(-1));
-      if (sessionId === failing.id) throw new Error("Could not start");
-      return { disposition: "started", waitForCompletion: () => completion.promise };
+      if (sessionId !== failing.id) {
+        return { disposition: "started", waitForCompletion: () => completion.promise };
+      }
+      publishedBeforeFirstStart = [...events];
+      renamed = await updateAutomation(edited.id, { ...every, title: "Renamed", prompt: "New" });
+      await deleteAutomation(deleted.id);
+      throw new Error("Could not start");
     });
 
     await runSchedulerTick();
-    expect(recreate.mock.calls.map(([sessionId]) => sessionId)).toEqual([
-      failing.id,
-      succeeding.id,
+    const claims = [failing, edited, deleted].map((automation) => ({
+      type: "automation.upserted" as const,
+      automation: { ...automation, nextRunAt: "2026-02-14T10:04:00.000Z" },
+    }));
+    expect(publishedBeforeFirstStart).toEqual(claims);
+    expect(events).toEqual([
+      ...claims,
+      { type: "automation.upserted", automation: renamed! },
+      { type: "automation.deleted", automationId: deleted.id },
     ]);
-    expect(publishedAtDispatch).toEqual([
-      {
-        type: "automation.upserted",
-        automation: { ...failing, nextRunAt: "2026-02-14T10:03:00.000Z" },
-      },
-      {
-        type: "automation.upserted",
-        automation: { ...succeeding, nextRunAt: "2026-02-14T10:03:00.000Z" },
-      },
+    expect(recreate.mock.calls.map(([sessionId, { content }]) => [sessionId, content])).toEqual([
+      [failing.id, options.prompt],
+      [edited.id, "New"],
     ]);
-    const claims = [...events];
+    const published = [...events];
 
     await runSchedulerTick();
     expect(recreate).toHaveBeenCalledTimes(2);
-    expect(events).toEqual(claims);
+    expect(events).toEqual(published);
   });
 });
 

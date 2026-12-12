@@ -18,7 +18,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ModelConfiguration } from "@providers/model";
 import { applySessionEvent, createInitialSessionState } from "./model/reducer";
 import { joinPreviousMessages } from "./model/transcriptPages";
-import type { Session, SessionEvent, SessionLaunch, SessionState, UserMessage } from "./model";
+import type { ComposerMessage } from "@/shared/composers/useComposerDraft";
+import type { Session, SessionEvent, SessionLaunch, SessionState } from "./model";
 import { isLiveActivity } from "./model/activity";
 import { repairFailedDraft } from "./cache";
 import { sessionMutations } from "./mutations";
@@ -29,8 +30,8 @@ import { generateUUID } from "@/shared/utils";
 import { applyWorkspaceEvent } from "@workspace/sync";
 
 interface SessionConfig {
-  /** A passive pane never acknowledges completion or clears an existing unread state. */
-  mode?: "active" | "passive";
+  /** Whether viewing the session acknowledges its completion and clears its unread state. */
+  acknowledge?: boolean;
   /** Whether the owning pane is currently presented by its workspace host. */
   isVisible?: boolean;
   /** Browser default, used when no model has been projected for the session.
@@ -50,7 +51,7 @@ type UnsentTurn = { clientId: string; state: SessionState; isDraft: boolean };
 export function useSession(
   sessionId: string,
   {
-    mode = "active",
+    acknowledge = true,
     isVisible: paneIsVisible = true,
     defaultModel,
     directory: sessionDirectory,
@@ -153,10 +154,7 @@ export function useSession(
     },
   });
 
-  const sendMessage = async (
-    input: Pick<UserMessage, "content" | "attachments">,
-    { immediate }: { immediate?: true } = {},
-  ) => {
+  const sendMessage = async (input: ComposerMessage, { immediate }: { immediate?: true } = {}) => {
     if (!input.content.trim() && !input.attachments?.length) return;
     const clientId = generateUUID();
     const now = new Date();
@@ -223,11 +221,12 @@ export function useSession(
   // Opening a finished run acknowledges it once the detail has loaded.
   const isUnread = activityStatus === "unread";
   useEffect(() => {
-    if (mode !== "passive" && isVisible && isUnread && hasLoadedSessionState) markRead();
-  }, [hasLoadedSessionState, isUnread, isVisible, markRead, mode]);
+    if (acknowledge && isVisible && isUnread && hasLoadedSessionState) markRead();
+  }, [acknowledge, hasLoadedSessionState, isUnread, isVisible, markRead]);
 
   return {
     ...state,
+    activityStatus,
     isStreaming,
     hasLoadedSessionState,
     error,

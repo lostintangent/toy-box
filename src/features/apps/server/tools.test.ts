@@ -17,7 +17,6 @@ test("app-owned state tools read and update only their owning app", async () => 
     opens: [],
     revision: "definition-a",
     state: { schema: { type: "object" }, default: {} },
-    tsx: "export default function App() { return null; }",
   });
   onTestFinished(() => getDefinition.mockRestore());
   const apps = new AppDatabase(await openTestDatabase());

@@ -62,6 +62,7 @@ export async function getServer() {
     id: serverId,
     name: serverName || computerName,
     accentColor,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     version,
     installedVersion,
     peers,
@@ -89,12 +90,10 @@ export async function getInstalledVersion() {
 }
 
 /** Installs the newest release with the package manager that owns this install. Concurrent calls share one run. */
-export async function updateServer() {
-  store.updating ??= install().finally(() => {
+export function updateServer(): Promise<void> {
+  return (store.updating ??= install().finally(() => {
     store.updating = undefined;
-  });
-  await store.updating;
-  return getServer();
+  }));
 }
 
 async function install() {

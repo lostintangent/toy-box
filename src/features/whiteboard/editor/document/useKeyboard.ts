@@ -11,8 +11,6 @@ import { useKeyHold } from "@tanstack/react-hotkeys";
 import { useSelector } from "@tanstack/react-store";
 import type { EditorStore } from "../../store";
 
-type KeyboardFocus = "editor" | "control" | "text" | "outside";
-
 /** Owns keyboard focus, held-key state, and editor command bindings. */
 export function useKeyboard({
   store,
@@ -31,9 +29,10 @@ export function useKeyboard({
 }) {
   const readOnly = useSelector(store, (state) => state.readOnly);
   const spaceHeld = useKeyHold("Space");
-  const [focus, setFocus] = useState<KeyboardFocus>("outside");
+  // Space pans only while the editor itself has focus, not a control, text entry or the page.
+  const [ownsSpace, setOwnsSpace] = useState(false);
   const wasSpacePressedRef = useRef(false);
-  const spacePressed = spaceHeld && focus === "editor" && !readOnly;
+  const spacePressed = spaceHeld && ownsSpace && !readOnly;
   const finishHeldGesture = useEffectEvent(finishSpaceGesture);
 
   useEffect(() => {
@@ -43,19 +42,13 @@ export function useKeyboard({
 
   function handleFocus(event: FocusEvent<HTMLDivElement>) {
     const path = event.nativeEvent.composedPath();
-    setFocus(
-      path.some(isTextEntryTarget)
-        ? "text"
-        : path.some(isEditorControlTarget)
-          ? "control"
-          : "editor",
-    );
+    setOwnsSpace(!path.some(isTextEntryTarget) && !path.some(isEditorControlTarget));
   }
 
   function handleBlur(event: FocusEvent<HTMLDivElement>) {
     const nextTarget = event.relatedTarget;
     if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
-      setFocus("outside");
+      setOwnsSpace(false);
     }
   }
 

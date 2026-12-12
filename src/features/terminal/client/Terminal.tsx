@@ -1,16 +1,21 @@
-import { use, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 import { TerminalClient, TerminalTheme, TerminalView } from "thrush";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
 import { getOrCreateClientId } from "@workspace/model/config/clientId";
 import { usePreferredColorScheme } from "@/shared/hooks/usePreferredColorScheme";
-import { TerminalContext } from "./TerminalShell";
 
 /**
  * The pane that shows this tab's shell. Each mount opens a client on the tab's ID, which resumes the
  * shell the server kept, and unmounting lets go of it.
  */
-export function Terminal() {
-  const { viewRef, onClose } = use(TerminalContext);
+export function Terminal({
+  viewRef,
+  onClose,
+}: {
+  /** Holds the view while it's shown, for the controls around the pane. */
+  viewRef: RefObject<TerminalView | null>;
+  onClose?: () => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const handleClose = useEffectEvent(() => onClose?.());
 

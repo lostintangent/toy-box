@@ -46,7 +46,9 @@ describe("browser server settings", () => {
   test("requests the host and stores the normalized server", async () => {
     const calls = installBrowser();
 
-    await expect(saveServerSetting("https://example.com/toy-box/")).resolves.toMatchObject({
+    await expect(
+      saveServerSetting(parseServerSetting("https://example.com/toy-box/")),
+    ).resolves.toMatchObject({
       serverUrl: "https://example.com/toy-box",
       inboxEndpoint: "https://example.com/toy-box/api/v1/inbox",
     });
@@ -57,14 +59,14 @@ describe("browser server settings", () => {
   test("releases the previous optional host after changing servers", async () => {
     const calls = installBrowser({ storedServerUrl: "https://old.example.com:4100" });
 
-    await saveServerSetting("https://new.example.com:4100");
+    await saveServerSetting(parseServerSetting("https://new.example.com:4100"));
     expect(calls.removed).toEqual({ origins: ["https://old.example.com/*"] });
   });
 
   test("keeps the current setting when host access is denied", async () => {
     const calls = installBrowser({ permissionGranted: false });
 
-    await expect(saveServerSetting("https://example.com")).rejects.toThrow(
+    await expect(saveServerSetting(parseServerSetting("https://example.com"))).rejects.toThrow(
       "Allow access to this server",
     );
     expect(calls.stored).toBeUndefined();

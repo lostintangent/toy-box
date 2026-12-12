@@ -1,71 +1,35 @@
 import { describe, expect, onTestFinished, test } from "bun:test";
 import { getOrCreateClientId } from "./clientId";
 
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>();
+/** A tab's sessionStorage, as far as the client ID uses it. */
+type TabStorage = Pick<Storage, "getItem" | "setItem">;
 
-  get length() {
-    return this.store.size;
-  }
-
-  clear() {
-    this.store.clear();
-  }
-
-  getItem(key: string) {
-    return this.store.get(key) ?? null;
-  }
-
-  key(index: number) {
-    if (index < 0 || index >= this.store.size) return null;
-    return Array.from(this.store.keys())[index] ?? null;
-  }
-
-  removeItem(key: string) {
-    this.store.delete(key);
-  }
-
-  setItem(key: string, value: string) {
-    this.store.set(key, value);
-  }
+function memoryStorage(): TabStorage {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => items.set(key, value),
+  };
 }
 
-function installWindow(sessionStorage: Storage | null) {
-  const target = globalThis as typeof globalThis & { window?: { sessionStorage: Storage } };
-  const originalDescriptor = Object.getOwnPropertyDescriptor(target, "window");
-
-  if (sessionStorage) {
-    Object.defineProperty(target, "window", {
-      value: { sessionStorage },
-      configurable: true,
-      writable: true,
-    });
-  } else {
-    Object.defineProperty(target, "window", {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
-  }
-
+function installWindow(sessionStorage: TabStorage | null) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const window = sessionStorage ? { sessionStorage } : undefined;
+  Object.defineProperty(globalThis, "window", {
+    value: window,
+    configurable: true,
+    writable: true,
+  });
   onTestFinished(() => {
-    if (originalDescriptor) {
-      Object.defineProperty(target, "window", originalDescriptor);
-      return;
-    }
-
-    Object.defineProperty(target, "window", {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else delete (globalThis as { window?: unknown }).window;
   });
 }
 
 describe("getOrCreateClientId", () => {
   describe("common scenarios", () => {
     test("reuses the same id for repeated calls in one tab session", () => {
-      const storage = new MemoryStorage();
+      const storage = memoryStorage();
       installWindow(storage);
 
       const firstId = getOrCreateClientId();
@@ -78,8 +42,8 @@ describe("getOrCreateClientId", () => {
 
   describe("multi-tab scenarios", () => {
     test("isolates IDs across independent tab sessionStorage instances", () => {
-      const tabAStorage = new MemoryStorage();
-      const tabBStorage = new MemoryStorage();
+      const tabAStorage = memoryStorage();
+      const tabBStorage = memoryStorage();
 
       installWindow(tabAStorage);
       const tabAId = getOrCreateClientId();

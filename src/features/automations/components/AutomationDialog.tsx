@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
@@ -6,9 +6,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 import { Textarea } from "@/shared/ui/textarea";
-import { cronSchema } from "@/shared/cron";
 import { SessionLocationPicker } from "@sessions/components/location/SessionLocationPicker";
-import { normalizeModelConfiguration, type Model, type ModelConfiguration } from "@providers/model";
+import { normalizeModelConfiguration, type ModelConfiguration } from "@providers/model";
 import { ModelConfigurationPicker } from "@providers/components/ModelPicker";
 import { useModels } from "@providers/useModels";
 import { automationMutations } from "../mutations";
@@ -16,6 +15,7 @@ import {
   type Automation,
   type AutomationOptions,
   type ScheduleDraft,
+  automationOptionsSchema,
   cronToSchedule,
   scheduleToCron,
 } from "../model";
@@ -36,13 +36,29 @@ export function AutomationDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { models, defaultModel } = useModels();
-  const saveMutation = useMutation(
-    automation ? automationMutations.update(automation.id) : automationMutations.create(),
-  );
-  const [form, setForm] = useState(() => createAutomationForm(automation, models, defaultModel));
-  const selectedModel = form.model ?? (automation ? null : defaultModel);
+  const saveMutation = useMutation(automationMutations.save(automation?.id));
+  const [form, setForm] = useState<AutomationForm>(() => ({
+    title: automation?.title ?? "",
+    prompt: automation?.prompt ?? "",
+    // A saved model always survives; a new one takes the default once models load.
+    model: automation ? normalizeModelConfiguration(models, automation.model) : defaultModel,
+    schedule: cronToSchedule(automation?.cron ?? "0 9 * * *"),
+    cwd: automation?.cwd,
+  }));
+  const selectedModel = form.model ?? defaultModel;
   const cron = scheduleToCron(form.schedule);
-  const cronError = getCronValidationError(cron);
+  const options = automationOptionsSchema.safeParse({
+    title: form.title,
+    prompt: form.prompt,
+    model: selectedModel,
+    cron,
+    cwd: form.cwd?.trim() || undefined,
+  });
+  const cronError = options.error?.issues.some((issue) => issue.path[0] === "cron")
+    ? cron.trim()
+      ? "Enter a valid 5-field cron expression."
+      : "Cron is required."
+    : null;
 
   function updateForm(patch: Partial<AutomationForm>) {
     setForm((current) => ({ ...current, ...patch }));
@@ -50,19 +66,8 @@ export function AutomationDialog({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (cronError) return;
-    if (!selectedModel) return;
-
-    saveMutation.mutate(
-      {
-        title: form.title.trim(),
-        prompt: form.prompt.trim(),
-        model: selectedModel,
-        cron: cron.trim(),
-        cwd: form.cwd?.trim() || undefined,
-      },
-      { onSuccess: () => onOpenChange(false) },
-    );
+    if (!options.success) return;
+    saveMutation.mutate(options.data, { onSuccess: () => onOpenChange(false) });
   }
 
   return (
@@ -74,25 +79,19 @@ export function AutomationDialog({
           </DialogHeader>
           <div className="space-y-3">
             <AutomationField label="Title">
-              {(id) => (
-                <Input
-                  id={id}
-                  value={form.title}
-                  onChange={(event) => updateForm({ title: event.target.value })}
-                  placeholder="Automation title"
-                />
-              )}
+              <Input
+                value={form.title}
+                onChange={(event) => updateForm({ title: event.target.value })}
+                placeholder="Automation title"
+              />
             </AutomationField>
             <AutomationField label="Prompt">
-              {(id) => (
-                <Textarea
-                  id={id}
-                  value={form.prompt}
-                  onChange={(event) => updateForm({ prompt: event.target.value })}
-                  className="min-h-24 max-h-48 overflow-y-auto"
-                  placeholder="Summarize the repo status and open risks."
-                />
-              )}
+              <Textarea
+                value={form.prompt}
+                onChange={(event) => updateForm({ prompt: event.target.value })}
+                className="min-h-24 max-h-48 overflow-y-auto"
+                placeholder="Summarize the repo status and open risks."
+              />
             </AutomationField>
             <div className="space-y-1">
               <p className="text-sm font-medium">Model</p>
@@ -119,16 +118,7 @@ export function AutomationDialog({
             <p className="text-sm text-destructive">{saveMutation.error.message}</p>
           )}
           <DialogFooter>
-            <Button
-              type="submit"
-              disabled={
-                saveMutation.isPending ||
-                form.title.trim().length === 0 ||
-                form.prompt.trim().length === 0 ||
-                !selectedModel ||
-                !!cronError
-              }
-            >
+            <Button type="submit" disabled={saveMutation.isPending || !options.success}>
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {automation ? "Save" : "Create"}
             </Button>
@@ -139,46 +129,12 @@ export function AutomationDialog({
   );
 }
 
-function createAutomationForm(
-  automation: Automation | undefined,
-  models: Model[],
-  defaultModel: ModelConfiguration | null,
-): AutomationForm {
-  if (automation) {
-    return {
-      title: automation.title,
-      prompt: automation.prompt,
-      model: normalizeModelConfiguration(models, automation.model),
-      schedule: cronToSchedule(automation.cron),
-      cwd: automation.cwd,
-    };
-  }
-
-  return {
-    title: "",
-    prompt: "",
-    model: defaultModel,
-    schedule: cronToSchedule("0 9 * * *"),
-    cwd: undefined,
-  };
-}
-
-function AutomationField({
-  label,
-  children,
-}: {
-  label: string;
-  children: (id: string) => ReactNode;
-}) {
-  const id = useId();
-
+function AutomationField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium" htmlFor={id}>
-        {label}
-      </label>
-      {children(id)}
-    </div>
+    <label className="block space-y-1">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+    </label>
   );
 }
 
@@ -211,11 +167,4 @@ function AutomationDirectoryPicker({
       </div>
     </div>
   );
-}
-
-function getCronValidationError(cron: string): string | null {
-  const value = cron.trim();
-  if (value.length === 0) return "Cron is required.";
-
-  return cronSchema.safeParse(value).success ? null : "Enter a valid 5-field cron expression.";
 }

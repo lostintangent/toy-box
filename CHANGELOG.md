@@ -1,3 +1,7 @@
+## 📅 v0.4.16 (12/12/26)
+
+- Channel leads can now create new channels, across any of your servers
+
 ## 📅 v0.4.15 (12/09/26)
 
 - The terminal now lets programs copy to your clipboard (e.g. yanking in Neovim, including through tmux), and displays images that use the kitty graphics protocol.

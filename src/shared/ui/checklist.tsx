@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, CircleSlash } from "lucide-react";
 import { Badge } from "@/shared/ui/badge";
-import { DoneIndicator } from "@/shared/ui/done-indicator";
+import { DoneIndicator, drawDoneIndicator } from "@/shared/ui/done-indicator";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { cn } from "@/shared/utils";
 
@@ -30,6 +30,21 @@ export function Checklist({
   emptyMessage?: string;
 }) {
   const visibleItems = filter === "inProgress" ? items.filter(hasInProgress) : items;
+  const list = useRef<HTMLUListElement>(null);
+  // The row itself can remount when its last running child finishes.
+  const previous = useRef<{ filter: ChecklistFilter; running: Set<string> }>(null);
+  useLayoutEffect(() => {
+    const wasRunning = previous.current?.filter === filter ? previous.current.running : null;
+    const running = new Set<string>();
+    for (const [index, { id, status }] of visibleItems.entries()) {
+      if (status === "in_progress") running.add(id);
+      if (status !== "done" || !wasRunning?.has(id)) continue;
+      const row = list.current?.children[index];
+      if (row) drawDoneIndicator(row);
+    }
+    previous.current = { filter, running };
+  }, [visibleItems, filter]);
+
   if (visibleItems.length === 0) {
     return emptyMessage ? (
       <p className={cn("text-muted-foreground italic", className)}>{emptyMessage}</p>
@@ -37,7 +52,7 @@ export function Checklist({
   }
 
   return (
-    <ul className={cn("space-y-2", className)}>
+    <ul ref={list} className={cn("space-y-2", className)}>
       {visibleItems.map((item) => (
         // Reapply the disclosure rule when running work starts or stops beneath, or the filter changes.
         <ChecklistRow

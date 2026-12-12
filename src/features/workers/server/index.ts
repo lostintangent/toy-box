@@ -6,11 +6,16 @@ import { getActiveWorker } from "./registry";
 export { deleteWorker, deleteWorkersForApp, deleteWorkersForSession } from "./cleanup";
 export { spawnWorker } from "./supervisor";
 
-/** List retained Workers, optionally only for one owner. */
+/** List retained Workers of one kind or owner. */
 export async function listWorkers<Type extends Worker["type"]>(
-  scope?: Type | Extract<WorkerOwner, { type: Type }>,
+  scope: Type | Extract<WorkerOwner, { type: Type }>,
 ): Promise<Extract<Worker, { type: Type }>[]> {
   return new WorkerDatabase(await getStateDatabase()).list(scope);
+}
+
+/** Each retained Worker's Session and the Session that directly parents it. */
+export async function listWorkerParents() {
+  return new WorkerDatabase(await getStateDatabase()).listParents();
 }
 
 /** Resolve a retained Worker, optionally only for one owner. */

@@ -61,12 +61,12 @@ export function subscribeToChannel(
 
   async function establish() {
     if (afterRevision !== undefined) {
-      const roster = await new ChannelDatabase(await getStateDatabase()).getRoster(channelId);
+      const revision = await new ChannelDatabase(await getStateDatabase()).getRevision(channelId);
       if (stopped) return;
-      if (!roster) return deleted();
-      const replay = replayChannelEvents(channelId, afterRevision, roster.revision);
+      if (revision === undefined) return deleted();
+      const replay = replayChannelEvents(channelId, afterRevision, revision);
       if (replay) {
-        subscribeAfter(roster.revision);
+        subscribeAfter(revision);
         for (const event of replay) send(event);
         return send({ type: "resumed" });
       }
@@ -137,7 +137,8 @@ export async function subscribeToChannelCatalog(
         agents.delete(event.agentId);
         return forward(event);
       default:
-        if (event.type.startsWith("session.")) publishWorking();
+        // Only a channel agent's session can change who is working.
+        if ("sessionId" in event && agents.has(event.sessionId)) publishWorking();
     }
   }
 

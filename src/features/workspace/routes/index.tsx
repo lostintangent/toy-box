@@ -1,7 +1,7 @@
-import { createFileRoute, useNavigate, useRouterState, ClientOnly } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createIsomorphicFn } from "@tanstack/react-start";
-import { useState, useEffect, useDeferredValue, lazy, Suspense, type ReactNode } from "react";
+import { useState, useEffect, useDeferredValue, type ReactNode } from "react";
 import { useSessions } from "@sessions/useSessions";
 import { useHyperSession } from "@workspace/hooks/layout/useHyperSession";
 import { useWarmSessionSnapshots } from "@sessions/useWarmSessionSnapshots";
@@ -38,11 +38,6 @@ import { useHasModels } from "@providers/useModels";
 import { channelQueries } from "@channels/queries";
 import { automationQueries } from "@automations/queries";
 import { appQueries } from "@apps/queries";
-const Terminal = lazy(() =>
-  import("@terminal/client/Terminal").then((m) => ({
-    default: m.Terminal,
-  })),
-);
 
 export const Route = createFileRoute("/")({
   // Each root pane kind declares its URL key, so the workspace URL is just the panes it opens.
@@ -202,7 +197,6 @@ function WorkspacePage() {
   // The setting can outlive a session deleted outside Toy Box.
   const hyperSessionId = sessions.find(({ id }) => id === storedHyperSessionId)?.id;
   const hyper = useHyperSession({ hyperSessionId, createSession, openRoot });
-  const hyperSession = hyper.state;
   const { getOrCreateSessionId: getOrCreateHyperSessionId, toggle: toggleHyperSession } = hyper;
 
   // The hyper session has no floating deck on mobile; opening it there means
@@ -220,7 +214,7 @@ function WorkspacePage() {
   // session is open when it's the one in view. The sidebar dot is its inverse.
   const isHyperOpen = isMobileLayout
     ? hyperSessionId !== undefined && primarySelectedSessionId === hyperSessionId
-    : hyper.isOpen;
+    : hyper.deck !== null;
 
   function handleAppOpenInHyper(appId: string) {
     if (isMobileLayout) selectRoot(createAppPane(appId));
@@ -253,20 +247,6 @@ function WorkspacePage() {
   }
 
   const isMobileWorkspaceVisible = hasWorkspaceRoot || isSidebarCollapsed;
-  const terminalBodySkeleton = (
-    <div className="relative flex-1 min-h-0 p-2 pb-0">
-      <div className="h-5 w-72 max-w-full rounded-md bg-foreground/5 animate-pulse" />
-    </div>
-  );
-
-  const terminalBody = (
-    <ClientOnly fallback={terminalBodySkeleton}>
-      <Suspense fallback={terminalBodySkeleton}>
-        <Terminal />
-      </Suspense>
-    </ClientOnly>
-  );
-
   // Shared sidebar props for both mobile and desktop.
   const sidebarProps = {
     query,
@@ -283,29 +263,22 @@ function WorkspacePage() {
     sidebar: sidebarProps,
     workspace: {
       visible: isMobileWorkspaceVisible,
-      panes: visiblePanes,
-      primaryPaneId: rootPanes[0].id,
       onBack: handleMobileWorkspaceBack,
       resolvePaneClose,
     },
-    terminal: isMobileLayout ? terminalBody : terminalBodySkeleton,
   } satisfies WorkspaceLayoutProps["mobile"];
 
   const desktopLayoutProps = {
     sidebar: sidebarProps,
-    workspace: { panes: visiblePanes, resolvePaneClose },
-    terminal: !isMobileLayout ? terminalBody : terminalBodySkeleton,
-    hyper:
-      hyperSession && hyper.isOpen
-        ? {
-            state: hyperSession,
-            onRemove: hyper.removeSurface,
-            onMinimize: hyper.toggle,
-            onPromote: hyper.promote,
-            onOpenApp: hyper.openApp,
-            onCloseApp: hyper.closeApp,
-          }
-        : null,
+    workspace: { resolvePaneClose },
+    hyper: hyper.deck && {
+      state: hyper.deck,
+      onRemove: hyper.removeSurface,
+      onMinimize: hyper.toggle,
+      onPromote: hyper.promote,
+      onOpenApp: hyper.openApp,
+      onCloseApp: hyper.closeApp,
+    },
   } satisfies WorkspaceLayoutProps["desktop"];
 
   return (

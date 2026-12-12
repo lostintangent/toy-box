@@ -11,9 +11,8 @@ import type { WorkspacePane } from "@workspace/model/panes";
 import { paneKinds } from "../kinds";
 import { WorkspacePaneView } from "../WorkspacePaneView";
 
+/** Pages through its surface's panes, one at a time. */
 export type WorkspacePagerProps = {
-  panes: WorkspacePane[];
-  primaryPaneId: string;
   onBack?: () => void;
   resolvePaneClose?: (pane: WorkspacePane) => (() => void) | undefined;
   /**
@@ -25,14 +24,9 @@ export type WorkspacePagerProps = {
   toolbarSlot?: HTMLElement | null;
 };
 
-export function WorkspacePager({
-  panes,
-  primaryPaneId,
-  onBack,
-  resolvePaneClose,
-  toolbarSlot,
-}: WorkspacePagerProps) {
-  const [focusedPaneId, setFocusedPaneId] = useAtom(useWorkspaceSurface().focusedPaneAtom);
+export function WorkspacePager({ onBack, resolvePaneClose, toolbarSlot }: WorkspacePagerProps) {
+  const { panes, focusedPaneAtom } = useWorkspaceSurface();
+  const [focusedPaneId, setFocusedPaneId] = useAtom(focusedPaneAtom);
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const [statusSlot, setStatusSlot] = useState<HTMLDivElement | null>(null);
   const [initialPaneIds] = useState<ReadonlySet<string>>(
@@ -40,18 +34,21 @@ export function WorkspacePager({
   );
 
   // The focused pane is the active page when it's one of ours; otherwise fall
-  // back to the primary root pane. Focus clears centrally when its pane departs
-  // (see WorkspaceSurfaceProvider), so a fresh selection lands on its own pane.
-  const primaryPane = panes.find((pane) => pane.id === primaryPaneId) ?? panes[0];
+  // back to the first, which is the first root unless focus displaced it. Focus
+  // clears centrally when its pane departs (see WorkspaceSurfaceProvider), so a
+  // fresh selection lands on its own pane.
+  const primaryPane = panes[0];
   const activePane =
     (focusedPaneId === null ? undefined : panes.find((pane) => pane.id === focusedPaneId)) ??
     primaryPane;
-  const activePaneId = activePane?.id ?? primaryPaneId;
+  const activePaneId = activePane?.id;
   const closeActivePane =
-    activePane && activePane.id !== primaryPane?.id ? resolvePaneClose?.(activePane) : undefined;
+    activePane && activePane !== primaryPane ? resolvePaneClose?.(activePane) : undefined;
 
   // The pager's toolbar: an optional mobile back button, the dot strip, and
   // slots the active pane fills with transient status and persistent actions.
+  // On a phone the dots center between the two, and the actions shrink first when there's no
+  // room. Wider hosts center them on the whole bar.
   // Interactive groups stop pointer-down so a host title-bar drag (the hyper
   // window) can't start on them.
   function stopDrag(event: ReactPointerEvent) {
@@ -68,11 +65,11 @@ export function WorkspacePager({
           className="shrink-0 gap-2 md:hidden"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Sessions
+          {panes.length > 1 ? "Back" : "Back to Sessions"}
         </Button>
       )}
       {panes.length > 1 && (
-        <div className="pointer-events-none absolute inset-x-0 flex justify-center">
+        <div className="flex flex-1 justify-center md:pointer-events-none md:absolute md:inset-x-0">
           <PagerDots
             panes={panes}
             activePaneId={activePaneId}
@@ -141,8 +138,8 @@ export function WorkspacePager({
 }
 
 interface PagerDotsProps {
-  panes: WorkspacePane[];
-  activePaneId: string;
+  panes: readonly WorkspacePane[];
+  activePaneId?: string;
   initialPaneIds: ReadonlySet<string>;
   onDotPress: (paneId: string) => void;
   onPointerDown?: (event: ReactPointerEvent) => void;
@@ -157,7 +154,7 @@ function PagerDots({
 }: PagerDotsProps) {
   return (
     <div
-      className="pointer-events-auto flex items-center justify-center gap-1 rounded-full bg-muted/60 px-1.5 py-1 md:px-1 md:py-0.5"
+      className="flex items-center justify-center gap-1 rounded-full bg-muted/60 px-1.5 py-1 md:pointer-events-auto md:px-1 md:py-0.5"
       onPointerDown={onPointerDown}
     >
       {panes.map((pane) => (

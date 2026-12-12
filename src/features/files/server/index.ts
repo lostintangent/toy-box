@@ -175,13 +175,13 @@ export async function searchFiles({ directory, query }: SearchFilesInput): Promi
 
 /** Relative file paths, honoring Git ignores inside a repository. */
 async function listFiles(root: string): Promise<string[]> {
-  const git = Bun.spawn(["git", "ls-files", "--cached", "--others", "--exclude-standard"], {
+  const git = Bun.spawn(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     cwd: root,
     stdout: "pipe",
     stderr: "ignore",
   });
   const [output, exitCode] = await Promise.all([new Response(git.stdout).text(), git.exited]);
-  if (exitCode === 0) return output.split("\n").filter(Boolean);
+  if (exitCode === 0) return output.split("\0").filter(Boolean);
 
   const paths: string[] = [];
   for await (const path of new Bun.Glob("**/*").scan({ cwd: root, onlyFiles: true })) {

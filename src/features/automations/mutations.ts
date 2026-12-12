@@ -9,15 +9,13 @@ import { optimisticMutation } from "@workspace/sync";
 import type { AutomationOptions } from "./model";
 
 export const automationMutations = {
-  create: () =>
-    mutationOptions({
-      mutationFn: (input: AutomationOptions) => createAutomation({ data: input }),
-    }),
-
-  update: (automationId: string) =>
+  /** Updates the automation with this ID, or creates one without it. */
+  save: (automationId?: string) =>
     mutationOptions({
       mutationFn: (input: AutomationOptions) =>
-        updateAutomation({ data: { automationId, ...input } }),
+        automationId
+          ? updateAutomation({ data: { automationId, ...input } })
+          : createAutomation({ data: input }),
     }),
 
   delete: (automationId: string) =>

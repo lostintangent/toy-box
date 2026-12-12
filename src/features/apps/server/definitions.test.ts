@@ -83,29 +83,26 @@ describe("app definition registry", () => {
       color: "#f59e0b",
       revision: expect.any(String),
     });
-    const current = await registry.get("release-board");
-    expect(current).toMatchObject({
-      tsx: expect.stringContaining("function ReleaseBoard"),
-    });
-    expect(current?.revision).toBe(revision);
+    expect(await registry.get("release-board")).toEqual(registered);
     const firstBundle = await registry.getBundle("release-board", revision);
+    expect(firstBundle.code).toContain("Ready");
     expect(await registry.getBundle("release-board", revision)).toBe(firstBundle);
   });
 
-  test("lists definitions by title rather than filesystem id", async () => {
+  test("lists definitions by title, then id, regardless of installation order", async () => {
     const { registry, root } = await createRegistry();
+    const tsx = "export default function App() { return null; }";
     await Promise.all([
-      writeDefinition(root, "first-id", {
-        title: "Zulu",
-        tsx: "export default function App() { return null; }",
-      }),
-      writeDefinition(root, "second-id", {
-        title: "Alpha",
-        tsx: "export default function App() { return null; }",
-      }),
+      writeDefinition(root, "first-id", { title: "Zulu", tsx }),
+      writeDefinition(root, "second-id", { title: "Alpha", tsx }),
     ]);
+    await installDefinition(registry, "another-id", { manifest: manifest({ title: "Zulu" }), tsx });
 
-    expect((await registry.list()).map(({ title }) => title)).toEqual(["Alpha", "Zulu"]);
+    expect((await registry.list()).map(({ id }) => id)).toEqual([
+      "second-id",
+      "another-id",
+      "first-id",
+    ]);
   });
 
   test("installs and uninstalls one validated definition directory", async () => {
@@ -179,18 +176,16 @@ describe("app definition registry", () => {
       "utf-8",
     );
 
-    expect(await registry.get("dashboard")).toMatchObject({
-      revision: first.revision,
-      tsx: expect.stringContaining("First"),
-    });
+    expect(await registry.get("dashboard")).toEqual(first);
+    expect((await registry.getBundle("dashboard", first.revision)).code).toContain("First");
 
     const second = await registry.register("dashboard");
     expect(second.revision).not.toBe(first.revision);
     expect(await registry.get("dashboard")).toMatchObject({
       revision: second.revision,
       state: NULL_STATE,
-      tsx: expect.stringContaining("Second"),
     });
+    expect((await registry.getBundle("dashboard", second.revision)).code).toContain("Second");
   });
 
   test("keeps the last valid source and bundle active when registration fails", async () => {
@@ -202,7 +197,7 @@ describe("app definition registry", () => {
 
     await writeFile(join(root, "dashboard", "app.tsx"), "export default 42;", "utf-8");
     await expect(registry.register("dashboard")).rejects.toThrow();
-    expect(await registry.get("dashboard")).toMatchObject({ revision: registered.revision, tsx });
+    expect(await registry.get("dashboard")).toEqual(registered);
     expect(await registry.getBundle("dashboard", registered.revision)).toBe(bundle);
   });
 
@@ -235,6 +230,33 @@ describe("app definition registry", () => {
 
     expect(second).toBe(first);
     expect(await registry.getBundle("dashboard", definition!.revision)).toBe(first);
+  });
+
+  test("shares one compilation between registration and a concurrent lazy load", async () => {
+    const { registry, root } = await createRegistry();
+    await writeDefinition(root, "dashboard", {
+      tsx: "export default function App() { return <main>Ready</main>; }",
+    });
+    const { revision } = (await registry.get("dashboard"))!;
+    const compiler = await import("./compiler");
+    const { compileAppDefinition } = compiler;
+    const compiling = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const compile = spyOn(compiler, "compileAppDefinition").mockImplementation(async (source) => {
+      compiling.resolve();
+      await release.promise;
+      return compileAppDefinition(source);
+    });
+    onTestFinished(() => compile.mockRestore());
+
+    const registering = registry.register("dashboard");
+    await compiling.promise;
+    const loading = registry.getBundle("dashboard", revision);
+    release.resolve();
+    await registering;
+
+    expect(await loading).toBe(await registry.getBundle("dashboard", revision));
+    expect(compile).toHaveBeenCalledTimes(1);
   });
 
   test("retries a failed lazy bundle load without changing the definition", async () => {

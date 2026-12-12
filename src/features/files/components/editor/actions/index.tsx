@@ -1,6 +1,5 @@
 import { Loader2 } from "lucide-react";
 import type { PaneVariant } from "@/shared/panes/PaneSlots";
-import { PANE_OVERLAY_BUTTON_CLASS, PANE_OVERLAY_ICON_CLASS } from "@/shared/panes/paneControls";
 import type { WorkspaceFileMode } from "../../../model";
 import { EditorModeMenu } from "./EditorModeMenu";
 
@@ -18,7 +17,6 @@ export function EditorActions({
   onModeChange: (mode: WorkspaceFileMode) => void;
   variant: PaneVariant;
 }) {
-  const isNormal = variant === "normal";
   return (
     <>
       {isSaving && (
@@ -31,15 +29,7 @@ export function EditorActions({
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
         </div>
       )}
-      {editable && (
-        <EditorModeMenu
-          mode={mode}
-          onModeChange={onModeChange}
-          showLabel={!isNormal}
-          className={isNormal ? PANE_OVERLAY_BUTTON_CLASS : undefined}
-          iconClassName={isNormal ? PANE_OVERLAY_ICON_CLASS : undefined}
-        />
-      )}
+      {editable && <EditorModeMenu mode={mode} onModeChange={onModeChange} variant={variant} />}
     </>
   );
 }

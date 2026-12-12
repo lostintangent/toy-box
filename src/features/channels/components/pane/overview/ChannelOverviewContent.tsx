@@ -42,7 +42,7 @@ import { CollapsibleSection } from "@/shared/ui/section-heading";
 import { RelativeTime } from "@/shared/ui/relative-time";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { ShowMore, useShowMore } from "@/shared/ui/show-more";
-import { nextCronOccurrence } from "@/shared/cron";
+import { cronSummary } from "@/shared/cron";
 import { useMinuteClock } from "@/shared/hooks/useMinuteClock";
 import { cn } from "@/shared/utils";
 import { useChannelPane } from "../ChannelPaneContext";
@@ -255,12 +255,11 @@ export function ChannelOverviewContent({
   );
 }
 
-/** A routine's title and next run, expanding to its prompt. Only the lead adds or changes one;
+/** A routine's title and schedule, expanding to its prompt. Only the lead adds or changes one;
  *  you can run or delete it. */
 function RoutineItem({ channelId, routine }: { channelId: string; routine: ChannelRoutine }) {
   const { mutate: runRoutine } = useMutation(channelMutations.runRoutine(channelId));
   const { mutate: deleteRoutine } = useMutation(channelMutations.deleteRoutine(channelId));
-  const [now] = useState(() => new Date());
 
   return (
     <div role="listitem" className="flex items-start gap-2 text-sm">
@@ -274,7 +273,7 @@ function RoutineItem({ channelId, routine }: { channelId: string; routine: Chann
             <span className="text-foreground/90">{routine.title}</span>
             <Badge variant="metadata" title={routine.schedule}>
               <Clock3 className="h-3 w-3 shrink-0" />
-              <RelativeTime date={nextCronOccurrence(routine.schedule, now)} />
+              {cronSummary(routine.schedule)}
             </Badge>
           </span>
         </summary>

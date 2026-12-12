@@ -110,5 +110,7 @@ export function findRecordsSection(
   document: BriefDocument,
   sectionId: string,
 ): RecordsSection | undefined {
-  return buildBriefIndex(document.sections).recordsSectionsById.get(sectionId);
+  return document.sections.find(
+    (section): section is RecordsSection => section.kind === "records" && section.id === sectionId,
+  );
 }

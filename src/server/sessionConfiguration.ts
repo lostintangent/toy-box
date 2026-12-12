@@ -28,54 +28,15 @@ import { resolveSessionType } from "@/server/managedSessions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SessionTool = Tool<any>;
-type SessionTypePolicy = {
-  instructions: readonly string[];
-  hyperLifecycle?: true;
-  title?: true;
-  layout?: true;
-  files?: true;
-  channels?: true;
-  staffChannels?: true;
-  settings?: true;
-  inbox?: true;
-  screens?: true;
-};
+/** Inbox Workers receive their own grants, so they are a role of their own here. */
+type SessionRole = SessionType | "inbox";
 
-const sessionTypePolicies: Record<SessionType, SessionTypePolicy> = {
-  standard: {
-    screens: true,
-    instructions: [STANDARD_SESSION_INSTRUCTIONS, SESSION_HISTORY_DISCOVERY_INSTRUCTIONS],
-    title: true,
-    layout: true,
-    files: true,
-    channels: true,
-    staffChannels: true,
-  },
-  hyper: {
-    screens: true,
-    instructions: [HYPER_SESSION_INSTRUCTIONS, SESSION_HISTORY_DISCOVERY_INSTRUCTIONS],
-    hyperLifecycle: true,
-    layout: true,
-    files: true,
-    channels: true,
-    staffChannels: true,
-    settings: true,
-  },
-  automation: {
-    instructions: [AUTOMATION_SESSION_INSTRUCTIONS, SESSION_HISTORY_DISCOVERY_INSTRUCTIONS],
-    channels: true,
-    settings: true,
-  },
-  worker: {
-    instructions: [SESSION_HISTORY_DISCOVERY_INSTRUCTIONS],
-  },
-};
-
-const inboxPolicy: SessionTypePolicy = {
-  instructions: [INBOX_SESSION_INSTRUCTIONS, SESSION_HISTORY_DISCOVERY_INSTRUCTIONS],
-  channels: true,
-  staffChannels: true,
-  inbox: true,
+const ROLE_INSTRUCTIONS: Record<SessionRole, string | undefined> = {
+  standard: STANDARD_SESSION_INSTRUCTIONS,
+  hyper: HYPER_SESSION_INSTRUCTIONS,
+  automation: AUTOMATION_SESSION_INSTRUCTIONS,
+  inbox: INBOX_SESSION_INSTRUCTIONS,
+  worker: undefined,
 };
 
 /** Compose feature-owned tools, instructions, and configuration lifetime over the Session runtime. */
@@ -104,38 +65,40 @@ export async function getSessionConfiguration(sessionId: string) {
     };
   }
 
-  const policy = worker?.type === "inbox" ? inboxPolicy : sessionTypePolicies[sessionType];
+  const role = worker?.type === "inbox" ? "inbox" : sessionType;
   const appId = worker?.type === "app" ? worker.appId : undefined;
   return {
     sessionType,
     configurationKey: undefined,
-    tools: getSessionTools(policy, { appId }),
-    additionalInstructions: policy.instructions.join("\n\n"),
+    tools: getSessionTools(role, appId),
+    additionalInstructions: [ROLE_INSTRUCTIONS[role], SESSION_HISTORY_DISCOVERY_INSTRUCTIONS]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }
 
-function getSessionTools(
-  policy: SessionTypePolicy,
-  { appId }: { appId?: string } = {},
-): SessionTool[] {
+/** Every role receives the ungated groups, and each gated group names the roles granted it. */
+function getSessionTools(role: SessionRole, appId: string | undefined): SessionTool[] {
+  const grant = (tools: readonly SessionTool[], ...roles: SessionRole[]) =>
+    roles.includes(role) ? tools : [];
   return [
     ...sessionHistoryTools,
-    ...(policy.screens ? screenTools : []),
+    ...grant(screenTools, "standard", "hyper"),
     ...modelTools,
-    ...(policy.hyperLifecycle ? hyperLifecycleTools : []),
+    ...grant(hyperLifecycleTools, "hyper"),
     ...workerTools,
     ...lifecycleTools,
-    ...(policy.title ? sessionTitleTools : []),
-    ...(policy.layout ? sessionLayoutTools : []),
-    ...(policy.files ? fileTools : []),
+    ...grant(sessionTitleTools, "standard"),
+    ...grant(sessionLayoutTools, "standard", "hyper"),
+    ...grant(fileTools, "standard", "hyper"),
     ...artifactAppTools,
     ...appLifecycleTools,
     ...coordinationTools,
     ...automationTools,
-    ...(policy.channels ? channelTools : []),
-    ...(policy.staffChannels ? [createChannelMembersTool] : []),
+    ...grant(channelTools, "standard", "hyper", "automation", "inbox"),
+    ...grant([createChannelMembersTool], "standard", "hyper", "inbox"),
     ...createAppStateTools(appId),
-    ...(policy.settings ? settingsTools : []),
-    ...(policy.inbox ? inboxTools : []),
+    ...grant(settingsTools, "hyper", "automation"),
+    ...grant(inboxTools, "inbox"),
   ];
 }

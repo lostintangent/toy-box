@@ -17,6 +17,7 @@ import type { Thread, ThreadItem, Turn, UserInput } from "./protocol";
 
 const turn: Turn = {
   id: "00000001-0001-7001-8001-000000000001",
+  clientTurnId: null,
   startedAt: 65,
   completedAt: null,
   durationMs: null,
@@ -93,13 +94,7 @@ function setup(tools: SessionConfiguration["tools"] = [], { holdCleanupResponse 
   const connection = new CodexConnection(
     rpc,
     "native",
-    {
-      directory: "/tmp",
-      allowUserQuestions: true,
-      tools,
-      instructions: "Test",
-      skillDirectories: [],
-    },
+    tools,
     { provider: "codex", name: "model-one", reasoningEffort: "low" },
     [],
   );

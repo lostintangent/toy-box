@@ -7,13 +7,12 @@ import { ToolCallMessage } from "./tools/ToolCallMessage";
 export function AssistantMessage({
   message,
   isStreaming,
-  isBusy = isStreaming,
-  isLast,
+  isAnimating,
 }: {
   message: AssistantMessageType;
   isStreaming: boolean;
-  isBusy?: boolean;
-  isLast: boolean;
+  /** Whether this is the latest text of a turn still producing text. */
+  isAnimating: boolean;
 }) {
   const toolCalls = message.toolCalls ?? [];
   if (!message.content && !toolCalls.length && !message.error) return null;
@@ -26,7 +25,7 @@ export function AssistantMessage({
           {message.content && (
             <Markdown
               mode="streaming"
-              isAnimating={isLast && isBusy}
+              isAnimating={isAnimating}
               plugins={codePlugins}
               components={transcriptLinkComponents}
               rehypePlugins={transcriptRehypePlugins}

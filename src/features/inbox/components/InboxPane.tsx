@@ -11,11 +11,11 @@ import { sessionFile } from "@files/model";
 import { createEditorPane } from "@files/model/panes";
 import { createSessionPane } from "@sessions/model/panes";
 import { sessionMutations } from "@sessions/mutations";
-import type { UserMessage } from "@sessions/model";
+import type { ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { INBOX_PANE, type InboxEntry } from "../model";
 import { inboxMutations } from "../mutations";
 import { inboxQueries } from "../queries";
-import { InkCloud, type Ink, type Traveler } from "@/shared/ink-cloud/InkCloud";
+import { ToyBots, type Ink } from "@/shared/toy-bots/ToyBots";
 import { InboxEntries } from "./InboxEntries";
 
 /** Requests leaving the composer and fanning out to their routes. */
@@ -23,8 +23,6 @@ const DISPATCH_INKS: Ink[] = [
   { color: "var(--accent)", home: { x: -36, y: 4 }, drift: { x: -56, y: -40 } },
   { color: "var(--accent)", home: { x: 36, y: 4 }, drift: { x: 56, y: -40 } },
 ];
-/** An agent carrying a request through, now and then. */
-const TRAVELER: Traveler = { color: "var(--agent-accent)", interval: 3 };
 
 /** Starts work without opening a client stream. Run dispatches an Inbox task;
  *  Send leaves an ordinary new session in the normal list. */
@@ -72,15 +70,15 @@ export function InboxPane({ onFocusPane }: { onFocusPane?: (paneId: string) => v
   }
 
   // A launch that fails returns its message to the composer.
-  function handleRun(message: Pick<UserMessage, "content" | "attachments">) {
+  function handleRun(message: ComposerMessage) {
     return dispatchTaskMutation.mutateAsync(createLaunchInput(message));
   }
 
-  function handleSend(message: Pick<UserMessage, "content" | "attachments">) {
+  function handleSend(message: ComposerMessage) {
     return createSessionMutation.mutateAsync(createLaunchInput(message));
   }
 
-  function createLaunchInput(message: Pick<UserMessage, "content" | "attachments">) {
+  function createLaunchInput(message: ComposerMessage) {
     return {
       message: { ...message, model: defaultModel ?? undefined },
       location: { directory, useWorktree },
@@ -92,10 +90,10 @@ export function InboxPane({ onFocusPane }: { onFocusPane?: (paneId: string) => v
       <div className="flex min-h-full items-start justify-center p-4 py-6 md:items-center md:p-8">
         <div className="w-full max-w-2xl space-y-10">
           <div className="space-y-4">
-            <InkCloud
+            <ToyBots
               inks={DISPATCH_INKS}
               reaction="part"
-              traveler={TRAVELER}
+              rocketColor="var(--agent-accent)"
               className="mx-auto h-32 w-80"
             />
             {hasModels && (

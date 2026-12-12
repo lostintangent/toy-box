@@ -4,10 +4,12 @@ import type { EntityGroup } from "@/shared/entityGroup";
 import { getStateDatabase } from "@/server/database";
 import { toSessionWorktree } from "./worktrees";
 
-export async function readSessions(): Promise<Session[]> {
+/** Every stored Session, or only those with these public IDs. */
+export async function readSessions(ids?: readonly string[]): Promise<Session[]> {
   const db = await getStateDatabase();
+  const where = ids ? db`WHERE session_id IN ${db(ids)}` : db``;
   return (
-    await db<SessionRow[]>`SELECT * FROM sessions LEFT JOIN worktrees USING (session_id)`
+    await db<SessionRow[]>`SELECT * FROM sessions LEFT JOIN worktrees USING (session_id) ${where}`
   ).map(sessionFromRow);
 }
 

@@ -27,7 +27,6 @@ import {
 } from "@workspace/hooks/layout/useHyperSession";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import { sessionMutations } from "@sessions/mutations";
-import { createSessionPane } from "@sessions/model/panes";
 import { useEditorAutoFocus } from "@sessions/useEditorAutoFocus";
 import { cn } from "@/shared/utils";
 
@@ -223,8 +222,6 @@ export function HyperSession({
       <div className="min-h-0 flex-1">
         <WorkspaceSurfaceProvider surface="hyper" panes={hyperPanes} onOpen={openPane}>
           <WorkspacePager
-            panes={hyperPanes}
-            primaryPaneId={createSessionPane(state.sessionId).id}
             toolbarSlot={toolbarSlot}
             resolvePaneClose={(pane) =>
               pane.kind === "app" ? () => onCloseApp(pane.appId) : undefined

@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { openTestDatabase } from "@/server/testFixtures";
 import { WorkerDatabase } from "@workers/server/database";
 import { getStateDatabase } from "@/server/database";
-import { getInboxEntry } from "./index";
+import { listInboxEntries } from "./index";
 import { inboxTools } from "./tools";
 
 async function createInboxWorker(sessionId: string) {
@@ -34,7 +34,7 @@ test("send_to_inbox attaches an existing nested file without rewriting it, and c
   expect(result).toEqual({ entryId: sessionId });
   expect(await Bun.file(path).text()).toBe("# Research");
   expect(Bun.file(path).lastModified).toBe(0);
-  expect(await getInboxEntry(sessionId)).toEqual({
+  expect(await findInboxEntry(sessionId)).toEqual({
     id: sessionId,
     createdAt: new Date(0).toISOString(),
     kind: "result",
@@ -43,7 +43,7 @@ test("send_to_inbox attaches an existing nested file without rewriting it, and c
   });
 
   await sendToInbox.handler({ message: "Updated answer" }, context);
-  expect(await getInboxEntry(sessionId)).toEqual({
+  expect(await findInboxEntry(sessionId)).toEqual({
     id: sessionId,
     createdAt: new Date(0).toISOString(),
     kind: "result",
@@ -61,9 +61,13 @@ test("send_to_inbox rejects invalid artifacts without replacing the existing res
   onTestFinished(() => deleteSessionFiles(sessionId));
   const [sendToInbox] = inboxTools;
   await sendToInbox.handler({ message: "Keep this answer" }, context);
-  const existing = await getInboxEntry(sessionId);
+  const existing = await findInboxEntry(sessionId);
   for (const artifact of ["missing.md", "reports", "../outside.md", "/etc/passwd"]) {
     await expect(sendToInbox.handler({ message: "Invalid", artifact }, context)).rejects.toThrow();
-    expect(await getInboxEntry(sessionId)).toEqual(existing);
+    expect(await findInboxEntry(sessionId)).toEqual(existing);
   }
 });
+
+async function findInboxEntry(sessionId: string) {
+  return (await listInboxEntries()).find(({ id }) => id === sessionId);
+}

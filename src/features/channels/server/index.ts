@@ -1,4 +1,4 @@
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename } from "node:path";
 import type {
   Channel,
   ChannelAgentStatus,
@@ -7,6 +7,7 @@ import type {
   ChannelMessage,
   ChannelActor,
   ChannelReaction,
+  ChannelReadDetail,
   ChannelRoutine,
   CreateChannelMemberInput,
   CreateChannelInput,
@@ -38,7 +39,7 @@ import { broadcast } from "@workspace/server/events";
 import { deleteSavedDraft } from "@workspace/server/state/drafts";
 import { deleteWorker, spawnWorker } from "@workers/server";
 import { getModelChoices } from "@providers/server";
-import { ChannelDatabase, catalogEntry, type ChannelChange } from "./database";
+import { ChannelDatabase, type ChannelChange } from "./database";
 import { deleteChannelFiles, storeChannelAttachments, storeChannelAvatar } from "./attachments";
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
 import { messagePeerChannelLead, type PeerLeadMessageInput } from "./peers";
@@ -141,7 +142,7 @@ export async function createChannel(input: CreateChannelInput): Promise<ChannelC
     retention: "durable",
     message: { content: "This channel was just created. Begin working toward its purpose." },
     admit: async (lead) => {
-      const channel = catalogEntry(await database.createChannel(input, lead));
+      const channel = await database.createChannel(input, lead);
       broadcast({ type: "channel.upserted", channel });
       return channel;
     },
@@ -155,12 +156,12 @@ export async function editChannel(input: EditChannelInput): Promise<ChannelCatal
   publishChannelChange(change);
   // A group alone commits no event, so only the catalog hears of it.
   if (input.group !== undefined && change.events.length === 0) {
-    broadcast({ type: "channel.upserted", channel: catalogEntry(change.channel) });
+    broadcast({ type: "channel.upserted", channel: change.channel });
   }
   if (change.purposeChanged) {
     void wakeQuietly(change.channel.id, channelMessageWake("the user"));
   }
-  return catalogEntry(change.channel);
+  return change.channel;
 }
 
 export async function deleteChannel(channelId: string): Promise<boolean> {
@@ -198,7 +199,7 @@ export async function getChannelMember(channelId: string, agentId: string) {
 export async function markChannelRead(
   channelId: string,
   sequence: number,
-): Promise<Channel | null> {
+): Promise<Omit<Channel, "tasks"> | null> {
   const database = new ChannelDatabase(await getStateDatabase());
   const change = await database.markUserSeen(channelId, sequence);
   if (change) publishChannelChange(change);
@@ -239,7 +240,7 @@ export async function postChannelMessage(
     : undefined;
   const change = await database.appendMessage({ ...input, sender, attachments });
   if (change.events.length === 0) return change.message;
-  const lead = channelLead(change.channel.id);
+  const lead = channelLead(change.channelId);
   publishChannelChange(change);
   const audience = resolveChannelAudience({
     content,
@@ -286,8 +287,8 @@ export async function waitForChannelAgents(
   return completions.map(({ status }, index) => ({ agentId: agentIds[index]!, status }));
 }
 
-/** Reads from the agent's cursor and advances it. */
-export async function readChannelUnread(agentId: string) {
+/** Reads from the agent's cursor and advances it, with the context the detail asks for. */
+export async function readChannelUnread(agentId: string, detail: ChannelReadDetail) {
   const database = new ChannelDatabase(await getStateDatabase());
   const agent = await requireChannelAgent(agentId);
   const channel = await database.getChannel(agent.channelId);
@@ -299,14 +300,17 @@ export async function readChannelUnread(agentId: string) {
     ? await database.listMessagesBefore(channel.id, undefined, CHANNEL_MESSAGE_LIMIT)
     : await database.listMessagesAfter(channel.id, agent.seenThrough, CHANNEL_MESSAGE_LIMIT);
   const readThrough = messages.at(-1)?.sequence ?? agent.seenThrough;
+  // It also meets the channel whole: its purpose, roster, artifacts and routines.
+  const context = isInitialRead ? "full" : detail;
   const result = await assembleChannelRead(
     database,
     channel,
     messages,
     readThrough < channel.latestSequence,
+    context === "full",
   );
   await database.markAgentSeen(agent.id, readThrough);
-  return { ...result, isInitialRead };
+  return { ...result, detail: context };
 }
 
 /** Finds the messages that best match a query, or reads the ones around a message, without
@@ -329,19 +333,19 @@ export async function readChannelHistory(
   return { agents, channelId, messages: window };
 }
 
+/** Only full context shows artifacts and routines, so other reads skip them. */
 async function assembleChannelRead(
   database: ChannelDatabase,
   channel: Channel,
   messages: ChannelMessage[],
   hasMore: boolean,
+  full = true,
 ) {
-  const [roster, artifacts, routines] = await Promise.all([
+  const [{ lead, members }, artifacts, routines] = await Promise.all([
     database.getRoster(channel.id),
-    database.listArtifacts(channel.id),
-    database.listRoutines(channel.id),
+    full ? database.listArtifacts(channel.id) : [],
+    full ? database.listRoutines(channel.id) : [],
   ]);
-  if (!roster) throw new NotFoundError("Channel");
-  const { lead, members } = roster;
   return {
     channel,
     lead,
@@ -356,7 +360,7 @@ async function assembleChannelRead(
 export async function setChannelMessageReaction(
   agentId: string,
   input: { sequence: number; reaction: ChannelReaction["reaction"] | null },
-): Promise<ChannelReaction["reaction"] | null> {
+): Promise<void> {
   const database = new ChannelDatabase(await getStateDatabase());
   const agent = await requireChannelAgent(agentId);
   const change = await database.setMessageReaction({
@@ -365,10 +369,7 @@ export async function setChannelMessageReaction(
     agentId: agent.id,
     reaction: input.reaction,
   });
-  if (!change) return null;
-  const reaction = change.reaction?.reaction ?? null;
-  publishChannelChange(change);
-  return reaction;
+  if (change) publishChannelChange(change);
 }
 
 export async function setChannelAgentStatus(
@@ -565,25 +566,17 @@ async function assertMedia(path: string): Promise<void> {
   }
 }
 
-/** A relative path resolves against the Channel's directory. */
+/** Shares a file by its absolute path, which each tool resolves from its caller's directory. */
 export async function shareChannelArtifact(
   { channelId, path, title }: { channelId: string; path: string; title: string },
   actor: ChannelActor,
 ) {
   const database = new ChannelDatabase(await getStateDatabase());
-  const channel = await database.getChannel(channelId);
-  if (!channel) throw new NotFoundError("Channel");
-  const absolutePath = isAbsolute(path)
-    ? resolve(path)
-    : channel.directory
-      ? resolve(channel.directory, path)
-      : undefined;
-  if (!absolutePath || !(await Bun.file(absolutePath).exists())) {
-    throw new Error("Share an existing file using an absolute or workspace-relative path.");
-  }
+  if (!(await database.getChannel(channelId))) throw new NotFoundError("Channel");
+  if (!(await Bun.file(path).exists())) throw new Error("Share an existing file.");
   const result = await database.shareArtifact({
     channelId,
-    file: workspaceFileFromAbsolutePath(absolutePath),
+    file: workspaceFileFromAbsolutePath(path),
     title,
     actor,
   });
@@ -613,7 +606,7 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
   if (events.length === 0) return;
   for (const event of events) {
     publishChannelEvent(channelId, event);
-    if (channel && event.type === "message") publishChannelNotification(channel, event.message);
+    if (event.type === "message") publishChannelNotification(channelId, event.message);
     if (event.type === "member") {
       broadcast({ type: "channel.member.upserted", member: channelMemberIdentity(event.member) });
     } else if (event.type === "message" && isChannelSystemMessage(event.message)) {
@@ -627,7 +620,7 @@ export function publishChannelChange({ channelId, events, channel }: ChannelChan
         broadcast({ type: "channel.member.deleted", channelId, agentId: content.member.id });
     }
   }
-  if (channel) broadcast({ type: "channel.upserted", channel: catalogEntry(channel) });
+  if (channel) broadcast({ type: "channel.upserted", channel });
 }
 
 function channelMessageWake(senderName: string): SystemMessageInput {

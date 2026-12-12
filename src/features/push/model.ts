@@ -1,31 +1,30 @@
 import { z } from "zod";
 
 export const pushRegistrationIdSchema = z.uuid();
-export const pushRegistrationSchema = z
-  .object({
-    token: z.string().regex(/^(?:[0-9a-f]{2}){1,512}$/i),
-    environment: z.enum(["sandbox", "production"]),
-  })
-  .strict();
+export const pushRegistrationSchema = z.strictObject({
+  registrationID: pushRegistrationIdSchema,
+  token: z.string().regex(/^(?:[0-9a-f]{2}){1,512}$/i),
+  environment: z.enum(["sandbox", "production"]),
+});
+const subscriptionKey = { registrationID: pushRegistrationIdSchema, topic: z.string() };
 export const pushSubscriptionSchema = z.union([
-  z.object({ token: z.null().default(null), startedAt: z.null().default(null) }).strict(),
-  z
-    .object({
-      token: pushRegistrationSchema.shape.token,
-      startedAt: z.number().finite().nonnegative(),
-    })
-    .strict(),
+  z.strictObject({
+    ...subscriptionKey,
+    token: z.null().default(null),
+    startedAt: z.null().default(null),
+  }),
+  z.strictObject({
+    ...subscriptionKey,
+    token: pushRegistrationSchema.shape.token,
+    startedAt: z.number().finite().nonnegative(),
+  }),
 ]);
-export type PushRegistration = z.output<typeof pushRegistrationSchema> & {
-  registrationID: string;
-};
-export type PushSubscription = z.output<typeof pushSubscriptionSchema> & {
-  registrationID: string;
-};
-export type PushEnvironment = PushRegistration["environment"];
+export type PushRegistration = z.output<typeof pushRegistrationSchema>;
+export type PushSubscription = z.output<typeof pushSubscriptionSchema>;
 export type TopicSubscription = PushRegistration & {
   topic: string;
-} & ({ pushType: "alert"; startedAt: null } | { pushType: "liveactivity"; startedAt: number });
+  pushType: "alert" | "liveactivity";
+};
 
 export type NotificationEvent = {
   type: "notification";

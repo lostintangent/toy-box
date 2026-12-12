@@ -11,23 +11,15 @@ const SUBMISSION_STATES = {
 };
 
 const ui = getPopupElements();
-const state = {
-  page: { title: "Current page", url: "", selection: "" },
-  viewport: undefined,
-  submission: "loading",
-};
+const state = { page: undefined, viewport: undefined };
 
-startPopup();
+ui.form.addEventListener("submit", handleSubmit);
+ui.prompt.addEventListener("keydown", handlePromptKeyDown);
+ui.removeSelection.addEventListener("click", removeSelection);
+ui.removeViewport.addEventListener("click", removeViewport);
 
-function startPopup() {
-  ui.form.addEventListener("submit", handleSubmit);
-  ui.prompt.addEventListener("keydown", handlePromptKeyDown);
-  ui.removeSelection.addEventListener("click", removeSelection);
-  ui.removeViewport.addEventListener("click", removeViewport);
-
-  setSubmission("loading");
-  void initializePageContext();
-}
+setSubmission("loading");
+void initializePageContext();
 
 async function initializePageContext() {
   try {
@@ -44,7 +36,7 @@ async function initializePageContext() {
       captureViewport(tab.windowId),
     ]);
 
-    state.page = { ...state.page, selection };
+    state.page.selection = selection;
     state.viewport = viewport;
     renderSelection();
     renderViewport();
@@ -57,10 +49,11 @@ async function initializePageContext() {
 async function handleSubmit(event) {
   event.preventDefault();
 
-  if (state.submission !== "ready" && state.submission !== "error") return;
+  // The keyboard shortcut submits even while Send is disabled.
+  if (ui.submit.disabled) return;
 
   const task = ui.prompt.value.trim();
-  if (!task || !state.page.url) return;
+  if (!task) return;
 
   setSubmission("sending", "Sending to Toy Box.");
 
@@ -81,7 +74,7 @@ function handlePromptKeyDown(event) {
 }
 
 function removeSelection() {
-  state.page = { ...state.page, selection: "" };
+  state.page.selection = "";
   renderSelection();
   ui.prompt.focus();
 }
@@ -116,11 +109,11 @@ function renderViewport() {
 
 function setSubmission(submission, message = "") {
   const config = SUBMISSION_STATES[submission];
-  state.submission = submission;
 
   ui.submit.disabled = config.disabled;
   ui.submit.title = message;
-  ui.submit.toggleAttribute("aria-busy", Boolean(config.busy));
+  if (config.busy) ui.submit.setAttribute("aria-busy", "true");
+  else ui.submit.removeAttribute("aria-busy");
   ui.submit.setAttribute("aria-label", message ? `${config.label}. ${message}` : config.label);
   ui.spinner.hidden = !config.busy;
   ui.submitLabel.textContent = config.label;

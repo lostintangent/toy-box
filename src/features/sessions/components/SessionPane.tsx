@@ -4,11 +4,10 @@ import { MessagesSquare, MessageSquareText } from "lucide-react";
 import { Badge } from "@/shared/ui/badge";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useWorkspaceSelector } from "@workspace/hooks/state";
-import type { UserMessage } from "../model";
+import type { ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { sessionMutations } from "../mutations";
 import { sessionQueries } from "../queries";
 import { useSession } from "../useSession";
-import { useSessionActivity } from "../useSessionActivity";
 import {
   SessionLocationPicker,
   type SessionLocationPickerProps,
@@ -54,7 +53,6 @@ export function SessionPane({
   const { panePublications, focusedPaneAtom } = useWorkspaceSurface();
   const [selectedArtifactPath, setSelectedArtifactPath] = useState<string>();
   const isPassive = mode === "passive";
-  const { waiting } = useSessionActivity(sessionId);
   const defaultUseWorktree = useWorkspaceSelector((workspace) => workspace.settings.useWorktree);
   // In the "compact" variant (the pager) the session surfaces its location picker
   // + message badges in the host's title bar and hides them from the composer; in
@@ -94,6 +92,7 @@ export function SessionPane({
     messageOffset,
     diff,
     queuedMessages,
+    activityStatus,
     isStreaming,
     status,
     reasoningContent,
@@ -112,7 +111,7 @@ export function SessionPane({
     setModel: setSessionModel,
     stop,
   } = useSession(sessionId, {
-    mode: isPassive ? "passive" : "active",
+    acknowledge: !isPassive,
     isVisible,
     defaultModel: fallbackModel ?? undefined,
     directory: effectiveDirectory,
@@ -123,7 +122,7 @@ export function SessionPane({
   // Drafts start with the workspace default. Existing sessions reveal their
   // model only after hydration; if history has none, the default then becomes
   // the next-message fallback instead of flashing before session state loads.
-  const displayedModel = isDraft || hasLoadedSessionState ? (sessionModel ?? fallbackModel) : null;
+  const displayedModel = hasLoadedSessionState ? (sessionModel ?? fallbackModel) : null;
 
   // Update both this session and the workspace-wide default.
   function handleModelChange(nextModel: ModelConfiguration) {
@@ -141,15 +140,14 @@ export function SessionPane({
   }
 
   useEffect(() => {
-    if (mode !== "active") return;
-    if (!isDraft && !hasLoadedSessionState) return;
+    if (mode !== "active" || !hasLoadedSessionState) return;
     panePublications.actions.publishLinkedPanes(
       createSessionPane(sessionId).id,
       createLinkedPanes(
         sessionId,
         linkedSessionIds,
         canvases,
-        selectedArtifact?.path ? [selectedArtifact.path] : [],
+        selectedArtifact?.path,
         openedFiles,
         preview,
       ),
@@ -160,7 +158,6 @@ export function SessionPane({
     canvases,
     preview,
     hasLoadedSessionState,
-    isDraft,
     mode,
     panePublications,
     linkedSessionIds,
@@ -171,7 +168,7 @@ export function SessionPane({
     setSelectedArtifactPath(path);
     panePublications.actions.publishLinkedPanes(
       createSessionPane(sessionId).id,
-      createLinkedPanes(sessionId, linkedSessionIds, canvases, [path], openedFiles, preview),
+      createLinkedPanes(sessionId, linkedSessionIds, canvases, path, openedFiles, preview),
     );
     focusedPaneAtom.set(createEditorPane(sessionFile(sessionId, path)).id);
   }
@@ -184,19 +181,10 @@ export function SessionPane({
   const worktree = session?.worktree;
   const isWorktreeSession = !isDraft && Boolean(worktree?.branch);
   const {
-    mutate: mergeWorktree,
-    isPending: isMergePending,
-    error: mergeError,
-    submittedAt: mergeSubmittedAt,
-  } = useMutation(sessionMutations.mergeWorktree(sessionId));
-  const {
-    mutate: applyWorktree,
-    isPending: isApplyPending,
-    error: applyError,
-    submittedAt: applySubmittedAt,
-  } = useMutation(sessionMutations.applyWorktree(sessionId));
-  const isWorktreeMutationPending = isMergePending || isApplyPending;
-  const worktreeError = mergeSubmittedAt > applySubmittedAt ? mergeError : applyError;
+    mutate: finishWorktree,
+    isPending: isWorktreeMutationPending,
+    error: worktreeError,
+  } = useMutation(sessionMutations.finishWorktree(sessionId));
 
   // Shared between the desktop composer and compact title bar.
   const isExistingLocationLoading = !isDraft && isSessionRecordLoading;
@@ -216,18 +204,15 @@ export function SessionPane({
           ? {
               worktreeBranch: worktree?.branch,
               worktreeBaseBranch: worktree?.baseBranch,
-              onMerge: () => mergeWorktree(),
-              onApply: () => applyWorktree(),
+              onMerge: () => finishWorktree("merge"),
+              onApply: () => finishWorktree("apply"),
               isPending: isWorktreeMutationPending,
             }
           : undefined,
       }
     : undefined;
 
-  function handleSubmit(
-    message: Pick<UserMessage, "content" | "attachments">,
-    options?: { immediate?: true },
-  ) {
+  function handleSubmit(message: ComposerMessage, options?: { immediate?: true }) {
     // Force scroll to bottom after submitting a message
     scrollToBottomRef.current?.();
     return sendMessage(message, options);
@@ -249,9 +234,6 @@ export function SessionPane({
     }
   }
 
-  // Show skeleton only on initial load. Draft sessions skip it since they
-  // start empty; background refetches update messages in place.
-  const isLoadingSessionState = !isDraft && !hasLoadedSessionState;
   const messageCount = (messageOffset ?? 0) + messages.length;
 
   return (
@@ -284,7 +266,8 @@ export function SessionPane({
               This session may have been deleted or is no longer available.
             </p>
           </div>
-        ) : isLoadingSessionState ? (
+        ) : !hasLoadedSessionState ? (
+          // Only on initial load: drafts start loaded, and refetches update messages in place.
           <TranscriptSkeleton />
         ) : (
           <CurrentSessionProvider
@@ -292,6 +275,7 @@ export function SessionPane({
               sessionId,
               cwd: effectiveDirectory,
               mode,
+              activityStatus,
               artifacts,
               onOpenArtifact: mode === "active" ? handleOpenArtifact : undefined,
             }}
@@ -302,7 +286,7 @@ export function SessionPane({
               onLoadPrevious={() => void loadPrevious()}
               view={view}
               isStreaming={isStreaming}
-              isWaiting={waiting}
+              isWaiting={activityStatus === "waiting"}
               status={status}
               reasoningContent={reasoningContent}
               scrollToBottomRef={scrollToBottomRef}

@@ -51,6 +51,20 @@ describe("Apps catalog cache", () => {
     expect(readList(client)).toBe(removed);
   });
 
+  test("definitions with equal titles keep one order as their revisions change", () => {
+    const client = createQueryClient(emptyList());
+    const alpha = { ...definition, id: "alpha" };
+    const beta = { ...definition, id: "beta" };
+    cache.applyEvent(client, { type: "app.registered", definition: beta });
+    cache.applyEvent(client, { type: "app.registered", definition: alpha });
+    cache.applyEvent(client, {
+      type: "app.registered",
+      definition: { ...alpha, revision: "definition-b" },
+    });
+
+    expect(readList(client).definitions.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+  });
+
   test("saved apps stay title-sorted and advance only to newer revisions", () => {
     const client = createQueryClient(emptyList());
     const first = { ...app, id: "app-b", title: "Alpha board" };

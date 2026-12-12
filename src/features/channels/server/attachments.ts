@@ -5,6 +5,7 @@ import type { Attachment, AttachmentReference } from "@/shared/attachments/model
 import type { ChannelAvatar } from "@channels/model";
 import { machineFile } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
+import { imageSize } from "./imageSize";
 
 /** A file is served by its extension, which is its type's subtype except for these. */
 const UPLOAD_EXTENSIONS: Record<string, string> = {
@@ -12,13 +13,17 @@ const UPLOAD_EXTENSIONS: Record<string, string> = {
   "video/x-m4v": "m4v",
 };
 
+/** What a message records of an attachment: its name, which its folder in the Channel locates, and
+ *  an image's size, read once as it's stored. */
+export type StoredAttachment = Omit<AttachmentReference, "url" | "mimeType">;
+
 /** Keeps a message's uploads and files in its Channel, so they outlive the files they came from.
- *  A retried post rewrites the same files. Returns the names its message records. */
+ *  A retried post rewrites the same files. Returns what its message records. */
 export async function storeChannelAttachments(
   channelId: string,
   messageId: string,
   attachments: readonly (Attachment | string)[],
-): Promise<string[]> {
+): Promise<StoredAttachment[]> {
   const names = uniqueAttachmentNames(
     attachments.map((attachment) => {
       if (typeof attachment === "string") return basename(attachment);
@@ -26,17 +31,27 @@ export async function storeChannelAttachments(
       return `${kind}.${UPLOAD_EXTENSIONS[attachment.mimeType] ?? subtype}`;
     }),
   );
-  await Promise.all(
-    attachments.map((attachment, index) =>
-      Bun.write(
-        channelAttachmentPath(channelId, messageId, names[index]!),
+  return Promise.all(
+    attachments.map(async (attachment, index) => {
+      const name = names[index]!;
+      const path = channelAttachmentPath(channelId, messageId, name);
+      await Bun.write(
+        path,
         typeof attachment === "string"
           ? Bun.file(attachment)
           : Buffer.from(attachment.base64, "base64"),
-      ),
-    ),
+      );
+      // A JPEG's frame header follows its EXIF, which phone photos keep well within this.
+      return {
+        name,
+        ...imageSize(
+          await Bun.file(path)
+            .slice(0, 128 * 1024)
+            .bytes(),
+        ),
+      };
+    }),
   );
-  return names;
 }
 
 /** A message records each attachment's name; its folder in the Channel fixes the rest. */
@@ -47,10 +62,15 @@ export function channelAttachmentPath(channelId: string, messageId: string, name
 export function channelAttachment(
   channelId: string,
   messageId: string,
-  name: string,
+  { name, ...size }: StoredAttachment,
 ): AttachmentReference {
   const path = channelAttachmentPath(channelId, messageId, name);
-  return { name, url: createFileServeUrl(machineFile(path)), mimeType: Bun.file(path).type };
+  return {
+    name,
+    url: createFileServeUrl(machineFile(path)),
+    mimeType: Bun.file(path).type,
+    ...size,
+  };
 }
 
 /** Keeps each name as sent, except that a repeat gains `-2`, `-3` before its extension. Names

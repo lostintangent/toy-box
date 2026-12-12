@@ -1,8 +1,8 @@
-import type { PushEnvironment, NotificationEvent, UpdateEvent } from "@push/model";
+import type { NotificationEvent, PushRegistration, UpdateEvent } from "@push/model";
 
 export type APNsMessage = {
   token: string;
-  environment: PushEnvironment;
+  environment: PushRegistration["environment"];
   pushType: "alert" | "liveactivity";
   priority: 5 | 10;
   expiration: number;

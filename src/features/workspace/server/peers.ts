@@ -50,6 +50,15 @@ export async function getPeerServers() {
   return servers.flatMap((server) => (server.status === "fulfilled" ? [server.value] : []));
 }
 
+/** The answering peer server with this name, failing with the names of those that answered. */
+export async function findPeerServer(name: string) {
+  const servers = await getPeerServers();
+  const server = servers.find((server) => server.name === name);
+  if (server) return server;
+  const names = servers.map((server) => JSON.stringify(server.name)).join(", ") || "none";
+  throw new Error(`No server named ${JSON.stringify(name)} answered. Servers that did: ${names}.`);
+}
+
 const serverSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
@@ -68,7 +77,7 @@ export async function read<T>(url: string, schema: z.ZodType<T>): Promise<T> {
 }
 
 /** Posts to a peer within the bound, failing unless it accepts. */
-export async function post(url: string, body: unknown, bound: number): Promise<void> {
+export async function post(url: string, body: unknown, bound: number): Promise<Response> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -76,4 +85,5 @@ export async function post(url: string, body: unknown, bound: number): Promise<v
     signal: AbortSignal.timeout(bound),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
 }

@@ -22,7 +22,6 @@ export function connectSocket(service: string, handlers: SocketHandlers) {
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retryDelay = FIRST_RETRY_MS;
-  let closed = false;
 
   function open() {
     clearTimeout(retry);
@@ -56,12 +55,7 @@ export function connectSocket(service: string, handlers: SocketHandlers) {
       socket.send(data);
       return true;
     },
-    /** Connects now rather than at the next retry, unless a socket is open or opening. */
-    reconnect() {
-      if (!socket && !closed) open();
-    },
     close() {
-      closed = true;
       clearTimeout(retry);
       const current = socket;
       socket = undefined;

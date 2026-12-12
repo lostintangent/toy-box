@@ -1,22 +1,19 @@
-import type { Thread, ThreadTurnsListResponse, Turn } from "./protocol";
-import type { CodexTransport } from "./protocol/transport";
-import { hydrateThreadInputs } from "./messages";
+import type { Thread } from "./protocol";
+import { readPages, type CodexTransport } from "./protocol/transport";
 
 /** Read stored turns without attaching to the thread's execution. */
 export async function readThreadHistory(rpc: CodexTransport, threadId: string): Promise<Thread> {
   const { thread } = await rpc.request("thread/read", { threadId });
-  const turns: Turn[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: ThreadTurnsListResponse = await rpc.request("thread/turns/list", {
-      threadId,
-      cursor,
-      limit: 100,
-      sortDirection: "asc",
-      itemsView: "full",
-    });
-    turns.push(...page.data);
-    cursor = page.nextCursor;
-  } while (cursor);
-  return hydrateThreadInputs({ ...thread, turns });
+  const turns = await Array.fromAsync(
+    readPages((cursor) =>
+      rpc.request("thread/turns/list", {
+        threadId,
+        cursor,
+        limit: 100,
+        sortDirection: "asc",
+        itemsView: "full",
+      }),
+    ),
+  );
+  return { ...thread, turns };
 }

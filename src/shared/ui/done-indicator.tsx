@@ -26,3 +26,14 @@ export function DoneIndicator({
     </svg>
   );
 }
+
+export function drawDoneIndicator(container: Element) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const check = container.querySelector<SVGPathElement>('[data-slot="done-indicator"] path');
+  if (!check) return;
+  const length = check.getTotalLength();
+  check.animate(
+    { strokeDasharray: [length, length], strokeDashoffset: [length, 0] },
+    { duration: 220, easing: "ease-out" },
+  );
+}

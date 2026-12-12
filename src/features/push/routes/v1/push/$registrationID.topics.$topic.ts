@@ -6,11 +6,9 @@ import { invalidRequest, NotFoundError, readInput, respond } from "@/shared/serv
 export const Route = createFileRoute("/api/v1/push/$registrationID/topics/$topic")({
   server: {
     handlers: {
-      PUT: ({ params: { registrationID, topic }, request }) =>
-        respond(`subscribe to ${topic}`, async () => {
-          const input = await readInput(request, pushSubscriptionSchema);
-          if (!pushRegistrationIdSchema.safeParse(registrationID).success) throw invalidRequest();
-          if (!(await subscribeInstall({ registrationID, ...input }, topic)))
+      PUT: ({ params, request }) =>
+        respond(`subscribe to ${params.topic}`, async () => {
+          if (!(await subscribeInstall(await readInput(request, pushSubscriptionSchema, params))))
             throw new NotFoundError("Push registration");
         }),
       DELETE: ({ params: { registrationID, topic } }) =>

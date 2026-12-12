@@ -21,37 +21,24 @@ export class AutomationDatabase {
   }
 
   async create(input: AutomationOptions): Promise<Automation> {
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const nextRunAt = nextCronOccurrence(input.cron, now).toISOString();
     const id = crypto.randomUUID();
-    const values = serializeOptions(input);
-
+    const columns = automationColumns(input);
     await this.db`
-      INSERT INTO automations (id, title, prompt, model_configuration, cron, cwd, created_at, updated_at, next_run_at)
-      VALUES (${id}, ${values.title}, ${values.prompt}, ${values.model}, ${values.cron}, ${values.cwd}, ${nowIso}, ${nowIso}, ${nextRunAt})
+      INSERT INTO automations ${this.db({ id, created_at: columns.updated_at, ...columns })}
     `;
 
     return {
       id,
       ...input,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      nextRunAt,
+      createdAt: columns.updated_at,
+      updatedAt: columns.updated_at,
+      nextRunAt: columns.next_run_at,
     };
   }
 
   async update(automationId: string, input: AutomationOptions): Promise<Automation | null> {
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const nextRunAt = nextCronOccurrence(input.cron, now).toISOString();
-    const values = serializeOptions(input);
-
     const [row] = await this.db<AutomationRow[]>`
-      UPDATE automations
-      SET title = ${values.title}, prompt = ${values.prompt}, cron = ${values.cron},
-          model_configuration = ${values.model},
-          cwd = ${values.cwd}, updated_at = ${nowIso}, next_run_at = ${nextRunAt}
+      UPDATE automations SET ${this.db(automationColumns(input))}
       WHERE id = ${automationId}
       RETURNING *
     `;
@@ -97,11 +84,16 @@ type AutomationRow = {
   cwd: string | null;
 };
 
-function serializeOptions(input: AutomationOptions) {
+/** The editable columns, with the edit time and the next occurrence after it. */
+function automationColumns({ model, cwd, ...input }: AutomationOptions) {
+  const now = new Date();
   return {
     ...input,
-    model: JSON.stringify(input.model),
-    cwd: input.cwd ?? null,
+    model_configuration: JSON.stringify(model),
+    // Null, not undefined, so clearing the directory writes NULL instead of skipping the column.
+    cwd: cwd ?? null,
+    updated_at: now.toISOString(),
+    next_run_at: nextCronOccurrence(input.cron, now).toISOString(),
   };
 }
 

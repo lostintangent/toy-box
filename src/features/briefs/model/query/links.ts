@@ -68,7 +68,7 @@ export function entityLinks(document: BriefDocument, entityId: BriefEntityId): E
 
   return {
     basedOn: resolve(entity ? basedOnFindingIds(entity) : []),
-    grounds: entities.filter((candidate) => basedOnFindingIds(candidate).includes(entityId)),
+    grounds: groundedBy(entities, entityId),
     affects: resolve(entity ? affectedEntityIds(entity) : []),
     affectedBy: entities.filter((candidate) => affectedEntityIds(candidate).includes(entityId)),
     implements: resolve(entity?.type === "plan-step" ? entity.step.implements : []),
@@ -86,6 +86,11 @@ export function entityLinks(document: BriefDocument, entityId: BriefEntityId): E
       }),
     ),
   };
+}
+
+/** The entities a finding grounds, in entity order. */
+export function groundedBy(entities: readonly BriefEntity[], findingId: string): BriefEntity[] {
+  return entities.filter((entity) => basedOnFindingIds(entity).includes(findingId));
 }
 
 function basedOnFindingIds(entity: BriefEntity): readonly string[] {
@@ -120,10 +125,9 @@ function flowLinks(
   return index.sectionExhibits.flatMap((flow) => {
     if (flow.kind !== "flow") return [];
     if (!flow.nodes.some((node) => "entity" in node && node.entity === entityId)) return [];
-    const nodes = flowGraph(document, flow).stages.flat();
-    const node = nodes.find((candidate) => candidate.entity?.id === entityId);
+    const { nodesById } = flowGraph(document, flow);
+    const node = nodesById.get(entityId);
     if (!node) return [];
-    const nodesById = new Map(nodes.map((candidate) => [candidate.id, candidate]));
     const link = (connection: FlowConnection, outgoing: boolean): FlowLink[] => {
       const related = nodesById.get(outgoing ? connection.to : connection.from);
       return related ? [{ flow, connection, outgoing, related }] : [];

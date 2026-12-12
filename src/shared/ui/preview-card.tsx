@@ -31,7 +31,9 @@ function PreviewCardContent({
         <PreviewCardPrimitive.Popup
           data-slot="preview-card-content"
           className={cn(
-            "z-50 w-64 origin-(--transform-origin) rounded-md border bg-popover p-3 text-popover-foreground shadow-md outline-none data-[open]:animate-in data-[open]:fade-in-0 data-[open]:zoom-in-95 data-[closed]:animate-out data-[closed]:fade-out-0 data-[closed]:zoom-out-95",
+            "z-50 w-64 origin-(--transform-origin) rounded-md border bg-popover p-3 text-popover-foreground shadow-md outline-none",
+            "data-[side=left]:[--hinge:rotateY(-3deg)] data-[side=right]:[--hinge:rotateY(3deg)] data-[side=top]:[--hinge:rotateX(3deg)] data-[side=bottom]:[--hinge:rotateX(-3deg)]",
+            "motion-safe:transition-[opacity,transform] motion-safe:duration-140 motion-safe:ease-out motion-safe:data-[starting-style]:transform-[perspective(800px)_var(--hinge)] motion-safe:data-[starting-style]:opacity-0 motion-safe:data-[ending-style]:opacity-0 motion-safe:data-[ending-style]:duration-90",
             className,
           )}
           {...props}

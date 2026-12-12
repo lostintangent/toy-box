@@ -40,6 +40,8 @@ export function PaletteList({
   onRun: (item: PaletteItem, event: MouseEvent) => void;
 }) {
   const headingId = useId();
+  // A section a search emptied has nothing to show, so a page of them shows the empty message.
+  const shown = sections.filter(({ matches }) => matches.length > 0);
   const listRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -65,8 +67,8 @@ export function PaletteList({
         ?.scrollIntoView({ block: "nearest" });
   }, [id, selectedIndex]);
 
-  const offsets = sections.map((_, sectionIndex) =>
-    sections.slice(0, sectionIndex).reduce((count, { matches }) => count + matches.length, 0),
+  const offsets = shown.map((_, sectionIndex) =>
+    shown.slice(0, sectionIndex).reduce((count, { matches }) => count + matches.length, 0),
   );
 
   return (
@@ -78,10 +80,10 @@ export function PaletteList({
       className="h-[min(var(--palette-list-height),min(60vh,480px))] overflow-y-auto overscroll-contain transition-[height] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none max-md:h-[min(var(--palette-list-height),45dvh)]"
     >
       <div ref={contentRef} className="p-1.5">
-        {sections.length === 0 ? (
+        {shown.length === 0 ? (
           <div className="px-3 py-8 text-center text-sm text-muted-foreground">{empty}</div>
         ) : (
-          sections.map(({ heading, matches }, sectionIndex) => {
+          shown.map(({ heading, matches }, sectionIndex) => {
             const sectionHeadingId = `${headingId}-${sectionIndex}`;
             return (
               <div

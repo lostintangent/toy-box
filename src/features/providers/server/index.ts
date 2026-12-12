@@ -57,20 +57,21 @@ export async function listProviders() {
 /** Reads what discovery knows now, so a provider still being discovered is ready without models. */
 export async function getProviderCatalog() {
   const enabled = await enabledProviders();
-  // Disabled providers aren't started just to check their account.
-  const discoveries = sessionProviders.map((provider) => {
-    const discovery = enabled.includes(provider) ? Bun.peek(discover(provider)) : undefined;
-    return discovery instanceof Promise ? undefined : discovery;
-  });
-  return {
-    providers: sessionProviders.map(({ id, name }, index): Provider => ({
-      id,
-      name,
-      status: discoveries[index]?.status ?? (cli.isInstalled(id) ? "ready" : "unavailable"),
-      error: discoveries[index]?.error,
-    })),
-    models: discoveries.flatMap((discovery) => discovery?.models ?? []),
-  };
+  const providers: Provider[] = [];
+  const models: Model[] = [];
+  for (const provider of sessionProviders) {
+    // Disabled providers aren't started just to check their account.
+    const peeked = enabled.includes(provider) ? Bun.peek(discover(provider)) : undefined;
+    const discovery = peeked instanceof Promise ? undefined : peeked;
+    providers.push({
+      id: provider.id,
+      name: provider.name,
+      status: discovery?.status ?? (cli.isInstalled(provider.id) ? "ready" : "unavailable"),
+      error: discovery?.error,
+    });
+    models.push(...(discovery?.models ?? []));
+  }
+  return { providers, models };
 }
 
 export async function getModelChoices(provider?: string) {
@@ -94,12 +95,12 @@ export async function getProviderSubscription(providerId: string) {
 }
 
 export async function updateProvider(providerId: string) {
-  const { id } = getInstalledProvider(providerId);
-  const result = await cli.updateProvider(id);
+  const provider = getInstalledProvider(providerId);
+  const result = await cli.updateProvider(provider.id);
   // Refresh even when unchanged: the CLI may have been upgraded outside Toy Box. Waiting makes
   // discovery's broadcast the one hint, so no client refetches mid-rediscovery.
-  discoveryByProvider.delete(id);
-  await listModels();
+  discoveryByProvider.delete(provider.id);
+  if ((await enabledProviders()).includes(provider)) await discover(provider);
   return result;
 }
 

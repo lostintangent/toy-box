@@ -4,7 +4,7 @@ import {
   createSvgEraserNodes,
   createSvgPath,
   createSvgShape,
-  pointsToPathData,
+  extendStrokePath,
   updateSvgShape,
 } from "../../document/nodes";
 import type { EditorStore, Tool } from "../../store";
@@ -27,50 +27,26 @@ export function startDrawingGesture({
   style: { color: string; width: number; fill?: Fill };
 }): GestureController | null {
   if (!store.actions.beginGesture({ type: "draw" })) return null;
-  if (tool === "pen") return startPathGesture(document, store, start.document, style);
-  if (tool === "eraser") {
-    return startEraserGesture(document, store, start.document, style.width);
+  if (tool !== "pen" && tool !== "eraser") {
+    return startShapeGesture(document, store, tool, start, style);
   }
-  return startShapeGesture(document, store, tool, start, style);
-}
-
-function startPathGesture(
-  document: SvgDocument,
-  store: EditorStore,
-  start: Point,
-  style: { color: string; width: number },
-) {
-  const points = [start];
-  const path = createSvgPath(document.root, points, style);
-  const entry = document.appendElement(path);
+  // A pen stroke and an eraser stroke grow the same way, and differ only in how they enter the
+  // document.
+  const eraser =
+    tool === "eraser"
+      ? createSvgEraserNodes(document.root, document.page, [start.document], style.width)
+      : undefined;
+  const path = eraser?.path ?? createSvgPath(document.root, [start.document], style);
+  const entry = eraser ? document.eraseVisibleContent(eraser) : document.appendElement(path);
+  let extended = false;
   return drawingGesture(
     store,
     entry,
     ({ document: point }) => {
-      points.push(point);
-      path.setAttribute("d", pointsToPathData(points));
+      extendStrokePath(path, point);
+      extended = true;
     },
-    () => points.length > 1,
-  );
-}
-
-function startEraserGesture(
-  document: SvgDocument,
-  store: EditorStore,
-  start: Point,
-  width: number,
-) {
-  const points = [start];
-  const nodes = createSvgEraserNodes(document.root, document.page, points, width);
-  const entry = document.eraseVisibleContent(nodes);
-  return drawingGesture(
-    store,
-    entry,
-    ({ document: point }) => {
-      points.push(point);
-      nodes.path.setAttribute("d", pointsToPathData(points));
-    },
-    () => points.length > 1,
+    () => extended,
   );
 }
 

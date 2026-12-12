@@ -2,7 +2,8 @@ import { ChevronRight, FileCode2, Lightbulb, PanelRightOpen } from "lucide-react
 import { cn } from "@/shared/utils";
 import { codePlugins, InlineMarkdown, Markdown } from "@/shared/ui/markdown";
 import {
-  entityLinks,
+  briefEntities,
+  groundedBy,
   type FindingsSection,
   type BriefDocument,
   type BriefEntityId,
@@ -23,11 +24,12 @@ export function FindingsContent({
   focusedEntityId?: BriefEntityId;
   onInspect?: (entityId: BriefEntityId) => void;
 }) {
+  const entities = briefEntities(document);
   return (
     <div className="overflow-hidden rounded-lg border border-border/60 bg-card/40">
       {section.items.map((finding) => {
         const focused = focusedEntityId === finding.id;
-        const { grounds: grounded } = entityLinks(document, finding.id);
+        const grounded = groundedBy(entities, finding.id);
         const visibleSources = finding.sources?.slice(0, 3) ?? [];
         const hiddenSourceCount = (finding.sources?.length ?? 0) - visibleSources.length;
         const hasDetails =

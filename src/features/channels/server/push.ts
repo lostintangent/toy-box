@@ -1,4 +1,4 @@
-import type { Channel, ChannelMessage, ChannelState } from "@channels/model";
+import type { ChannelMessage, ChannelState } from "@channels/model";
 import { channelLead, isChannelSystemMessage } from "@channels/model";
 import { reduceChannelState } from "@channels/model/reducer";
 import {
@@ -20,7 +20,7 @@ import { subscribeToChannel } from "./stream";
 
 const lifecycle = getProcessValue<{ stop?: VoidFunction }>("channels.push", () => ({}));
 
-export function publishChannelNotification(channel: Channel, message: ChannelMessage): void {
+export function publishChannelNotification(channelId: string, message: ChannelMessage): void {
   const kind: ChannelNotificationKind | undefined = isChannelSystemMessage(message)
     ? message.content.type === "tasks_completed"
       ? "completion"
@@ -34,9 +34,9 @@ export function publishChannelNotification(channel: Channel, message: ChannelMes
     // they've already seen. TODO: replace this wait with client presence reporting.
     await Bun.sleep(3000);
     const channels = new ChannelDatabase(await getStateDatabase());
-    const current = await channels.getChannel(channel.id);
+    const current = await channels.getChannel(channelId);
     if (!channelNotificationIsCurrent(current, kind, message.sequence) || !current) return;
-    const agents = [channelLead(channel.id), ...(await channels.listMembers(channel.id))];
+    const agents = [channelLead(channelId), ...(await channels.listMembers(channelId))];
     return channelNotification(kind, current, message, agents);
   });
 }
@@ -48,7 +48,7 @@ export function startChannelPush(): VoidFunction {
   const refreshBadge = () =>
     void publishBadge(["requests", "completions"], async () => {
       const channels = new ChannelDatabase(await getStateDatabase());
-      return channelBadgeCount((await channels.listChannels()).channels);
+      return channelBadgeCount(await channels.listChannelMetadata());
     });
   const unsubscribeBadge = subscribeWorkspaceEvents((event) => {
     if (event.type === "channel.upserted" || event.type === "channel.deleted") refreshBadge();

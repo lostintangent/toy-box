@@ -17,16 +17,16 @@ const sendToInboxTool = defineTool("send_to_inbox", {
     "Do not send routine progress updates.",
   parameters: inboxResultSchema,
   isTerminal: true,
-  handler: async ({ message, artifact }, { sessionId }) => {
-    if (artifact) {
-      const path = resolveSessionArtifactPath(sessionId, artifact);
+  handler: async (result, { sessionId }) => {
+    if (result.artifact) {
+      const path = resolveSessionArtifactPath(sessionId, result.artifact);
       if (!path)
         throw new Error("Artifact must be a path beneath this session's artifacts directory.");
       if (!(await stat(path)).isFile())
         throw new Error("Artifact must reference an existing file.");
     }
     const { sendToInbox } = await import("./index");
-    await sendToInbox(sessionId, message, artifact);
+    await sendToInbox(sessionId, result);
     return { entryId: sessionId };
   },
 });

@@ -8,6 +8,7 @@ import type { SessionCanvas } from "@sessions/model";
 import { createCanvasPane, createSessionPane } from "@sessions/model/panes";
 import {
   deriveOpenPaneIds,
+  deriveReachablePanes,
   deriveVisibleWorkspacePanes,
   type WorkspacePane,
 } from "@workspace/model/panes";
@@ -15,8 +16,10 @@ import {
 function derivePanes(
   rootPanes: WorkspacePane[],
   panePublications: Record<string, WorkspacePane[]>,
+  focusedPaneId?: string,
 ) {
-  return deriveVisibleWorkspacePanes({ rootPanes, panePublications });
+  const reachablePanes = deriveReachablePanes(rootPanes, panePublications);
+  return deriveVisibleWorkspacePanes({ reachablePanes, panePublications, focusedPaneId });
 }
 
 function canvas(overrides: Partial<SessionCanvas> = {}): SessionCanvas {
@@ -93,12 +96,9 @@ describe("workspace pane graph", () => {
     );
 
     expect(
-      deriveVisibleWorkspacePanes({
-        rootPanes: [appPane],
-        panePublications: {
-          [appPane.id]: [coordinatorPane],
-          [coordinatorPane.id]: artifacts,
-        },
+      derivePanes([appPane], {
+        [appPane.id]: [coordinatorPane],
+        [coordinatorPane.id]: artifacts,
       }),
     ).toEqual([appPane, coordinatorPane, artifacts[0], artifacts[1]]);
   });
@@ -111,38 +111,27 @@ describe("workspace pane graph", () => {
     const child = createSessionPane("child", true);
     const panePublications = { [root.id]: [...artifacts, child] };
     for (const focusedPane of [artifacts[3]!, child]) {
-      expect(
-        deriveVisibleWorkspacePanes({
-          rootPanes: [root],
-          panePublications,
-          focusedPaneId: focusedPane.id,
-        }),
-      ).toEqual([root, artifacts[0], artifacts[1], focusedPane]);
+      expect(derivePanes([root], panePublications, focusedPane.id)).toEqual([
+        root,
+        artifacts[0],
+        artifacts[1],
+        focusedPane,
+      ]);
     }
-    expect(deriveVisibleWorkspacePanes({ rootPanes: [root], panePublications })).toEqual([
-      root,
-      ...artifacts.slice(0, 3),
-    ]);
+    expect(derivePanes([root], panePublications)).toEqual([root, ...artifacts.slice(0, 3)]);
   });
 
   test("retains a publishing app when explicit focus displaces a root in a full workspace", () => {
     const rootPanes = ["a", "b", "c", "owner"].map(createAppPane);
     const child = createSessionPane("child", true);
     const panePublications = { [rootPanes[3]!.id]: [child] };
-    expect(
-      deriveVisibleWorkspacePanes({
-        rootPanes,
-        panePublications,
-        focusedPaneId: child.id,
-      }),
-    ).toEqual([rootPanes[0], rootPanes[1], child, rootPanes[3]]);
-    expect(
-      deriveVisibleWorkspacePanes({
-        rootPanes,
-        panePublications,
-        focusedPaneId: "departed",
-      }),
-    ).toEqual(rootPanes);
+    expect(derivePanes(rootPanes, panePublications, child.id)).toEqual([
+      rootPanes[0],
+      rootPanes[1],
+      child,
+      rootPanes[3],
+    ]);
+    expect(derivePanes(rootPanes, panePublications, "departed")).toEqual(rootPanes);
   });
 });
 

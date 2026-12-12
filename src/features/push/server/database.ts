@@ -32,10 +32,10 @@ export class PushDatabase {
     await this.db`DELETE FROM push_subscriptions WHERE started_at <= ${startedBefore}`;
   }
 
-  async subscribe(input: PushSubscription, topic: string): Promise<boolean> {
+  async subscribe(input: PushSubscription): Promise<boolean> {
     const rows = await this.db`
       INSERT INTO push_subscriptions (registration_id, topic, token, started_at)
-      SELECT ${input.registrationID}, ${topic}, ${input.token}, ${input.startedAt}
+      SELECT ${input.registrationID}, ${input.topic}, ${input.token}, ${input.startedAt}
       WHERE EXISTS (SELECT 1 FROM push_registrations WHERE registration_id = ${input.registrationID})
       ON CONFLICT(registration_id, topic) DO UPDATE SET
         token = excluded.token, started_at = excluded.started_at
@@ -47,7 +47,7 @@ export class PushDatabase {
   subscriptions(): Promise<TopicSubscription[]> {
     return this.db<TopicSubscription[]>`
       SELECT s.registration_id AS registrationID, s.topic,
-        COALESCE(s.token, r.token) AS token, r.environment, s.started_at AS startedAt,
+        COALESCE(s.token, r.token) AS token, r.environment,
         CASE WHEN s.token IS NULL THEN 'alert' ELSE 'liveactivity' END AS pushType
       FROM push_subscriptions s JOIN push_registrations r USING (registration_id)
       ORDER BY s.registration_id, s.topic

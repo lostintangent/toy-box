@@ -4,26 +4,16 @@ import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { Layers } from "lucide-react";
 import type { SessionStatus } from "../../model";
 
-export function StatusIndicator({ status }: { status: SessionStatus }) {
-  const getStatusText = () => {
-    switch (status) {
-      case "thinking":
-        return "Thinking";
-      case "retrying":
-        return "Retrying";
-      case "compacting":
-        return "Compacting";
-      case "reasoning":
-        return "Reasoning";
-      case "responding":
-        return "Responding";
-      case "background":
-        return "Background tasks running";
-      default:
-        return "Processing";
-    }
-  };
+const STATUS_LABELS: Record<Exclude<SessionStatus, "idle">, string> = {
+  thinking: "Thinking",
+  retrying: "Retrying",
+  compacting: "Compacting",
+  reasoning: "Reasoning",
+  responding: "Responding",
+  background: "Background tasks running",
+};
 
+export function StatusIndicator({ status }: { status: Exclude<SessionStatus, "idle"> }) {
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       {status === "background" ? (
@@ -31,7 +21,7 @@ export function StatusIndicator({ status }: { status: SessionStatus }) {
       ) : (
         <RunningIndicator className="h-4 w-4" />
       )}
-      <span className="italic">{getStatusText()}</span>
+      <span className="italic">{STATUS_LABELS[status]}</span>
     </div>
   );
 }

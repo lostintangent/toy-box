@@ -1,7 +1,8 @@
-import { Component, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { CatchBoundary } from "@tanstack/react-router";
 import { createAtom, useSelector } from "@tanstack/react-store";
-import { selectAutomationSessionIds, sessionQueries } from "@sessions/queries";
+import { sessionQueries } from "@sessions/queries";
 import { Skeleton } from "@/shared/ui/skeleton";
 import type { WorkspacePane } from "@workspace/model/panes";
 import { workspaceFileId, type WorkspaceFileMode } from "../../model";
@@ -12,6 +13,10 @@ import { WorkersMenu } from "@workers/components/WorkersMenu";
 import { useFile, useMountedContent } from "../../useFile";
 import { useEditorKind, type EditorProps, type EditorKind } from "./kinds";
 import { EditorActions } from "./actions";
+
+const AppEditor = lazy(() =>
+  import("@apps/components/panes/AppEditor").then((module) => ({ default: module.AppEditor })),
+);
 
 type EditorPaneProps = {
   pane: WorkspacePane<"editor">;
@@ -25,12 +30,13 @@ const chosenModes = createAtom<Readonly<Record<string, WorkspaceFileMode>>>({});
 export function EditorPane({ pane, variant = "normal" }: EditorPaneProps) {
   const { file, title } = pane;
   const fileId = workspaceFileId(file);
-  const { data: automationSessionIds } = useSuspenseQuery({
+  const { data: ownedByAutomation } = useSuspenseQuery({
     ...sessionQueries.catalog,
-    select: selectAutomationSessionIds,
+    select: ({ ownership }) =>
+      pane.sessionId !== undefined && ownership[pane.sessionId]?.type === "automation",
   });
   const chosenMode = useSelector(chosenModes, (modes) => modes[fileId]);
-  const mode = resolveEditorPaneMode(pane, automationSessionIds, chosenMode);
+  const mode = resolveEditorPaneMode(pane, ownedByAutomation, chosenMode);
   const kind = useEditorKind(file);
   const { binary = false, editable = !binary } = kind;
   const fileState = useFile(file, mode);
@@ -85,30 +91,23 @@ export function EditorPane({ pane, variant = "normal" }: EditorPaneProps) {
 
 /** Mounts one kind's renderer, starting it from the pane's latest text. */
 function EditorContent({ kind, file, ...props }: EditorProps & { kind: EditorKind }) {
-  const { Renderer } = kind;
   const content = useMountedContent(file);
+  const editor = { ...props, file: { ...file, content } };
   return (
-    <EditorErrorBoundary fallback={<EditorMessage>Unable to load this view.</EditorMessage>}>
+    <CatchBoundary getResetKey={() => kind.id} errorComponent={EditorFailure}>
       <Suspense fallback={<EditorSkeleton />}>
-        <Renderer {...props} file={{ ...file, content }} />
+        {"definition" in kind ? (
+          <AppEditor {...editor} definition={kind.definition} />
+        ) : (
+          <kind.Renderer {...editor} />
+        )}
       </Suspense>
-    </EditorErrorBoundary>
+    </CatchBoundary>
   );
 }
 
-class EditorErrorBoundary extends Component<
-  { children: ReactNode; fallback: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
+function EditorFailure() {
+  return <EditorMessage>Unable to load this view.</EditorMessage>;
 }
 
 function EditorBanner({ children }: { children: ReactNode }) {

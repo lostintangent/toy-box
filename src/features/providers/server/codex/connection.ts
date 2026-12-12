@@ -6,12 +6,16 @@ import type { SessionConfiguration, SessionConnection } from "@providers/server/
 import type {
   DynamicToolCallParams,
   DynamicToolCallResponse,
-  ThreadListResponse,
   ToolRequestUserInputResponse,
   Turn,
   ReasoningEffort,
 } from "./protocol";
-import { CodexTransport, type RpcNotification, type RpcRequest } from "./protocol/transport";
+import {
+  CodexTransport,
+  readPages,
+  type RpcNotification,
+  type RpcRequest,
+} from "./protocol/transport";
 import { createCodexProjector, subagentThreadId } from "./projector";
 import { encodeInput } from "./messages";
 
@@ -42,7 +46,7 @@ export class CodexConnection implements SessionConnection {
   constructor(
     private readonly rpc: CodexTransport,
     readonly nativeId: string,
-    private readonly configuration: SessionConfiguration,
+    private readonly tools: SessionConfiguration["tools"],
     model: ModelConfiguration,
     private readonly skills: readonly SessionSkill[],
   ) {
@@ -210,18 +214,17 @@ export class CodexConnection implements SessionConnection {
   /** Spawned subagents at any depth that are still loaded, and so may still be working. */
   async #loadedSubagents(): Promise<string[]> {
     const loaded: string[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: ThreadListResponse = await this.rpc.request("thread/list", {
+    const descendants = readPages((cursor) =>
+      this.rpc.request("thread/list", {
         cursor,
         limit: 100,
         ancestorThreadId: this.nativeId,
         sourceKinds: ["subAgentThreadSpawn"],
         useStateDbOnly: true,
-      });
-      for (const { id, status } of page.data) if (status.type !== "notLoaded") loaded.push(id);
-      cursor = page.nextCursor;
-    } while (cursor);
+      }),
+    );
+    for await (const { id, status } of descendants)
+      if (status.type !== "notLoaded") loaded.push(id);
     return loaded;
   }
 
@@ -282,7 +285,7 @@ export class CodexConnection implements SessionConnection {
       if (turn.terminal) throw new Error("This turn has already completed its terminal action.");
       const signal = turn.controller.signal;
       signal.throwIfAborted();
-      const tool = this.configuration.tools.find((candidate) => candidate.name === name);
+      const tool = this.tools.find((candidate) => candidate.name === name);
       if (!tool) throw new Error(`Tool ${name} is unavailable in this session.`);
       text = await tool.handler(args);
       signal.throwIfAborted();

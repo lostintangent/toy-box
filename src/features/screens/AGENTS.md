@@ -55,7 +55,8 @@ window already active in Windows. WSLg itself hasn't been verified on a Windows 
 ## Control
 
 One viewer at a time controls the host, and no key or button stays held after control ends: blur,
-disconnect, a paused capture, release, and the backend exiting all let go. Taking control raises the
+disconnect, a paused capture, release, and the backend exiting all let go. A handoff tells only the
+viewers it moves between. Taking control raises the
 exact window, and its input stops once the window's app loses focus. This is trusted-owner access to
 the host, not a sandbox.
 

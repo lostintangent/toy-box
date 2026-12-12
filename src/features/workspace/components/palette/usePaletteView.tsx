@@ -18,6 +18,7 @@ import { getAlternateAction } from "@/shared/commands/command";
 import { useCommands } from "@/shared/commands/CommandProvider";
 import { matchSearchable, searchCommands } from "@/shared/commands/search";
 import { readCommandUsage, usageWeight } from "@/shared/commands/usage";
+import { createAppPane } from "@apps/model";
 import { appQueries } from "@apps/queries";
 import type { Automation } from "@automations/model";
 import { automationMutations } from "@automations/mutations";
@@ -61,11 +62,11 @@ import {
   type PaletteState,
 } from "./palette";
 
-/** What the workspace supplies the palette: its listed (top-level) sessions. */
-export type PaletteData = { sessions: readonly Session[] };
-
 /** The open page as it's shown: its sections, and what its field and an empty list say. */
 export type PaletteView = { sections: PaletteSection[]; placeholder: string; empty: string };
+
+/** One of a group's entities: its pane's ID, what it asks of you, and its row, built when shown. */
+type PaletteEntry = { id: string; attention?: string; item: () => PaletteItem };
 
 /** A search lists no more than this of any one group, so a broad query can't bury the others. */
 const SEARCH_GROUP_LIMIT = 8;
@@ -83,7 +84,8 @@ const FILE_SEARCH_DEBOUNCE_MS = 150;
 
 export function usePaletteView(
   { stack, launch }: PaletteState,
-  { sessions: listedSessions }: PaletteData,
+  /** The workspace's listed (top-level) sessions. */
+  listedSessions: readonly Session[],
   { isMobile }: { isMobile: boolean },
 ): PaletteView {
   const page = stack.at(-1)!;
@@ -179,31 +181,62 @@ export function usePaletteView(
       run: runAutomation,
     });
 
+  const sessionAttentionOf = (id: string) =>
+    sessionAttention(activities[id]?.status, roots.isOpen(createSessionPane(id)));
+
   // Each group names what one of its rows is, which heads "This …" when the current pane has one.
-  const groups: Record<string, { icon: LucideIcon; noun: string; items: PaletteItem[] }> = {
-    Sessions: { icon: MessageSquare, noun: "session", items: sessions.map(toSessionItem) },
-    Channels: { icon: Hash, noun: "channel", items: channels.map(toChannelItem) },
+  const groups: Record<string, { icon: LucideIcon; noun: string; entries: PaletteEntry[] }> = {
+    Sessions: {
+      icon: MessageSquare,
+      noun: "session",
+      entries: sessions.map((session) => ({
+        id: createSessionPane(session.id).id,
+        attention: sessionAttentionOf(session.id),
+        item: () => toSessionItem(session),
+      })),
+    },
+    Channels: {
+      icon: Hash,
+      noun: "channel",
+      entries: channels.map((channel) => {
+        const pane = createChannelPane(channel.id);
+        const attention = channelAttention(channel, roots.isOpen(pane));
+        // A channel's unread messages alone don't make it ready for you.
+        return {
+          id: pane.id,
+          attention: attention === "unread" ? undefined : attention,
+          item: () => toChannelItem(channel),
+        };
+      }),
+    },
     Apps: {
       icon: AppWindow,
       noun: "app",
-      items: (appList?.apps ?? []).map((app) =>
-        appItem(
-          app,
-          appList?.definitions.find(({ id }) => id === app.definitionId),
-          { roots, canAdd },
-        ),
-      ),
+      entries: (appList?.apps ?? []).map((app) => ({
+        id: createAppPane(app.id).id,
+        item: () =>
+          appItem(
+            app,
+            appList?.definitions.find(({ id }) => id === app.definitionId),
+            { roots, canAdd },
+          ),
+      })),
     },
     Automations: {
       icon: Clock3,
       noun: "automation",
-      items: enabledAutomations.map(toAutomationItem),
+      entries: enabledAutomations.map((automation) => ({
+        id: createSessionPane(automation.id).id,
+        attention: sessionAttentionOf(automation.id),
+        item: () => toAutomationItem(automation),
+      })),
     },
   };
+  const entries = Object.values(groups).flatMap((group) => group.entries);
+  const rowsOf = (entries: readonly PaletteEntry[]) => entries.map(({ item }) => item());
 
   // "This …" is what can be done in place to the current pane, or to the session it belongs to.
   // A child session isn't listed, but its pane offers what its sidebar row does: all but grouping.
-  const rows = Object.values(groups).flatMap(({ items }) => items);
   const subject =
     currentPane?.sessionId === undefined ? currentPane : createSessionPane(currentPane.sessionId);
   const child = Object.values(childrenByParent)
@@ -211,7 +244,8 @@ export function usePaletteView(
     .find(({ id }) => id === currentPane?.sessionId);
   const subjectRow =
     subject &&
-    (rows.find(({ id }) => id === subject.id) ?? (child && sessionItem(child, { roots, canAdd })));
+    (entries.find(({ id }) => id === subject.id)?.item() ??
+      (child && sessionItem(child, { roots, canAdd })));
   const currentActions: PaletteItem[] = subjectRow
     ? (subjectRow.actions ?? [])
         .filter((action) => action !== getAlternateAction(subjectRow))
@@ -222,15 +256,15 @@ export function usePaletteView(
   const commands = providedCommands.filter(({ id }) => id !== "workspace.search");
 
   const destinations: PaletteItem[] = [
-    ...Object.entries(groups).flatMap(([group, { icon, items }]) =>
-      items.length > 0
+    ...Object.entries(groups).flatMap(([group, { icon, entries }]) =>
+      entries.length > 0
         ? [
             {
               id: `palette.${group.toLowerCase()}`,
               title: group,
               group: "Go to",
               icon,
-              accessory: items.length,
+              accessory: entries.length,
               page: { kind: "group", group } as const,
             },
           ]
@@ -320,7 +354,12 @@ export function usePaletteView(
   switch (page.kind) {
     case "root": {
       if (prompt) {
-        const matches = search([...rows, ...currentActions, ...commands, ...destinations]);
+        const matches = search([
+          ...rowsOf(entries),
+          ...currentActions,
+          ...commands,
+          ...destinations,
+        ]);
         return {
           sections: [
             ...sectionByGroup(matches, SEARCH_GROUP_LIMIT),
@@ -331,27 +370,8 @@ export function usePaletteView(
         };
       }
 
-      // Within each tier, sessions lead, then channels, then automations.
-      const sessionAttentionOf = ({ id }: { id: string }) =>
-        sessionAttention(activities[id]?.status, roots.isOpen(createSessionPane(id)));
-      const readyForYou = rankReadyForYou([
-        ...sessions.map((session) => ({
-          attention: sessionAttentionOf(session),
-          item: () => toSessionItem(session),
-        })),
-        ...channels.map((channel) => {
-          const attention = channelAttention(channel, roots.isOpen(createChannelPane(channel.id)));
-          // A channel's unread messages alone don't make it ready for you.
-          return {
-            attention: attention === "unread" ? undefined : attention,
-            item: () => toChannelItem(channel),
-          };
-        }),
-        ...enabledAutomations.map((automation) => ({
-          attention: sessionAttentionOf(automation),
-          item: () => toAutomationItem(automation),
-        })),
-      ]).map(({ item }) => item());
+      // Within each tier, sessions lead, then channels, then automations. Apps ask nothing of you.
+      const readyForYou = rowsOf(rankReadyForYou(entries));
       // Sessions past the cap fall through to the sections below.
       const listedIds = new Set(readyForYou.map(({ id }) => id));
       const triage = triageSessions(
@@ -374,7 +394,7 @@ export function usePaletteView(
           { heading: "Recent", matches: listItems(triage.recent.map(toSessionItem)) },
           ...sectionByGroup(listItems(commands)),
           { heading: "Go to", matches: listItems(destinations) },
-        ].filter(({ matches }) => matches.length > 0),
+        ],
         placeholder: rootPlaceholder,
         empty: "Nothing here yet",
       };
@@ -382,7 +402,9 @@ export function usePaletteView(
 
     case "group":
       return {
-        sections: [{ matches: search(groups[page.group]?.items ?? []).slice(0, PAGE_LIMIT) }],
+        sections: [
+          { matches: search(rowsOf(groups[page.group]?.entries ?? [])).slice(0, PAGE_LIMIT) },
+        ],
         placeholder: `Search ${page.group.toLowerCase()}…`,
         empty: prompt ? "No results" : `No ${page.group.toLowerCase()}`,
       };
@@ -406,7 +428,7 @@ export function usePaletteView(
             })),
           },
           { matches: matchSearchable(changeDirectory, prompt) ? listItems([changeDirectory]) : [] },
-        ].filter(({ matches }) => matches.length > 0),
+        ],
         placeholder: directoryName ? `Search files in ${directoryName}…` : "Search files…",
         empty: !directory ? "No recent directory" : isSearchingFiles ? "Searching…" : "No results",
       };

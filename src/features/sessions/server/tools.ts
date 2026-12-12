@@ -29,21 +29,39 @@ export const sessionTitleTools = [updateSessionTitleTool];
 export const modelTools = [
   defineTool("list_models", {
     description:
-      "Lists available providers and models with the IDs and options needed to configure sessions and channel members.",
+      "Lists available providers and models with the IDs and options needed to configure sessions, channels, and channel members.",
     parameters: z
       .object({
         provider: z
           .string()
           .optional()
           .describe("Optional provider filter. Omit it to return every available model."),
+        server: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Another of the owner's Toy Box servers, by name, to list its models for a channel created there. Omit it for this one.",
+          ),
       })
       .strict(),
-    handler: async ({ provider }) => {
-      const models = await (await import("@providers/server")).listModels();
+    handler: async ({ provider, server }) => {
+      const models = server
+        ? await listPeerModels(server)
+        : await (await import("@providers/server")).listModels();
       return provider ? models.filter((model) => model.provider === provider) : models;
     },
   }),
 ] as const;
+
+/** Another server's models, as its own list_models would answer. */
+async function listPeerModels(server: string) {
+  const { findPeerServer, read } = await import("@workspace/server/peers");
+  const { origin } = await findPeerServer(server);
+  return (await read(`${origin}/api/v1/models`, peerModelsSchema)).models;
+}
+
+const peerModelsSchema = z.object({ models: z.array(z.looseObject({ provider: z.string() })) });
 
 export const sessionHistoryTools = [
   defineTool("list_sessions", {

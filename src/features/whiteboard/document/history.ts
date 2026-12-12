@@ -9,44 +9,30 @@ export type HistoryEntry =
   | { type: "children"; parent: Element; before: readonly Node[]; after: readonly Node[] }
   | { type: "compound"; entries: readonly HistoryEntry[] };
 
+/** One attribute's value before an edit. Its value after is read when the edit completes. */
 export type AttributeSnapshot = {
-  readonly namespace: string | null;
+  readonly element: Element;
   readonly name: string;
-  readonly value: string | null;
+  readonly before: string | null;
 };
 
-type AttributeTransition = {
-  readonly element: Element;
-  readonly before: AttributeSnapshot;
-  readonly after: AttributeSnapshot;
-};
+type AttributeTransition = AttributeSnapshot & { readonly after: string | null };
 
 const MAX_SVG_HISTORY_SIZE = 50;
 
-export function snapshotAttribute(
-  element: Element,
-  name: string,
-  namespace: string | null = null,
-): AttributeSnapshot {
-  return {
-    namespace,
-    name,
-    value: namespace ? element.getAttributeNS(namespace, name) : element.getAttribute(name),
-  };
+export function snapshotAttribute(element: Element, name: string): AttributeSnapshot {
+  return { element, name, before: element.getAttribute(name) };
 }
 
+/** Records the snapshotted attributes an edit changed, or null if it changed none. */
 export function createAttributesHistoryEntry(
-  transitions: readonly AttributeTransition[],
+  snapshots: readonly AttributeSnapshot[],
 ): HistoryEntry | null {
-  const changedAttributes = transitions.filter(
-    ({ before, after }) =>
-      before.value !== after.value ||
-      before.name !== after.name ||
-      before.namespace !== after.namespace,
-  );
-  return changedAttributes.length > 0
-    ? { type: "attributes", transitions: changedAttributes }
-    : null;
+  const transitions = snapshots.flatMap((snapshot) => {
+    const after = snapshot.element.getAttribute(snapshot.name);
+    return after === snapshot.before ? [] : [{ ...snapshot, after }];
+  });
+  return transitions.length > 0 ? { type: "attributes", transitions } : null;
 }
 
 export function createChildrenHistoryEntry(
@@ -57,7 +43,7 @@ export function createChildrenHistoryEntry(
   const unchanged =
     before.length === after.length &&
     before.every((node, index) => node === after[index] || node.isEqualNode(after[index]));
-  return unchanged ? null : { type: "children", parent, before: [...before], after: [...after] };
+  return unchanged ? null : { type: "children", parent, before, after };
 }
 
 export function createCompoundHistoryEntry(
@@ -98,11 +84,10 @@ export function redoHistory(history: History): History | null {
 export function applyHistoryEntry(entry: HistoryEntry, direction: "undo" | "redo"): void {
   switch (entry.type) {
     case "attributes": {
-      for (const transition of entry.transitions) {
-        writeAttribute(
-          transition.element,
-          direction === "undo" ? transition.before : transition.after,
-        );
+      for (const { element, name, before, after } of entry.transitions) {
+        const value = direction === "undo" ? before : after;
+        if (value === null) element.removeAttribute(name);
+        else element.setAttribute(name, value);
       }
       return;
     }
@@ -114,18 +99,6 @@ export function applyHistoryEntry(entry: HistoryEntry, direction: "undo" | "redo
       const entries = direction === "undo" ? [...entry.entries].reverse() : entry.entries;
       for (const childEntry of entries) applyHistoryEntry(childEntry, direction);
     }
-  }
-}
-
-function writeAttribute(element: Element, attribute: AttributeSnapshot): void {
-  const { namespace, name, value } = attribute;
-  if (value === null) {
-    if (namespace) element.removeAttributeNS(namespace, name);
-    else element.removeAttribute(name);
-  } else if (namespace) {
-    element.setAttributeNS(namespace, name, value);
-  } else {
-    element.setAttribute(name, value);
   }
 }
 

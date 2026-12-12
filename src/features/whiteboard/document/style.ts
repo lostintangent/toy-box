@@ -5,7 +5,7 @@ import {
   snapshotAttribute,
   type HistoryEntry,
 } from "./history";
-import { resolveSvgFillPattern } from "./nodes";
+import { resolveFill } from "./nodes";
 
 export type Fill = {
   color: string;
@@ -78,68 +78,39 @@ export function styleElements(
   change: StyleChange,
 ): HistoryEntry | null {
   const style = readElementStyle(elements, document.getSnapshot());
-  if (change.property === "color" && style.colorElements.length > 0) {
-    return setElementColor(style.colorElements, change.value);
+  switch (change.property) {
+    case "color":
+      return setAttribute(style.colorElements, "stroke", change.value);
+    case "strokeWidth":
+      return setAttribute(style.widthElements, "stroke-width", String(change.value));
+    case "fill": {
+      if (style.fillElements.length === 0) return null;
+      const { value, definitions } = resolveFill(document.root, change.value);
+      return createCompoundHistoryEntry([
+        document.appendDefinitions(definitions),
+        setAttribute(style.fillElements, "fill", value),
+      ]);
+    }
+    case "fontSize":
+      return null;
   }
-  if (change.property === "strokeWidth" && style.widthElements.length > 0) {
-    return setElementWidth(style.widthElements, change.value);
-  }
-  if (change.property === "fill" && style.fillElements.length > 0) {
-    return setElementFill(document, style.fillElements, change.value);
-  }
-  return null;
 }
 
-export function setElementColor(
+/** Sets one attribute on every element as one edit. Text carries its color as its fill. */
+function setAttribute(
   elements: readonly SVGGraphicsElement[],
-  color: string,
+  attribute: string,
+  value: string,
 ): HistoryEntry | null {
   return createAttributesHistoryEntry(
     elements.map((element) => {
-      const attributeName = element.localName.toLowerCase() === "text" ? "fill" : "stroke";
-      const before = snapshotAttribute(element, attributeName);
-      element.setAttribute(attributeName, color);
-      return { element, before, after: snapshotAttribute(element, attributeName) };
+      const name =
+        attribute === "stroke" && element.localName.toLowerCase() === "text" ? "fill" : attribute;
+      const snapshot = snapshotAttribute(element, name);
+      element.setAttribute(name, value);
+      return snapshot;
     }),
   );
-}
-
-export function setElementWidth(
-  elements: readonly SVGGraphicsElement[],
-  width: number,
-): HistoryEntry | null {
-  return createAttributesHistoryEntry(
-    elements.map((element) => {
-      const before = snapshotAttribute(element, "stroke-width");
-      element.setAttribute("stroke-width", String(width));
-      return { element, before, after: snapshotAttribute(element, "stroke-width") };
-    }),
-  );
-}
-
-export function setElementFill(
-  document: SvgDocument,
-  elements: readonly SVGGraphicsElement[],
-  fill: Fill | null,
-): HistoryEntry | null {
-  let value = "none";
-  let definitionEntry: HistoryEntry | null = null;
-  if (fill?.style === "solid") {
-    value = fill.color;
-  } else if (fill) {
-    const pattern = resolveSvgFillPattern(document.root, fill.style, fill.color);
-    value = `url(#${pattern.id})`;
-    definitionEntry = pattern.definition ? document.appendDefinitions([pattern.definition]) : null;
-  }
-
-  const attributeEntry = createAttributesHistoryEntry(
-    elements.map((element) => {
-      const before = snapshotAttribute(element, "fill");
-      element.setAttribute("fill", value);
-      return { element, before, after: snapshotAttribute(element, "fill") };
-    }),
-  );
-  return createCompoundHistoryEntry([definitionEntry, attributeEntry]);
 }
 
 function readFill(root: SVGSVGElement, element: SVGGraphicsElement): Fill | undefined {

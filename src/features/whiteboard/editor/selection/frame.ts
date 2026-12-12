@@ -1,4 +1,4 @@
-import { matrixFromDom, transformPoint, type Matrix2D } from "./transform";
+import { transformPoint } from "./transform";
 import type { Point, Rect } from "../../document";
 
 /** The screen-space manipulation frame for one or more selected native SVG elements. */
@@ -43,9 +43,8 @@ export function measureElementFrame(
     const box = element.getBBox();
     const matrix = element.getScreenCTM();
     if (!matrix || box.width < 0 || box.height < 0) return null;
-    const screenMatrix = matrixFromDom(matrix);
     const project = (point: Point): Point => {
-      const clientPoint = transformPoint(screenMatrix, point);
+      const clientPoint = transformPoint(matrix, point);
       return { x: clientPoint.x - origin.left, y: clientPoint.y - origin.top };
     };
     const corners = [
@@ -61,7 +60,7 @@ export function measureElementFrame(
         y: corners.reduce((sum, point) => sum + point.y, 0) / corners.length,
       },
       ...(element.localName.toLowerCase() === "line"
-        ? { lineEndpoints: readLineEndpoints(element as SVGLineElement, screenMatrix, origin) }
+        ? { lineEndpoints: readLineEndpoints(element as SVGLineElement, project) }
         : {}),
     };
   } catch {
@@ -171,13 +170,8 @@ function boundsOfPoints(points: readonly Point[]): Rect {
 
 function readLineEndpoints(
   element: SVGLineElement,
-  screenMatrix: Matrix2D,
-  origin: Pick<DOMRect, "left" | "top">,
+  project: (point: Point) => Point,
 ): { start: Point; end: Point } {
-  const project = (point: Point): Point => {
-    const clientPoint = transformPoint(screenMatrix, point);
-    return { x: clientPoint.x - origin.left, y: clientPoint.y - origin.top };
-  };
   return {
     start: project({ x: element.x1.baseVal.value, y: element.y1.baseVal.value }),
     end: project({ x: element.x2.baseVal.value, y: element.y2.baseVal.value }),

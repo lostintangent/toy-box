@@ -166,7 +166,7 @@ function useSyntaxHighlightedDiff(source: DiffRenderSource): DiffLine[] {
 }
 
 function DiffHunkView({ hunk, path }: { hunk: DiffHunk; path: string }) {
-  // FileDiffView keys this mounted state by hunk content, so async highlighting
+  // FileDiffsView keys each file by its content, so async highlighting
   // cannot turn its own state update into another highlighting pass.
   const [source] = useState(() => createDiffRenderSource(hunk, path));
   const displayDiffLines = useSyntaxHighlightedDiff(source);
@@ -217,12 +217,8 @@ function FileDiffView({
       {showHeader && <FileDiffHeader file={file} cwd={cwd} />}
       <div className={showHeader ? "p-2 space-y-2" : "space-y-2"}>
         {file.hunks.map((hunk, index) => (
-          <DiffHunkView
-            // eslint-disable-next-line react/no-array-index-key -- content resets highlight state; index disambiguates identical hunks
-            key={`${getDiffHunkKey(hunk)}:${index}`}
-            hunk={hunk}
-            path={file.path}
-          />
+          // eslint-disable-next-line react/no-array-index-key -- the file's content key resets its hunks
+          <DiffHunkView key={index} hunk={hunk} path={file.path} />
         ))}
       </div>
     </div>
@@ -236,7 +232,7 @@ function FileDiffsView({ fileDiffs, cwd }: { fileDiffs: FileDiff[]; cwd?: string
     <div className={showFileHeaders ? "divide-y divide-border/50" : undefined}>
       {fileDiffs.map((file) => (
         <FileDiffView
-          key={getFileDiffKey(file)}
+          key={JSON.stringify(file)}
           file={file}
           cwd={cwd}
           showHeader={showFileHeaders}
@@ -244,19 +240,6 @@ function FileDiffsView({ fileDiffs, cwd }: { fileDiffs: FileDiff[]; cwd?: string
       ))}
     </div>
   );
-}
-
-function encodeKeyPart(value: string): string {
-  return `${value.length}:${value}`;
-}
-
-function getDiffHunkKey(hunk: DiffHunk): string {
-  return hunk.map((line) => `${line.type[0]}${encodeKeyPart(line.text)}`).join("");
-}
-
-function getFileDiffKey(file: FileDiff): string {
-  const hunkKey = file.hunks.map(getDiffHunkKey).join("|");
-  return `${encodeKeyPart(file.path)}:${file.status}:${hunkKey}`;
 }
 
 function getFileDiffToolCallLabel(

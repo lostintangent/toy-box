@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildScreenBackend } from "../backends/build";
 import { SCREEN_CAPTURE, startScreenBackend } from "../server/backend";
-import { ScreenRuntime, type ScreenPeer } from "../server/runtime";
+import { ScreenRuntime, type ScreenPeer, type ScreenViewer } from "../server/runtime";
 import { decodeScreenPacket, type ScreenServerMessage } from "../model/protocol";
 import type { ScreenFrame } from "../model";
 
@@ -102,9 +102,9 @@ async function run(executable: string, profilePath: string) {
   const count = () => ({ frames: 0, bytes: 0, regions: 0, updatedPixels: 0, maxUpdatedPixels: 0 });
   const fast = { value: count() },
     remote = { value: count() };
+  const viewers: Record<string, ScreenViewer> = {};
   function peer(id: string, counter: typeof fast, delay: number): ScreenPeer {
     return {
-      id,
       close() {},
       send(data) {
         if (typeof data === "string") {
@@ -130,7 +130,7 @@ async function run(executable: string, profilePath: string) {
         }
         const timer = setTimeout(() => {
           timers.delete(timer);
-          screenRuntime.acknowledge(screenId, id, frame.sequence);
+          viewers[id]!.acknowledge(frame.sequence);
         }, delay);
         timers.add(timer);
       },
@@ -204,8 +204,8 @@ async function run(executable: string, profilePath: string) {
         );
       }
       screenId = displayId ?? screen.id;
-      screenRuntime.attach(screenId, peer("fast", fast, 0));
-      screenRuntime.attach(screenId, peer("remote", remote, 50));
+      viewers.fast = screenRuntime.attach(screenId, peer("fast", fast, 0));
+      viewers.remote = screenRuntime.attach(screenId, peer("remote", remote, 50));
       const started = linux && { cpuMs: await backendCpuMs(executable), at: performance.now() };
       for (let attempt = 0; !state && attempt < 100; attempt++) await Bun.sleep(100);
       assert(state && state.status !== "ended", state?.reason ?? "Native capture did not open.");
@@ -220,7 +220,7 @@ async function run(executable: string, profilePath: string) {
       const idle = await phase("static", 5);
       let input: { clicks: number; samples: number[]; p95Ms: number } | null = null;
       if (!compare && !displayId) {
-        await screenRuntime.takeControl(screenId, "fast");
+        await viewers.fast.takeControl();
         await Bun.sleep(500);
         const samples: number[] = [];
         for (let i = 0; i < 10; i++) {
@@ -232,7 +232,7 @@ async function run(executable: string, profilePath: string) {
           );
           const start = performance.now();
           try {
-            await screenRuntime.input(screenId, "fast", [
+            await viewers.fast.input([
               { type: "pointer", x: source.x, y: source.y, phase: "down", button: 0 },
               { type: "pointer", x: source.x, y: source.y, phase: "up", button: 0 },
             ]);
@@ -246,7 +246,7 @@ async function run(executable: string, profilePath: string) {
         const clicks = await evaluate<number>(
           "async page=>page.evaluate(()=>window.screenBenchmark.clicks)",
         );
-        await screenRuntime.releaseControl(screenId, "fast");
+        await viewers.fast.releaseControl();
         const p95Ms = [...samples].sort((a, b) => a - b)[Math.ceil(samples.length * 0.95) - 1]!;
         input = { clicks, samples, p95Ms };
       }

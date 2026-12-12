@@ -227,7 +227,7 @@ export function canRegenerateSection(section: BriefSection): boolean {
  */
 export function canRemoveEntity(document: BriefDocument, entityId: BriefEntityId): boolean {
   const owner = document.sections.find(
-    (section) => section.id === entityId || removableItemIds(section).includes(entityId),
+    (section) => section.id === entityId || holdsRemovableItem(section, entityId),
   );
   if (!owner) return false;
   return (
@@ -253,16 +253,16 @@ export function removeEntity(document: BriefDocument, entityId: BriefEntityId): 
   return repaired.sections.length > 0 ? repaired : document;
 }
 
-function removableItemIds(section: BriefSection): string[] {
+function holdsRemovableItem(section: BriefSection, itemId: string): boolean {
   switch (section.kind) {
     case "findings":
-      return section.items.map((item) => item.id);
+      return section.items.some((item) => item.id === itemId);
     case "records":
-      return section.items.flatMap((item) => (item.change === "new" ? [item.id] : []));
+      return section.items.some((item) => item.id === itemId && item.change === "new");
     case "exhibits":
-      return section.items.flatMap((item) => (item.change === "new" ? [item.id] : []));
+      return section.items.some((item) => item.id === itemId && item.change === "new");
     default:
-      return [];
+      return false;
   }
 }
 

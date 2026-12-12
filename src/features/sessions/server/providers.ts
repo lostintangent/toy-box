@@ -6,6 +6,7 @@ import {
   sessionProviders,
 } from "@providers/server";
 import { homedir } from "node:os";
+import { z } from "zod";
 import type { Session, SessionContext, SessionType } from "../model";
 import { normalizeModelConfiguration, type ModelConfiguration } from "@providers/model";
 import {
@@ -80,7 +81,7 @@ export async function listSessions(limit?: number): Promise<Session[]> {
 
 /** Read Sessions by public ID, omitting any without a provider history. */
 export async function findSessions(sessionIds: string[]): Promise<Session[]> {
-  const records = new Map((await readSessions()).map((record) => [record.id, record]));
+  const records = new Map((await readSessions(sessionIds)).map((record) => [record.id, record]));
   const sessions = await Promise.all(
     sessionIds.map(async (id) => {
       const record = records.get(id);
@@ -156,10 +157,11 @@ function configuration(
     allowUserQuestions: options.sessionType === "standard" || options.sessionType === "hyper",
     tools: (options.tools ?? []).map((tool) => ({
       ...tool,
-      handler: async (args) =>
-        toolResultText(
-          await tool.handler(tool.parameters ? tool.parameters.parse(args) : args, context),
-        ),
+      handler: async (args) => {
+        const parsed = tool.parameters?.safeParse(args);
+        if (parsed?.success === false) throw new Error(z.prettifyError(parsed.error));
+        return toolResultText(await tool.handler(parsed ? parsed.data : args, context));
+      },
     })),
     instructions: buildSessionSystemPrompt(sessionId, options),
     skillDirectories: getSessionSkillDirectories(),

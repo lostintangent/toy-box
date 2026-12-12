@@ -72,13 +72,7 @@ export class AppStateStore {
       };
 
       const current = this.store.state;
-      let optimistic: AppInstance;
-      try {
-        optimistic = pending.apply(current);
-      } catch (error) {
-        reject(error);
-        return;
-      }
+      const optimistic = pending.apply(current);
       if (optimistic === current) {
         resolve();
         return;

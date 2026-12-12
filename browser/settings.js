@@ -2,7 +2,7 @@ export const DEFAULT_SERVER_URL = "http://localhost:3100";
 
 const INBOX_PATH = "/api/v1/inbox";
 const SERVER_URL_KEY = "serverUrl";
-const DEFAULT_HOST_PERMISSION = getHostPermission(DEFAULT_SERVER_URL);
+const DEFAULT_HOST_PERMISSION = parseServerSetting(DEFAULT_SERVER_URL).hostPermission;
 
 export async function getInboxEndpoint() {
   return (await getServerSetting()).inboxEndpoint;
@@ -17,9 +17,7 @@ export async function getServerSetting() {
   }
 }
 
-export async function saveServerSetting(value) {
-  const next = parseServerSetting(value);
-
+export async function saveServerSetting(next) {
   // Keep this request before the first asynchronous boundary. Browsers only
   // allow optional permissions to be requested from a user action.
   const granted = await browser.permissions.request({
@@ -46,11 +44,12 @@ export async function saveServerSetting(value) {
 export function parseServerSetting(value) {
   const input = typeof value === "string" ? value.trim() : "";
 
-  if (!URL.canParse(input)) {
+  let url;
+  try {
+    url = new URL(input);
+  } catch {
     throw new Error("Enter an absolute HTTP or HTTPS server URL.");
   }
-
-  const url = new URL(input);
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("The Toy Box server must use HTTP or HTTPS.");
@@ -73,15 +72,8 @@ export function parseServerSetting(value) {
   return {
     serverUrl,
     inboxEndpoint: `${serverUrl}${INBOX_PATH}`,
-    hostPermission: getHostPermission(serverUrl),
+    // Firefox match patterns do not support ports. Omitting it grants only this
+    // scheme and host, across whichever port hosts the configured Toy Box server.
+    hostPermission: `${url.protocol}//${url.hostname}/*`,
   };
-}
-
-function getHostPermission(serverUrl) {
-  const url = new URL(serverUrl);
-
-  // Firefox match patterns do not support ports. Omitting it grants only this
-  // scheme and host, across whichever port hosts the configured Toy Box server.
-  url.port = "";
-  return `${url.origin}/*`;
 }

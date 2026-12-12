@@ -2,7 +2,7 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { expect, onTestFinished, test } from "bun:test";
-import { getPeerServers, listPeers } from "./peers";
+import { findPeerServer, getPeerServers, listPeers } from "./peers";
 import { servePeer, setPeers, toyBoxServer } from "./testFixtures";
 
 /** Puts a `tailscale` on PATH for one test, which answers `status` with the given status only when
@@ -52,4 +52,14 @@ test("lists only the peers that answer as Toy Box servers, with their names and 
   expect(await getPeerServers()).toEqual([
     { origin: studio.origin, name: "Studio", version: "0.4.0", installedVersion: null },
   ]);
+});
+
+test("a server is found by its name, and an unknown name lists the servers that answered", async () => {
+  const studio = servePeer(toyBoxServer("Studio"));
+  setPeers(studio.href, "http://127.0.0.1:1");
+
+  expect(await findPeerServer("Studio")).toMatchObject({ origin: studio.origin });
+  await expect(findPeerServer("Attic")).rejects.toThrow(
+    'No server named "Attic" answered. Servers that did: "Studio".',
+  );
 });

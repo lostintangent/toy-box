@@ -47,12 +47,12 @@ to peers. Each server's own update and restart stay local, so no request bounces
 
 Native clients reach the server resource at `/api/v1/server`:
 
-| Route                         | Effect                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `GET /api/v1/server`          | answers `{ id, name, accentColor, version, installedVersion, peers }`     |
-| `PATCH /api/v1/server`        | changes only the `name` or `accentColor` it names, and answers the server |
-| `POST /api/v1/server/update`  | answers the server once the install finishes                              |
-| `POST /api/v1/server/restart` | answers 202 before the server goes down                                   |
+| Route                         | Effect                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------- |
+| `GET /api/v1/server`          | answers `{ id, name, accentColor, timeZone, version, installedVersion, peers }` |
+| `PATCH /api/v1/server`        | changes only the `name` or `accentColor` it names, and answers the server       |
+| `POST /api/v1/server/update`  | answers the server once the install finishes                                    |
+| `POST /api/v1/server/restart` | answers 202 before the server goes down                                         |
 
 `installedVersion` is `null` when no package manager owns the install, as under `bun dev`, and
 both commands then refuse.

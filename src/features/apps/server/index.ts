@@ -98,17 +98,17 @@ export async function createApp(
   input: z.output<typeof createAppInputSchema>,
 ): Promise<AppInstance> {
   return changeDefinition(input.definitionId, async () => {
-    const source = await appDefinitionRegistry.get(input.definitionId);
-    if (!source) throw new Error(`App definition "${input.definitionId}" was not found.`);
+    const definition = await appDefinitionRegistry.get(input.definitionId);
+    if (!definition) throw new Error(`App definition "${input.definitionId}" was not found.`);
 
     const app = await new AppDatabase(await getStateDatabase()).create({
-      definitionId: source.id,
-      title: input.title ?? source.title,
-      color: input.color ?? source.color,
+      definitionId: definition.id,
+      title: input.title ?? definition.title,
+      color: input.color ?? definition.color,
       state:
         input.state === undefined
-          ? source.state.default
-          : parseAppState(source.state.schema, input.state),
+          ? definition.state.default
+          : parseAppState(definition.state.schema, input.state),
     });
     broadcast({ type: "app.upserted", app });
     return app;

@@ -3,7 +3,7 @@
 import { defineCommand, runMain } from "citty";
 import open from "open";
 
-import { version } from "../../package.json";
+import { description, version } from "../../package.json";
 import { getProcessValue } from "../shared/server/processState";
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -15,11 +15,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 const main = defineCommand({
-  meta: {
-    name: "Toy Box",
-    version,
-    description: "Self-hosted agent server for Codex and GitHub Copilot",
-  },
+  meta: { name: "Toy Box", version, description },
   args: {
     cwd: {
       type: "positional",
@@ -38,10 +34,11 @@ const main = defineCommand({
       default: "127.0.0.1",
       description: "Host to bind to",
     },
-    "no-open": {
+    open: {
       type: "boolean",
-      default: false,
-      description: "Don't open the browser automatically",
+      default: true,
+      description: "Open the browser automatically",
+      negativeDescription: "Don't open the browser automatically",
     },
   },
   async run({ args }) {
@@ -69,8 +66,7 @@ const main = defineCommand({
     // @ts-expect-error - built output has no types
     await import("../../.output/server/index.mjs");
 
-    const shouldOpenBrowser = args["no-open"] === false && process.stdout.isTTY;
-    if (shouldOpenBrowser) {
+    if (args.open && process.stdout.isTTY) {
       void open(`http://localhost:${args.port}`).catch((error) => {
         console.error("Unable to open browser:", error);
       });

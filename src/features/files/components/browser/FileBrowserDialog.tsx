@@ -174,12 +174,6 @@ function FileBrowser({
     onStartFileCreation: onOpenFile ? setCreatingFileIn : undefined,
     onCancelFileCreation: onOpenFile ? cancelFileCreation : undefined,
   };
-  const isEmpty =
-    !!listing &&
-    listing.directories.length === 0 &&
-    (!onOpenFile || listing.files.every((file) => !acceptsExtension(file.path, extensions))) &&
-    creatingFileIn !== listing.currentPath;
-
   return (
     <TreeContext.Provider value={context}>
       {listing && (
@@ -237,9 +231,6 @@ function FileBrowser({
                 />
               )}
               <DirectoryChildren key={listing.currentPath} listing={listing} depth={0} />
-              {isEmpty && (
-                <div className="py-8 text-center text-sm text-muted-foreground">Empty folder</div>
-              )}
             </>
           ) : null}
         </div>
@@ -293,7 +284,7 @@ function FileBrowserLoading() {
 }
 
 function DirectoryChildren({ listing, depth }: { listing: DirectoryListing; depth: number }) {
-  const { extensions, onOpenFile } = useTree();
+  const { extensions, onOpenFile, creatingFileIn } = useTree();
   const [showAll, setShowAll] = useState(false);
   const files = onOpenFile
     ? listing.files.filter((file) => acceptsExtension(file.path, extensions))
@@ -330,13 +321,18 @@ function DirectoryChildren({ listing, depth }: { listing: DirectoryListing; dept
           Show {hiddenEntryCount.toLocaleString()} more entries
         </button>
       )}
+      {depth === 0 &&
+        listing.directories.length === 0 &&
+        files.length === 0 &&
+        creatingFileIn !== listing.currentPath && (
+          <div className="py-8 text-center text-sm text-muted-foreground">Empty folder</div>
+        )}
     </>
   );
 }
 
 function DirectoryNode({ entry, depth }: { entry: DirectoryEntry; depth: number }) {
   const {
-    showDotfiles,
     onOpenFile,
     onSelect,
     selectedPath,
@@ -345,10 +341,6 @@ function DirectoryNode({ entry, depth }: { entry: DirectoryEntry; depth: number 
     onCancelFileCreation,
   } = useTree();
   const [expanded, setExpanded] = useState(false);
-  const { data: listing, isPending } = useQuery({
-    ...fileQueries.browse(entry.path, showDotfiles),
-    enabled: expanded,
-  });
   const toggle = () => setExpanded((current) => !current);
 
   return (
@@ -398,16 +390,22 @@ function DirectoryNode({ entry, depth }: { entry: DirectoryEntry; depth: number 
               onCreated={onOpenFile}
             />
           )}
-          {isPending ? (
-            <Row depth={depth + 1} icon={Loader2} label="Loading…" muted spin />
-          ) : listing ? (
-            <DirectoryChildren key={listing.currentPath} listing={listing} depth={depth + 1} />
-          ) : (
-            <Row depth={depth + 1} icon={AlertCircle} label="Unable to read" muted />
-          )}
+          <ExpandedDirectory path={entry.path} depth={depth + 1} />
         </>
       )}
     </>
+  );
+}
+
+/** An expanded folder's listing, which only an expanded folder observes. */
+function ExpandedDirectory({ path, depth }: { path: string; depth: number }) {
+  const { showDotfiles } = useTree();
+  const { data: listing, isPending } = useQuery(fileQueries.browse(path, showDotfiles));
+  if (isPending) return <Row depth={depth} icon={Loader2} label="Loading…" muted spin />;
+  return listing ? (
+    <DirectoryChildren key={listing.currentPath} listing={listing} depth={depth} />
+  ) : (
+    <Row depth={depth} icon={AlertCircle} label="Unable to read" muted />
   );
 }
 

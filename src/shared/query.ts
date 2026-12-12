@@ -41,10 +41,15 @@ export function reducedQuery<State, Event, const Key extends QueryKey>({
     }
   }
 
-  /** Apply a live, optimistic, or confirmed event to the cached snapshot. */
+  /** Apply a live, optimistic, or confirmed event to the cached snapshot. An event the reducer
+   *  leaves unchanged writes nothing, but still joins the journal, since it can change a snapshot
+   *  in flight. */
   function apply(queryClient: QueryClient, event: Event): void {
     activeReads.get(queryClient)?.events.push(event);
-    queryClient.setQueryData<State>(queryKey, (state) => (state ? reduce(state, event) : state));
+    queryClient.setQueryData<State>(queryKey, (state) => {
+      const next = state && reduce(state, event);
+      return next === state ? undefined : next;
+    });
   }
 
   /** Read a fresh snapshot after events may have been missed. */

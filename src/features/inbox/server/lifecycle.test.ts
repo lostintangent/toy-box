@@ -8,14 +8,7 @@ import { WorkerDatabase } from "@workers/server/database";
 import { detachManagedSession } from "@/server/managedSessions";
 import { SMALL_JSON_MAX_BYTES } from "@/shared/smallJson";
 import type { InboxEntry } from "../model";
-import {
-  deleteInboxEntry,
-  dispatchInboxTask,
-  failInboxTask,
-  getInboxEntry,
-  listInboxEntries,
-  sendToInbox,
-} from "./index";
+import { deleteInboxEntry, dispatchInboxTask, listInboxEntries, sendToInbox } from "./index";
 
 // Keep Inbox and Worker persistence real; control only the Session execution boundary.
 async function openInbox() {
@@ -31,9 +24,10 @@ async function openInbox() {
       broadcast({ type: "session.deleted", sessionId });
     },
   );
+  /** Complete every launched run, including its retention. */
   async function finish(result: SessionCompletion = { status: "completed" }) {
     completion.resolve(result);
-    await Bun.sleep(0);
+    await sessionRuntime.waitForSessions(createSession.mock.calls.map(([sessionId]) => sessionId));
   }
   onTestFinished(async () => {
     await finish();
@@ -68,16 +62,14 @@ test("configured tasks publish readable results and retain them until deletion",
     kind: "pending",
   } satisfies InboxEntry;
   expect(await announcedEntries).toEqual([pending]);
-  await waitFor(async () => {
-    expect(createSession).toHaveBeenCalledWith(
-      sessionId,
-      launch.message,
-      expect.objectContaining(launch.location),
-    );
-  });
+  expect(createSession).toHaveBeenCalledWith(
+    sessionId,
+    launch.message,
+    expect.objectContaining(launch.location),
+  );
 
-  const createdAt = (await getInboxEntry(sessionId))!.createdAt;
-  await sendToInbox(sessionId, "Report ready", "report.md");
+  const createdAt = (await findInboxEntry(sessionId))!.createdAt;
+  await sendToInbox(sessionId, { message: "Report ready", artifact: "report.md" });
   const result = {
     id: sessionId,
     createdAt,
@@ -96,24 +88,42 @@ test("configured tasks publish readable results and retain them until deletion",
 
 test("clean completion without a result removes the entry and its Worker", async () => {
   const { finish } = await openInbox();
-  const { sessionId } = await dispatchInboxTask({ message: { content: "Update files" } });
+  await dispatchInboxTask({ message: { content: "Update files" } });
   await finish();
-  await waitFor(async () => {
-    expect(await getInboxEntry(sessionId)).toBeNull();
-  });
+  expect(await listInboxEntries()).toEqual([]);
   expect(await listWorkers("inbox")).toEqual([]);
 });
 
-test("unsuccessful completion retains a visible error", async () => {
+test("unsuccessful completion retains a visible error until a report replaces it", async () => {
   const { finish } = await openInbox();
   const { sessionId } = await dispatchInboxTask({ message: { content: "Try this" } });
   await finish({ status: "failed", error: "Provider rate limit exceeded" });
-  await waitFor(async () => {
-    expect(await getInboxEntry(sessionId)).toMatchObject({
-      id: sessionId,
-      kind: "error",
-      error: expect.stringContaining("Provider rate limit exceeded"),
-    });
+  expect(await findInboxEntry(sessionId)).toEqual({
+    id: sessionId,
+    createdAt: expect.any(String),
+    kind: "error",
+    error: expect.stringContaining("Provider rate limit exceeded"),
+  });
+
+  await sendToInbox(sessionId, { message: "Recovered result" });
+  expect(await findInboxEntry(sessionId)).toEqual({
+    id: sessionId,
+    createdAt: expect.any(String),
+    kind: "result",
+    message: "Recovered result",
+  });
+});
+
+test("a result reported during a run survives that run's failure", async () => {
+  const { finish } = await openInbox();
+  const { sessionId } = await dispatchInboxTask({ message: { content: "Report, then fail" } });
+  await sendToInbox(sessionId, { message: "Keep this result" });
+  await finish({ status: "failed", error: "Later failure" });
+  expect(await findInboxEntry(sessionId)).toEqual({
+    id: sessionId,
+    createdAt: expect.any(String),
+    kind: "result",
+    message: "Keep this result",
   });
 });
 
@@ -128,14 +138,14 @@ test("unreadable results survive completion and remain listable, repairable, and
       ephemeral: false,
     });
   }
-  await sendToInbox("valid", "Valid result");
+  await sendToInbox("valid", { message: "Valid result" });
   const { sessionId } = await dispatchInboxTask({ message: { content: "Keep this result" } });
-  const createdAt = (await getInboxEntry(sessionId))!.createdAt;
+  const createdAt = (await findInboxEntry(sessionId))!.createdAt;
   const invalid = { message: 42, artifact: "../outside.md" };
   await updateWorker(sessionId, { metadata: invalid });
   const oversized = JSON.stringify({ message: "x".repeat(SMALL_JSON_MAX_BYTES) });
   await db`UPDATE workers SET metadata = ${oversized} WHERE session_id = 'oversized'`;
-  await finish();
+  await finish({ status: "failed", error: "Later failure" });
 
   const entries = await listInboxEntries();
   expect(entries).toHaveLength(3);
@@ -151,19 +161,19 @@ test("unreadable results survive completion and remain listable, repairable, and
       error: expect.any(String),
     });
   }
-  await failInboxTask(sessionId, "Later failure");
   expect((await getWorker(sessionId, "inbox"))?.metadata).toEqual(invalid);
 
-  await sendToInbox(sessionId, "Repaired result");
-  expect(await getInboxEntry(sessionId)).toEqual({
+  await sendToInbox(sessionId, { message: "Repaired result" });
+  expect(await findInboxEntry(sessionId)).toEqual({
     id: sessionId,
     createdAt,
     kind: "result",
     message: "Repaired result",
   });
   expect(await deleteInboxEntry("oversized")).toBe(true);
-  expect(await getInboxEntry("oversized")).toBeNull();
-  expect(await listInboxEntries()).toHaveLength(2);
+  expect((await listInboxEntries()).map(({ id }) => id).sort()).toEqual(
+    [sessionId, "valid"].sort(),
+  );
 });
 
 test("startup failure retains a visible error until explicit deletion", async () => {
@@ -173,37 +183,17 @@ test("startup failure retains a visible error until explicit deletion", async ()
   onTestFinished(() => log.mockRestore());
 
   const { sessionId } = await dispatchInboxTask({ message: { content: "Try this" } });
-  await waitFor(async () => {
-    expect(await getInboxEntry(sessionId)).toEqual({
+  await sessionRuntime.waitForSessions([sessionId]);
+  expect(await listInboxEntries()).toEqual([
+    {
       id: sessionId,
       createdAt: expect.any(String),
       kind: "error",
       error: expect.stringContaining("Provider unavailable"),
-    });
-  });
+    },
+  ]);
   expect(await deleteInboxEntry(sessionId)).toBe(true);
-  expect(await getInboxEntry(sessionId)).toBeNull();
-});
-
-test("a reported result replaces an earlier failure and survives later failures", async () => {
-  const { db } = await openInbox();
-  const sessionId = crypto.randomUUID();
-  await new WorkerDatabase(db).create({
-    type: "inbox",
-    sessionId,
-    createdAt: new Date(0).toISOString(),
-    ephemeral: false,
-  });
-  await failInboxTask(sessionId, "Task failed");
-  expect((await getInboxEntry(sessionId))?.kind).toBe("error");
-  await sendToInbox(sessionId, "Keep this result");
-  await failInboxTask(sessionId, "Later failure");
-  expect(await getInboxEntry(sessionId)).toEqual({
-    id: sessionId,
-    createdAt: new Date(0).toISOString(),
-    kind: "result",
-    message: "Keep this result",
-  });
+  expect(await listInboxEntries()).toEqual([]);
 });
 
 test("Inbox lists its Workers in creation order and scopes reads and deletion to its ownership", async () => {
@@ -228,25 +218,17 @@ test("Inbox lists its Workers in creation order and scopes reads and deletion to
     ephemeral: false,
   });
   expect((await listInboxEntries()).map(({ id }) => id)).toEqual(["newer", "older"]);
-  expect(await getInboxEntry("other-owner")).toBeNull();
   expect(await deleteInboxEntry("other-owner")).toBe(false);
   expect(await getWorker("other-owner", "app")).not.toBeNull();
 });
 
 test("a result for a missing entry is refused", async () => {
   await openInbox();
-  await expect(sendToInbox("missing", "Lost result")).rejects.toThrow("Worker not found.");
+  await expect(sendToInbox("missing", { message: "Lost result" })).rejects.toThrow(
+    "Worker not found.",
+  );
 });
 
-async function waitFor(assertion: () => Promise<void>): Promise<void> {
-  const deadline = Date.now() + 2000;
-  for (;;) {
-    try {
-      await assertion();
-      return;
-    } catch (error) {
-      if (Date.now() >= deadline) throw error;
-      await Bun.sleep(5);
-    }
-  }
+async function findInboxEntry(sessionId: string): Promise<InboxEntry | undefined> {
+  return (await listInboxEntries()).find(({ id }) => id === sessionId);
 }

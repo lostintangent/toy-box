@@ -144,7 +144,7 @@ test("providers receive tools bound to the public session that validate and answ
     model: { provider: "codex", name: "model" },
     tools: [
       defineTool("echo", {
-        parameters: z.object({ value: z.string() }),
+        parameters: z.object({ value: z.string().max(3, "Keep it to 3 characters.") }),
         handler: ({ value }, context) => ({ value, context }),
       }),
     ],
@@ -153,7 +153,9 @@ test("providers receive tools bound to the public session that validate and answ
   expect(await echo!.handler({ value: "ok" })).toBe(
     JSON.stringify({ value: "ok", context: { sessionId, directory: "/tmp" } }),
   );
-  await expect(echo!.handler({ value: 3 })).rejects.toThrow();
+  await expect(echo!.handler({ value: "long" })).rejects.toThrow(
+    "✖ Keep it to 3 characters.\n  → at value",
+  );
 });
 
 test("replayed history applies the same tool policy as live events", async () => {

@@ -15,7 +15,7 @@ const options = {
 } satisfies AutomationOptions;
 
 describe("automation persistence and scheduling", () => {
-  test("saved edits and their schedule survive reopening the database", async () => {
+  test("saved edits, a cleared directory and their schedule survive reopening the database", async () => {
     mockTime("2026-02-14T10:00:00.000Z");
     const directory = await mkdtemp(join(tmpdir(), "toy-box-automations-"));
     onTestFinished(() => rm(directory, { recursive: true, force: true }));
@@ -28,7 +28,7 @@ describe("automation persistence and scheduling", () => {
       prompt: "Summarize repository status.",
       model: { provider: "codex", name: "gpt-5.5", reasoningEffort: "medium" },
       cron: "0 12 * * *",
-      cwd: "/repo/updated",
+      cwd: undefined,
     } satisfies AutomationOptions;
     const updated = (await first.automations.update(created.id, edited))!;
     await first.db.close();

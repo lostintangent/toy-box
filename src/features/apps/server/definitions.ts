@@ -14,22 +14,24 @@ import {
   appManifestSchema,
   type AppDefinition,
 } from "@apps/model";
+import { compareByTitle } from "@apps/model/catalog";
 import type { CompiledAppBundle } from "@apps/runtime";
 
 const MANIFEST_FILE = "app.json";
 const COMPONENT_FILE = "app.tsx";
 
-type AppDefinitionSource = AppDefinition & { tsx: string };
+/** One installed definition, its validated TSX, and the bundle compiled from them. */
 type AppDefinitionEntry = {
-  source: AppDefinitionSource;
+  definition: AppDefinition;
+  tsx: string;
   bundle?: Promise<CompiledAppBundle>;
 };
 
 export type AppDefinitionFiles = { manifest: string; tsx: string };
 
-export type AppDefinitionCandidate = {
-  files: AppDefinitionFiles;
-  definition: Omit<AppDefinitionSource, "id" | "revision">;
+/** Validated files, keeping the exact manifest text to install beside its parsed form. */
+export type AppDefinitionCandidate = AppDefinitionFiles & {
+  definition: Omit<AppDefinition, "id" | "revision">;
 };
 
 export class AppDefinitionRegistry {
@@ -38,31 +40,23 @@ export class AppDefinitionRegistry {
   constructor(private readonly root = defaultAppsRoot()) {}
 
   async list(): Promise<AppDefinition[]> {
-    const definitions = [...(await this.getInstalledDefinitions()).values()].map(({ source }) =>
-      definitionFromSource(source),
-    );
-    return definitions.sort((left, right) => left.title.localeCompare(right.title));
+    const installed = await this.getInstalledDefinitions();
+    return [...installed.values()].map(({ definition }) => definition).sort(compareByTitle);
   }
 
-  async get(definitionId: string): Promise<AppDefinitionSource | null> {
+  async get(definitionId: string): Promise<AppDefinition | null> {
     const id = parseDefinitionId(definitionId);
-    return (await this.getInstalledDefinitions()).get(id)?.source ?? null;
+    return (await this.getInstalledDefinitions()).get(id)?.definition ?? null;
   }
 
   async getBundle(definitionId: string, revision: string): Promise<CompiledAppBundle> {
     const id = parseDefinitionId(definitionId);
     const entry = (await this.getInstalledDefinitions()).get(id);
     if (!entry) throw new Error(`App definition "${definitionId}" was not found.`);
-    if (entry.source.revision !== revision) {
+    if (entry.definition.revision !== revision) {
       throw new Error(`App definition "${definitionId}" changed while it was loading.`);
     }
-
-    return (entry.bundle ??= import("./compiler")
-      .then(({ compileAppDefinition }) => compileAppDefinition(entry.source))
-      .catch((error) => {
-        delete entry.bundle;
-        throw error;
-      }));
+    return bundleOf(entry);
   }
 
   /** Validate and activate the current files for one installed definition. */
@@ -70,16 +64,14 @@ export class AppDefinitionRegistry {
     const id = parseDefinitionId(definitionId);
 
     const installed = await this.getInstalledDefinitions();
-    const source = await this.readDiskDefinition(id);
+    const disk = await this.readDiskDefinition(id);
     const current = installed.get(id);
-    if (current?.source.revision === source.revision && current.bundle) {
-      await current.bundle;
-    } else {
-      const { compileAppDefinition } = await import("./compiler");
-      const bundle = await compileAppDefinition(source);
-      installed.set(id, { source, bundle: Promise.resolve(bundle) });
-    }
-    return definitionFromSource(source);
+    // An unchanged revision shares the active entry's bundle. A changed one compiles on its
+    // own entry, so a failure leaves the last good one active.
+    const entry = current?.definition.revision === disk.definition.revision ? current : disk;
+    await bundleOf(entry);
+    installed.set(id, entry);
+    return entry.definition;
   }
 
   /** Compile one validated definition before activating its exact source files. */
@@ -89,9 +81,8 @@ export class AppDefinitionRegistry {
     const installed = await this.getInstalledDefinitions();
     if (installed.has(id)) throw new Error(`App definition "${id}" is already installed.`);
 
-    const source = materializeDefinition({ id, ...candidate.definition });
-    const { compileAppDefinition } = await import("./compiler");
-    const bundle = await compileAppDefinition(source);
+    const entry = createEntry(id, candidate);
+    await bundleOf(entry);
 
     const directory = join(this.root, id);
     await mkdir(this.root, { recursive: true });
@@ -106,16 +97,16 @@ export class AppDefinitionRegistry {
 
     try {
       await Promise.all([
-        Bun.write(join(directory, MANIFEST_FILE), candidate.files.manifest),
-        Bun.write(join(directory, COMPONENT_FILE), candidate.files.tsx),
+        Bun.write(join(directory, MANIFEST_FILE), candidate.manifest),
+        Bun.write(join(directory, COMPONENT_FILE), candidate.tsx),
       ]);
     } catch (error) {
       await rm(directory, { recursive: true, force: true });
       throw error;
     }
 
-    installed.set(id, { source, bundle: Promise.resolve(bundle) });
-    return definitionFromSource(source);
+    installed.set(id, entry);
+    return entry.definition;
   }
 
   /** Remove one installed definition from disk and the active registry. */
@@ -150,7 +141,6 @@ export class AppDefinitionRegistry {
     const diskDefinitions = await Promise.all(
       entries
         .filter((entry) => entry.isDirectory())
-        .sort((left, right) => left.name.localeCompare(right.name))
         .map(async (entry) => {
           const id = appDefinitionIdSchema.safeParse(entry.name);
           if (!id.success) return null;
@@ -165,19 +155,19 @@ export class AppDefinitionRegistry {
 
     return new Map(
       diskDefinitions
-        .filter((definition): definition is AppDefinitionSource => definition !== null)
-        .map((source) => [source.id, { source }]),
+        .filter((entry): entry is AppDefinitionEntry => entry !== null)
+        .map((entry) => [entry.definition.id, entry]),
     );
   }
 
-  private async readDiskDefinition(id: string): Promise<AppDefinitionSource> {
+  private async readDiskDefinition(id: string): Promise<AppDefinitionEntry> {
     const directory = join(this.root, id);
     try {
       const [rawManifest, tsx] = await Promise.all([
         Bun.file(join(directory, MANIFEST_FILE)).text(),
         Bun.file(join(directory, COMPONENT_FILE)).text(),
       ]);
-      return sourceFromFiles(id, { manifest: rawManifest, tsx });
+      return createEntry(id, parseAppDefinitionFiles({ manifest: rawManifest, tsx }));
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Unable to read app definition "${id}": ${detail}`, { cause: error });
@@ -185,31 +175,31 @@ export class AppDefinitionRegistry {
   }
 }
 
-function sourceFromFiles(id: string, files: AppDefinitionFiles): AppDefinitionSource {
-  const candidate = parseAppDefinitionFiles(files);
-  return materializeDefinition({ id, ...candidate.definition });
+function createEntry(id: string, { definition, tsx }: AppDefinitionCandidate): AppDefinitionEntry {
+  const source = { id, ...definition, tsx };
+  const revision = Bun.CryptoHasher.hash("sha256", JSON.stringify(source), "hex").slice(0, 24);
+  return { definition: { id, ...definition, revision }, tsx };
 }
 
-function materializeDefinition(source: Omit<AppDefinitionSource, "revision">): AppDefinitionSource {
-  const revision = Bun.CryptoHasher.hash("sha256", JSON.stringify(source), "hex").slice(0, 24);
-  return { ...source, revision };
+/** Compile an entry once, sharing the bundle with every reader and retrying after a failure. */
+function bundleOf(entry: AppDefinitionEntry): Promise<CompiledAppBundle> {
+  return (entry.bundle ??= import("./compiler")
+    .then(({ compileAppDefinition }) =>
+      compileAppDefinition({ ...entry.definition, tsx: entry.tsx }),
+    )
+    .catch((error) => {
+      delete entry.bundle;
+      throw error;
+    }));
 }
 
 /** Parse and validate raw definition files once before compilation or activation. */
 export function parseAppDefinitionFiles(files: AppDefinitionFiles): AppDefinitionCandidate {
-  const manifest = appManifestSchema.parse(JSON.parse(files.manifest));
   return {
-    files,
-    definition: {
-      ...manifest,
-      tsx: appComponentSourceSchema.parse(files.tsx),
-    },
+    manifest: files.manifest,
+    definition: appManifestSchema.parse(JSON.parse(files.manifest)),
+    tsx: appComponentSourceSchema.parse(files.tsx),
   };
-}
-
-function definitionFromSource(source: AppDefinitionSource): AppDefinition {
-  const { tsx: _, ...definition } = source;
-  return definition;
 }
 
 function defaultAppsRoot(): string {

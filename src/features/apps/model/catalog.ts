@@ -1,6 +1,15 @@
 import type { WorkspaceEvents } from "@workspace/model/events";
 import type { AppList } from ".";
 
+/** Orders definitions and saved apps by title, then ID, so every reader picks the same one
+ *  among equal titles. */
+export function compareByTitle(
+  left: { title: string; id: string },
+  right: { title: string; id: string },
+): number {
+  return left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
+}
+
 /** The catalog's transition function for every client. Definitions and saved apps stay
  *  title-sorted, saved apps advance only to newer revisions, and shares follow their target. */
 export function reduceAppList(list: AppList, event: WorkspaceEvents["apps"]): AppList {
@@ -13,7 +22,7 @@ export function reduceAppList(list: AppList, event: WorkspaceEvents["apps"]): Ap
         definitions: [
           ...list.definitions.filter(({ id }) => id !== event.definition.id),
           event.definition,
-        ].sort((left, right) => left.title.localeCompare(right.title)),
+        ].sort(compareByTitle),
       };
     }
     case "app.unregistered":
@@ -27,7 +36,7 @@ export function reduceAppList(list: AppList, event: WorkspaceEvents["apps"]): Ap
       return {
         ...list,
         apps: [...list.apps.filter(({ id }) => id !== event.app.id), event.app].sort(
-          (left, right) => left.title.localeCompare(right.title) || left.id.localeCompare(right.id),
+          compareByTitle,
         ),
       };
     }

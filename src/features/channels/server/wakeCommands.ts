@@ -6,7 +6,7 @@ import { userEnvironment } from "@/shared/server/userEnvironment";
 import { sharedMap } from "@/shared/server/processState";
 
 /** The wake command each channel agent is running on this server, at most one per agent. */
-const commands = sharedMap<{ command: string; child: Subprocess }>("channel-wake-commands");
+const commands = sharedMap<Subprocess>("channel-wake-commands");
 
 /** Where an agent's wake command writes its output, in the agent's session state folder. */
 export function wakeCommandOutput(agentId: string) {
@@ -43,10 +43,10 @@ export function runWakeCommand(
     ["sh", "-c", `read _; kill -STOP -${child.pid}; kill -KILL -${child.pid}`],
     { stdin: "pipe", stdout: "ignore", detached: true },
   );
-  commands.set(agentId, { command, child });
+  commands.set(agentId, child);
   void child.exited.then(() => {
     watcher.kill();
-    if (commands.get(agentId)?.child !== child) return;
+    if (commands.get(agentId) !== child) return;
     commands.delete(agentId);
     onExit(child.exitCode);
   });
@@ -58,7 +58,7 @@ export function runWakeCommand(
  * group is frozen before it's killed.
  */
 export async function stopWakeCommand(agentId: string): Promise<void> {
-  const { child } = commands.get(agentId) ?? {};
+  const child = commands.get(agentId);
   if (!child) return;
   commands.delete(agentId);
   for (const signal of ["SIGSTOP", "SIGKILL"] as const) {

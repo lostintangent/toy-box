@@ -164,6 +164,18 @@ export class CodexTransport {
   }
 }
 
+/** Every item of a cursor-paged read, requesting each page with the previous page's cursor. */
+export async function* readPages<T>(
+  read: (cursor: string | null) => Promise<{ data: T[]; nextCursor: string | null }>,
+): AsyncGenerator<T> {
+  let cursor: string | null = null;
+  do {
+    const page = await read(cursor);
+    yield* page.data;
+    cursor = page.nextCursor;
+  } while (cursor);
+}
+
 const clients = sharedMap<Promise<CodexTransport>>("codex-clients");
 
 export function startCodexClient(): Promise<CodexTransport> {

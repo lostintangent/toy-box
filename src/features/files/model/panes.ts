@@ -21,14 +21,8 @@ export const createEditorPane = (file: WorkspaceFile, mode?: WorkspaceFileMode) 
  *  owner's default, so no pane stores derived state. */
 export function resolveEditorPaneMode(
   pane: WorkspacePane<"editor">,
-  automationSessionIds: readonly string[],
+  ownedByAutomation: boolean,
   chosenMode?: WorkspaceFileMode,
 ): WorkspaceFileMode {
-  return (
-    chosenMode ??
-    pane.mode ??
-    (pane.sessionId !== undefined && automationSessionIds.includes(pane.sessionId)
-      ? "read"
-      : "edit")
-  );
+  return chosenMode ?? pane.mode ?? (ownedByAutomation ? "read" : "edit");
 }

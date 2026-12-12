@@ -42,30 +42,29 @@ export const consumeAppShareInputSchema = z
   })
   .strict();
 
-const appUpdateFields = {
-  expectedRevision: z
-    .number()
-    .int()
-    .nonnegative()
-    .describe("Revision returned by get_app for the state being updated."),
-  title: appTitleSchema.optional(),
-  color: hexColorSchema.optional(),
-  state: smallJsonSchema
-    .optional()
-    .describe(
-      "Complete replacement state satisfying the schema returned by get_app; preserve unchanged fields.",
-    ),
-};
+const appUpdateSchema = z
+  .object({
+    expectedRevision: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe("Revision returned by get_app for the state being updated."),
+    title: appTitleSchema.optional(),
+    color: hexColorSchema.optional(),
+    state: smallJsonSchema
+      .optional()
+      .describe(
+        "Complete replacement state satisfying the schema returned by get_app; preserve unchanged fields.",
+      ),
+  })
+  .strict();
 
-const hasAppUpdate = ({
-  title,
-  color,
-  state,
-}: {
-  title?: string;
-  color?: HexColor;
-  state?: unknown;
-}) => title !== undefined || color !== undefined || state !== undefined;
+export type AppUpdate = z.output<typeof appUpdateSchema>;
+
+const hasAppUpdate = z.refine<AppUpdate>(
+  ({ title, color, state }) => title !== undefined || color !== undefined || state !== undefined,
+  "At least one app field must be updated.",
+);
 
 export const createAppInputSchema = z
   .object({
@@ -81,17 +80,11 @@ export const createAppInputSchema = z
   .strict();
 
 export const updateAppInputSchema = appIdInputSchema
-  .extend(appUpdateFields)
+  .extend(appUpdateSchema.shape)
   .strict()
-  .refine(hasAppUpdate, {
-    message: "At least one app field must be updated.",
-  });
+  .check(hasAppUpdate);
 
-export const appWorkerUpdateInputSchema = z.object(appUpdateFields).strict().refine(hasAppUpdate, {
-  message: "At least one app field must be updated.",
-});
-
-export type AppUpdate = Omit<z.output<typeof updateAppInputSchema>, "appId">;
+export const appWorkerUpdateInputSchema = appUpdateSchema.check(hasAppUpdate);
 
 export type AppUpdateResult = {
   status: "updated" | "conflict";

@@ -56,12 +56,9 @@ export async function registerInstall(registration: PushRegistration): Promise<b
   await runtime.service?.load();
   return created;
 }
-export async function subscribeInstall(
-  subscription: PushSubscription,
-  topic: string,
-): Promise<boolean> {
-  if (!(await (await installs()).subscribe(subscription, topic))) return false;
-  await runtime.service?.load(subscription.token === null ? undefined : topic);
+export async function subscribeInstall(subscription: PushSubscription): Promise<boolean> {
+  if (!(await (await installs()).subscribe(subscription))) return false;
+  await runtime.service?.load(subscription.token === null ? undefined : subscription.topic);
   return true;
 }
 export async function unsubscribeInstall(registrationID: string, topic: string): Promise<void> {
@@ -191,7 +188,7 @@ export class PushService {
         this.interest(topic, true);
       }
     }
-    const active = new Set(this.badgeSubscriptions().keys());
+    const active = this.badgeSubscriptions(subscriptions);
     for (const key of this.badgeSent.keys()) if (!active.has(key)) this.badgeSent.delete(key);
   }
 
@@ -219,9 +216,7 @@ export class PushService {
 
   /** Badges go once to each install's device token across its notification topics, never to a Live
    *  Activity, so turning off every notification topic stops badges. */
-  private badgeSubscriptions(
-    subscriptions = [...this.topics.values()].flatMap((topic) => topic.subscriptions),
-  ): Map<string, TopicSubscription> {
+  private badgeSubscriptions(subscriptions: TopicSubscription[]): Map<string, TopicSubscription> {
     return new Map(
       subscriptions
         .filter(
@@ -232,20 +227,18 @@ export class PushService {
     );
   }
 
-  private async badgeCount(): Promise<number | undefined> {
-    const count = await this.badge?.count();
-    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0))
-      throw new Error("An app badge must be a nonnegative integer.");
-    return count;
-  }
-
   /** Badge-only pushes carry the count, including zero. Alerts never do, so one the phone's
    *  notification service delays can't restore an older count. Only a successful send records an
    *  address's count, so a failure catches up on the next publication, reload or tick. */
   private async badges(): Promise<void> {
-    if (this.stopped || !this.badgeSubscriptions().size) return;
-    const badge = await this.badgeCount();
+    const followed = this.badge?.topics.some((topic) =>
+      this.topics.get(topic)?.subscriptions.some(({ pushType }) => pushType === "alert"),
+    );
+    if (this.stopped || !followed) return;
+    const badge = await this.badge?.count();
     if (badge === undefined || this.stopped) return;
+    if (!Number.isSafeInteger(badge) || badge < 0)
+      throw new Error("An app badge must be a nonnegative integer.");
     // Re-read subscriptions once the count resolves, so an opt-out meanwhile can't restore a badge.
     for (const [key, subscription] of this.badgeSubscriptions(await this.store.subscriptions())) {
       if (this.stopped) return;
@@ -289,6 +282,7 @@ export class PushService {
           : 5;
       let delivered = false;
       for (const subscription of current.subscriptions) {
+        if (this.stopped) return;
         if (subscription.pushType !== "liveactivity") continue;
         const sent = await this.send({
           token: subscription.token,

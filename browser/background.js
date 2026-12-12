@@ -59,27 +59,11 @@ async function installContextMenus() {
     contexts: ["all"],
   });
 
-  browser.contextMenus.create({
-    id: MENU.custom,
-    parentId: MENU.root,
-    title: "Custom prompt…",
-    contexts: ["all"],
-  });
-
-  browser.contextMenus.create({
-    id: MENU.separator,
-    parentId: MENU.root,
-    type: "separator",
-    contexts: ["all"],
-  });
-
+  const child = { parentId: MENU.root, contexts: ["all"] };
+  browser.contextMenus.create({ ...child, id: MENU.custom, title: "Custom prompt…" });
+  browser.contextMenus.create({ ...child, id: MENU.separator, type: "separator" });
   for (const [id, { title }] of QUICK_ACTIONS) {
-    browser.contextMenus.create({
-      id,
-      parentId: MENU.root,
-      title,
-      contexts: ["all"],
-    });
+    browser.contextMenus.create({ ...child, id, title });
   }
 }
 

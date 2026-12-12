@@ -29,6 +29,7 @@ describe("session database", () => {
       (await readSessions()).filter((session) => !session.provider).map(({ id }) => id),
     ).toEqual([plain.id]);
     await expect(insertSession(artifact)).rejects.toThrow();
+    expect((await readSessions([plain.id, "missing"])).map(({ id }) => id)).toEqual([plain.id]);
     await deleteSessionRecord(plain.id);
     expect((await readSessions()).map(({ id }) => id)).toEqual([artifact.id]);
   });

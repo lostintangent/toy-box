@@ -27,7 +27,8 @@ import {
   type PaletteState,
 } from "./palette";
 import { PaletteList, paletteOptionId } from "./PaletteList";
-import { usePaletteView, type PaletteData } from "./usePaletteView";
+import type { Session } from "@sessions/model";
+import { usePaletteView } from "./usePaletteView";
 
 /** How long a row is selected before it shows its preview, and then before the next one does. */
 const PEEK_DELAY_MS = 500;
@@ -43,8 +44,12 @@ const PENDING_DELAY_MS = 100;
 export function CommandPalette({
   open,
   onOpenChange,
-  ...data
-}: { open: boolean; onOpenChange: (open: boolean) => void } & PaletteData) {
+  sessions,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  sessions: readonly Session[];
+}) {
   const [state, dispatch] = useReducer(reducePalette, initialPaletteState);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -86,7 +91,7 @@ export function CommandPalette({
           <PaletteContent
             state={state}
             dispatch={dispatch}
-            data={data}
+            sessions={sessions}
             inputRef={inputRef}
             onClose={() => onOpenChange(false)}
           />
@@ -99,13 +104,13 @@ export function CommandPalette({
 function PaletteContent({
   state,
   dispatch,
-  data,
+  sessions,
   inputRef,
   onClose,
 }: {
   state: PaletteState;
   dispatch: Dispatch<PaletteAction>;
-  data: PaletteData;
+  sessions: readonly Session[];
   inputRef: RefObject<HTMLInputElement | null>;
   onClose: () => void;
 }) {
@@ -113,7 +118,7 @@ function PaletteContent({
   const { isMobile } = useViewport();
   const { stack } = state;
   const top = stack.at(-1)!;
-  const view = usePaletteView(state, data, { isMobile });
+  const view = usePaletteView(state, sessions, { isMobile });
   const items = view.sections.flatMap(({ matches }) => matches.map(({ item }) => item));
   const selected = resolveSelection(view.sections, top);
   const selectedIndex = selected ? items.indexOf(selected) : -1;

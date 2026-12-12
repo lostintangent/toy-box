@@ -100,7 +100,7 @@ export function Composer<Item extends CompletionItem>({
         />
         <InputGroupAddon align="block-end" className="relative justify-between px-2 pt-0 pb-2">
           <TypingEffect value={draft.value} />
-          <div className="relative flex min-w-0 items-center gap-1">
+          <div className="relative flex min-w-0 flex-wrap items-center gap-1 @max-sm:*:data-[size=sm]:px-1">
             <ComposerAction
               label={
                 attachments.fileInputProps.accept.includes("video/")
@@ -113,7 +113,7 @@ export function Composer<Item extends CompletionItem>({
             </ComposerAction>
             {controls}
           </div>
-          <div className="relative flex items-center gap-0.5">{actions}</div>
+          <div className="relative flex items-center gap-0.5 self-end">{actions}</div>
         </InputGroupAddon>
       </InputGroup>
     </form>

@@ -9,15 +9,8 @@ const MODE_OPTIONS = [
   { value: "cron", label: "Cron" },
 ] as const;
 
-const WEEKDAY_OPTIONS = [
-  { value: 0, label: "Sunday" },
-  { value: 1, label: "Monday" },
-  { value: 2, label: "Tuesday" },
-  { value: 3, label: "Wednesday" },
-  { value: 4, label: "Thursday" },
-  { value: 5, label: "Friday" },
-  { value: 6, label: "Saturday" },
-];
+/** Indexed by cron day of week. */
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function AutomationScheduleEditor({
   value,
@@ -173,19 +166,19 @@ function WeekdaySelector({
         Days
       </p>
       <div className="flex flex-wrap items-center gap-1" role="group" aria-labelledby={labelId}>
-        {WEEKDAY_OPTIONS.map((option) => {
-          const isSelected = selectedDays.includes(option.value);
+        {WEEKDAYS.map((label, day) => {
+          const isSelected = selectedDays.includes(day);
           return (
             <Button
-              key={option.value}
+              key={label}
               type="button"
               size="sm"
               variant={isSelected ? "secondary" : "outline"}
               className="h-7 px-2 text-xs transition-none"
               aria-pressed={isSelected}
-              onClick={() => onChange(toggleWeekday(selectedDays, option.value))}
+              onClick={() => onChange(toggleWeekday(selectedDays, day))}
             >
-              {option.label.slice(0, 3)}
+              {label}
             </Button>
           );
         })}

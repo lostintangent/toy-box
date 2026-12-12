@@ -45,13 +45,16 @@ export type EditorKind = {
   /** Mount identity: when it changes, the pane remounts the renderer from its latest text. */
   id: string;
   extensions: string[];
-  Renderer: ComponentType<EditorProps>;
   icon: LucideIcon;
   /** Renders from the file's URL rather than its text, so it mounts without text and is read-only. */
   binary?: boolean;
   editable?: boolean;
   fileIcons?: Record<string, LucideIcon>;
-};
+} & (
+  | { Renderer: ComponentType<EditorProps> }
+  /** The installed app definition that opens this file. */
+  | { definition: AppDefinition }
+);
 
 const MarkdownEditor = lazy(() =>
   import("./markdown/MarkdownEditor").then((module) => ({ default: module.MarkdownEditor })),
@@ -73,10 +76,6 @@ const ArtifactAppPane = lazy(() =>
   import("@apps/components/panes/ArtifactAppPane").then((module) => ({
     default: module.ArtifactAppPane,
   })),
-);
-
-const AppEditor = lazy(() =>
-  import("@apps/components/panes/AppEditor").then((module) => ({ default: module.AppEditor })),
 );
 
 const ARTIFACT_APP_EDITOR_KIND: EditorKind = {
@@ -157,7 +156,7 @@ export function resolveEditorKind(file: WorkspaceFile, definitions: AppDefinitio
   return {
     id: `${definition.id}:${definition.revision}`,
     extensions: definition.opens,
-    Renderer: AppEditor,
+    definition,
     icon: appIcon(definition.icon),
   };
 }

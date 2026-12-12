@@ -32,14 +32,21 @@ export class WorkerDatabase {
   }
 
   async list<Type extends Worker["type"]>(
-    scope?: Type | Extract<WorkerOwner, { type: Type }>,
+    scope: Type | Extract<WorkerOwner, { type: Type }>,
   ): Promise<Extract<Worker, { type: Type }>[]> {
-    const owner = scope ? this.db`WHERE ${scopePredicate(this.db, scope)}` : this.db``;
     const rows = await this.db<WorkerRow[]>`
-      SELECT * FROM workers ${owner}
+      SELECT * FROM workers WHERE ${scopePredicate(this.db, scope)}
       ORDER BY created_at DESC, session_id
     `;
     return rows.map((row) => workerFromRow(row) as Extract<Worker, { type: Type }>);
+  }
+
+  /** Each Worker's Session and the Session that directly parents it, without decoding details. */
+  async listParents() {
+    return this.db<{ sessionId: string; parentSessionId: string | null }[]>`
+      SELECT session_id AS "sessionId", parent_session_id AS "parentSessionId" FROM workers
+      ORDER BY created_at DESC, session_id
+    `;
   }
 
   /** Construction validates metadata before admission can publish or persist the Worker. */
@@ -129,24 +136,21 @@ function workerColumns(worker: WorkerOwner) {
   }
 }
 
+/** The table's checks make an app, channel or file path exclusive to its kind, so only the
+ *  session and Inbox scopes name one. */
 function scopePredicate(db: Bun.SQL, scope: Worker["type"] | WorkerOwner) {
-  const type = typeof scope === "string" ? scope : scope.type;
-  const owner = typeof scope === "string" ? db`` : ownerPredicate(db, scope);
-  return db`worker_type = ${type} ${owner}`;
-}
-
-function ownerPredicate(db: Bun.SQL, owner: WorkerOwner) {
-  switch (owner.type) {
+  if (typeof scope === "string") return db`worker_type = ${scope}`;
+  switch (scope.type) {
     case "session":
-      return db`AND parent_session_id = ${owner.parentSessionId}`;
+      return db`worker_type = 'session' AND parent_session_id = ${scope.parentSessionId}`;
     case "file":
-      return db`AND parent_session_id = ${owner.file.sessionId} AND file_path = ${owner.file.path}`;
+      return db`parent_session_id = ${scope.file.sessionId} AND file_path = ${scope.file.path}`;
     case "app":
-      return db`AND app_id = ${owner.appId}`;
+      return db`app_id = ${scope.appId}`;
     case "channel":
-      return db`AND channel_id = ${owner.channelId}`;
+      return db`channel_id = ${scope.channelId}`;
     case "inbox":
-      return db``;
+      return db`worker_type = 'inbox'`;
   }
 }
 
@@ -178,7 +182,7 @@ function workerFromRow(row: WorkerRow): Worker {
     case "channel":
       return { ...common, type: "channel", channelId: row.channel_id! };
     case "inbox":
-      return { ...common, type: "inbox", ephemeral: false };
+      return { ...common, type: "inbox" };
   }
 }
 

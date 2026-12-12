@@ -9,6 +9,7 @@ import {
 import * as m from "motion/react-m";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import type { Message as SessionTranscriptMessage, SessionStatus } from "../../model";
+import { preferredScrollBehavior } from "@/shared/utils";
 import { ScrollableFade } from "@/shared/ui/scrollable-fade";
 import { ScrollToBottomButton } from "@/shared/ui/scroll-to-bottom-button";
 import { TranscriptPlaceholder } from "./TranscriptPlaceholder";
@@ -82,7 +83,10 @@ export function SessionMessageList({
 function SessionScrollToBottomButton() {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
   return (
-    <ScrollToBottomButton isAtBottom={isAtBottom} onScrollToBottom={() => void scrollToBottom()} />
+    <ScrollToBottomButton
+      isAtBottom={isAtBottom}
+      onScrollToBottom={() => void scrollToBottom(preferredScrollBehavior())}
+    />
   );
 }
 
@@ -240,8 +244,7 @@ function VirtualizedMessageList({
               <Message
                 message={message}
                 isStreaming={isStreaming}
-                isBusy={isStreaming && status !== "background"}
-                isLast={isLast}
+                isAnimating={isLast && isStreaming && status !== "background"}
               />
             );
             return (

@@ -183,14 +183,17 @@ export function resolveSelection(
   sections: readonly PaletteSection[],
   { selected, query }: Pick<PalettePage, "selected" | "query">,
 ): PaletteItem | undefined {
-  const enabled = (listed: readonly PaletteSection[]) =>
-    listed.flatMap(({ matches }) => matches.flatMap(({ item }) => (item.disabled ? [] : [item])));
-  const items = enabled(sections);
-  return (
-    items.find(({ id }) => id === selected) ??
-    (query ? undefined : items.find(({ choose, checked }) => choose && checked)) ??
-    enabled(sections.filter(({ skipsDefault }) => !skipsDefault))[0]
-  );
+  let current: PaletteItem | undefined;
+  let first: PaletteItem | undefined;
+  for (const { matches, skipsDefault } of sections) {
+    for (const { item } of matches) {
+      if (item.disabled) continue;
+      if (item.id === selected) return item;
+      if (!query && item.choose && item.checked) current ??= item;
+      if (!skipsDefault) first ??= item;
+    }
+  }
+  return current ?? first;
 }
 
 /**

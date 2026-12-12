@@ -58,7 +58,7 @@ export {
   type ProjectedRecord,
 } from "./query/options";
 
-export { entityLinks, type EntityLinks } from "./query/links";
+export { entityLinks, groundedBy, type EntityLinks } from "./query/links";
 
 export {
   flowGraph,

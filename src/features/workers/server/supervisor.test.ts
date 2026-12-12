@@ -132,7 +132,7 @@ describe("spawnWorker", () => {
 
     expect(admission.sessionId).toBe("toy-box-worker");
     expect(await storedWorker()).toEqual(worker);
-    await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1));
+    expect(createSessionMock).toHaveBeenCalledTimes(1);
     expect(createSessionMock).toHaveBeenCalledWith(
       "toy-box-worker",
       { content: "Do one focused job.", model: parentModel },
@@ -221,14 +221,18 @@ describe("spawnWorker", () => {
   });
 
   test("honors cancellation while inheritance is pending", async () => {
+    const reading = Promise.withResolvers<void>();
     const directory = Promise.withResolvers<string>();
-    getSessionDirectoryMock.mockImplementationOnce(() => directory.promise);
+    getSessionDirectoryMock.mockImplementationOnce(() => {
+      reading.resolve();
+      return directory.promise;
+    });
     const spawning = spawn({
       worker: sessionWorker,
       retention: "durable",
       message: { content: "Start work." },
     });
-    await waitFor(() => expect(getSessionDirectoryMock).toHaveBeenCalledTimes(1));
+    await reading.promise;
     await expect(cancelWorker(sessionWorker.sessionId)).resolves.toBe(true);
     directory.resolve(parentDirectory);
     await expect(spawning).rejects.toBeInstanceOf(WorkerCanceledError);
@@ -333,7 +337,7 @@ describe("spawnWorker", () => {
       retention: "ephemeral",
       message: { content: "Do one focused job." },
     });
-    await waitFor(() => expect(createSessionMock).toHaveBeenCalledTimes(1));
+    expect(createSessionMock).toHaveBeenCalledTimes(1);
     workerIsLive = true;
 
     await expect(cancelWorker("toy-box-worker")).resolves.toBe(true);
@@ -592,12 +596,20 @@ describe("spawnWorker", () => {
 
   test.each(["canceled", "deleted"])("retention is skipped for %s work", async (action) => {
     const retention = mock(() => false);
+    const running = Promise.withResolvers<void>();
+    createSessionMock.mockImplementationOnce(async () => ({
+      disposition: "started",
+      waitForCompletion: () => {
+        running.resolve();
+        return workerCompletion.promise;
+      },
+    }));
     await spawn({
       worker: sessionWorker,
       message: { content: "Stop this work" },
       retention,
     });
-    await waitFor(() => expect(createSessionMock).toHaveBeenCalled());
+    await running.promise;
     if (action === "canceled") await cancelWorker(sessionWorker.sessionId);
     else await workers.delete(sessionWorker.sessionId);
     workerCompletion.resolve({ status: "completed" });
@@ -627,18 +639,3 @@ describe("spawnWorker", () => {
     expect(await storedWorker()).toEqual(sessionWorker);
   });
 });
-
-async function waitFor(assertion: () => void, timeoutMs = 2_000): Promise<void> {
-  const deadline = performance.now() + timeoutMs;
-  let error: unknown;
-  while (performance.now() < deadline) {
-    try {
-      assertion();
-      return;
-    } catch (cause) {
-      error = cause;
-      await Bun.sleep(5);
-    }
-  }
-  throw error;
-}

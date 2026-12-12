@@ -22,11 +22,10 @@ export function repairAfterEntityRemoval(
 ): BriefDocument {
   const removedEntityIds = new Set(initiallyRemovedEntityIds);
   const index = buildBriefIndex(document.sections);
-  const recordSectionIds = new Set(index.recordsSections.map((section) => section.id));
   for (const addition of index.decisions.flatMap((decision) =>
     decision.options.flatMap((option) => option.adds),
   )) {
-    if (!recordSectionIds.has(addition.sectionId)) removedEntityIds.add(addition.id);
+    if (!index.recordsSectionsById.has(addition.sectionId)) removedEntityIds.add(addition.id);
   }
 
   // Flow repair can remove further exhibits, so it settles the removed set first.
@@ -192,26 +191,21 @@ function repairFlowAfterRemoval(
   });
   if (routed.paths.length === 0) return undefined;
 
-  const pathConnectionIds = new Set(routed.paths.flatMap((path) => path.connectionIds));
+  // Routes keep their nodes, and any other connection survives only between two of them.
   const pathNodeIds = new Set(
-    [...pathConnectionIds].flatMap((id) => {
-      const connection = connectionsById.get(id);
-      return connection ? [connection.from, connection.to] : [];
-    }),
+    routed.paths.flatMap((path) =>
+      path.connectionIds.flatMap((id) => {
+        const connection = connectionsById.get(id)!;
+        return [connection.from, connection.to];
+      }),
+    ),
   );
   const supporting = mapEach(routed, "connections", (connection) =>
-    pathConnectionIds.has(connection.id) ||
-    (pathNodeIds.has(connection.from) && pathNodeIds.has(connection.to))
-      ? connection
-      : undefined,
-  );
-  const retainedNodeIds = new Set(
-    supporting.connections.flatMap((connection) => [connection.from, connection.to]),
+    pathNodeIds.has(connection.from) && pathNodeIds.has(connection.to) ? connection : undefined,
   );
   const retained = mapEach(supporting, "nodes", (node) =>
-    retainedNodeIds.has(flowNodeId(node)) ? node : undefined,
+    pathNodeIds.has(flowNodeId(node)) ? node : undefined,
   );
-  if (retained.nodes.length < 2) return undefined;
 
   const regioned = mapEach(retained, "regions", (region) => {
     const next = mapEach(region, "nodeIds", (id) => (pathNodeIds.has(id) ? id : undefined));

@@ -1,4 +1,4 @@
-import { Fragment, useEffect } from "react";
+import { Fragment } from "react";
 import { useIsMutating, useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import type { MutationState } from "@tanstack/react-query";
 import { Check, CircleAlert, Clock3, Cpu, Loader2, Minus, RefreshCw, UserX, X } from "lucide-react";
@@ -19,15 +19,10 @@ import { useProviders } from "../useProviders";
 export function ProviderSettings() {
   const { providers, setEnabled } = useProviders();
   const updateableProviderIds = providers.flatMap(({ id, enabled }) => (enabled ? [id] : []));
-  const {
-    mutate: updateProvider,
-    status: updateStatus,
-    reset: resetUpdate,
-  } = useMutation(providerMutations.update());
+  const { mutate, reset } = useMutation(providerMutations.update());
+  // Releasing the observer lets the last result expire like the others.
+  const updateProvider = (id: string) => mutate(id, { onSettled: reset });
   const isUpdating = useIsMutating({ mutationKey: providerMutations.updateKey() }) > 0;
-  useEffect(() => {
-    if (updateStatus === "success" || updateStatus === "error") resetUpdate();
-  }, [updateStatus, resetUpdate]);
 
   return (
     <CollapsibleSection

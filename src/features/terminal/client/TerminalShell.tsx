@@ -1,10 +1,12 @@
-import { createContext, Fragment, useRef, type ReactNode, type RefObject } from "react";
+import { Fragment, lazy, Suspense, useRef } from "react";
+import { ClientOnly } from "@tanstack/react-router";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, X, type LucideIcon } from "lucide-react";
 import type { TerminalView } from "thrush";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
 
-type TerminalShellProps = { onClose?: () => void; children?: ReactNode };
+// Thrush loads with the pane, so opening Toy Box doesn't load the terminal bundle.
+const Terminal = lazy(() => import("./Terminal").then(({ Terminal }) => ({ default: Terminal })));
 
 type QuickKey = { label: string; key: { key: string; ctrlKey?: boolean }; icon?: LucideIcon };
 
@@ -23,18 +25,20 @@ const QUICK_KEYS: QuickKey[][] = [
   [{ label: "Ctrl+C", key: { key: "c", ctrlKey: true } }],
 ];
 
-/** The view the pane shows, for the controls around it, and how the pane closes. */
-export const TerminalContext = createContext<{
-  viewRef: RefObject<TerminalView | null>;
-  onClose?: () => void;
-}>({ viewRef: { current: null } });
+const skeleton = (
+  <div className="relative flex-1 min-h-0 p-2 pb-0">
+    <div className="h-5 w-72 max-w-full rounded-md bg-foreground/5 animate-pulse" />
+  </div>
+);
 
-export function TerminalShell({ onClose, children }: TerminalShellProps) {
+/** The terminal pane with its Close button and the phone's quick keys. */
+export function TerminalShell({ onClose }: { onClose?: () => void }) {
   const viewRef = useRef<TerminalView>(null);
 
+  // Ending a shown shell closes the pane when Thrush reports it, so only a pane without one closes here.
   function handleClose() {
-    viewRef.current?.client.close();
-    onClose?.();
+    if (viewRef.current) viewRef.current.client.close();
+    else onClose?.();
   }
 
   return (
@@ -87,7 +91,11 @@ export function TerminalShell({ onClose, children }: TerminalShellProps) {
       </button>
 
       <div className="flex-1 min-h-0 bg-panel">
-        <TerminalContext value={{ viewRef, onClose }}>{children}</TerminalContext>
+        <ClientOnly fallback={skeleton}>
+          <Suspense fallback={skeleton}>
+            <Terminal viewRef={viewRef} onClose={onClose} />
+          </Suspense>
+        </ClientOnly>
       </div>
     </div>
   );

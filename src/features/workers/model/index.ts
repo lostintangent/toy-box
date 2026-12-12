@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { sessionFileSchema, type SessionFile } from "@files/model";
+import { sessionFileSchema } from "@files/model";
 import { sessionLaunchSchema } from "@sessions/model/protocol";
 import { smallJsonSchema } from "@/shared/smallJson";
 
@@ -15,19 +15,14 @@ const appOwnerSchema = z.object({
 
 export const workerNameSchema = z.string().trim().min(1).max(100);
 
-const workerDetailsSchema = z.object({
-  name: workerNameSchema.optional(),
-  metadata: smallJsonSchema.optional(),
-});
-
-const spawnWorkerOwnerSchema = z.discriminatedUnion("type", [
-  fileOwnerSchema,
-  appOwnerSchema.extend({ ephemeral: z.boolean().optional() }),
-]);
-
 export const spawnWorkerInputSchema = sessionLaunchSchema
-  .and(workerDetailsSchema)
-  .and(spawnWorkerOwnerSchema);
+  .extend({ name: workerNameSchema.optional(), metadata: smallJsonSchema.optional() })
+  .and(
+    z.discriminatedUnion("type", [
+      fileOwnerSchema,
+      appOwnerSchema.extend({ ephemeral: z.boolean().optional() }),
+    ]),
+  );
 
 export const cancelWorkerInputSchema = z
   .discriminatedUnion("type", [fileOwnerSchema, appOwnerSchema])
@@ -38,8 +33,8 @@ export type CancelWorkerInput = z.infer<typeof cancelWorkerInputSchema>;
 
 export type WorkerOwner =
   | { type: "session"; parentSessionId: string }
-  | { type: "file"; file: SessionFile }
-  | { type: "app"; appId: string }
+  | z.infer<typeof fileOwnerSchema>
+  | z.infer<typeof appOwnerSchema>
   | { type: "channel"; channelId: string }
   | { type: "inbox" };
 

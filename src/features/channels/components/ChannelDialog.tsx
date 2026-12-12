@@ -37,24 +37,23 @@ type ChannelDialogProps = {
 /** Edits a Channel, or creates one and selects it. */
 export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProps) {
   const { selectRoot } = useWorkspaceRoots();
-  const [initialChannel] = useState(channel);
-  const [name, setName] = useState(initialChannel?.name ?? "");
-  const [purpose, setPurpose] = useState(initialChannel?.purpose ?? "");
-  const directorySelection = useDirectorySelection(!initialChannel);
-  const [model, setModel] = useState<ModelConfiguration | undefined>(initialChannel?.model);
+  const [name, setName] = useState(channel?.name ?? "");
+  const [purpose, setPurpose] = useState(channel?.purpose ?? "");
+  const directorySelection = useDirectorySelection(!channel);
+  const [model, setModel] = useState<ModelConfiguration | undefined>(channel?.model);
   const create = useMutation(channelMutations.create());
   const edit = useMutation(channelMutations.edit());
-  const { isPending, error } = initialChannel ? edit : create;
-  const { models, defaultModel } = useModels(initialChannel?.model.provider);
+  const { isPending, error } = channel ? edit : create;
+  const { models, defaultModel } = useModels(channel?.model.provider);
   const effectiveModel = model ?? defaultModel;
   const nextName = name.trim();
   const nextPurpose = purpose.trim();
-  const input = initialChannel
+  const input = channel
     ? editChannelInputSchema.safeParse({
-        channelId: initialChannel.id,
-        ...(nextName !== initialChannel.name ? { name: nextName } : {}),
-        ...(nextPurpose !== (initialChannel.purpose ?? "") ? { purpose: nextPurpose || null } : {}),
-        ...(effectiveModel && !areModelConfigurationsEqual(effectiveModel, initialChannel.model)
+        channelId: channel.id,
+        ...(nextName !== channel.name ? { name: nextName } : {}),
+        ...(nextPurpose !== (channel.purpose ?? "") ? { purpose: nextPurpose || null } : {}),
+        ...(effectiveModel && !areModelConfigurationsEqual(effectiveModel, channel.model)
           ? { model: effectiveModel }
           : {}),
       })
@@ -86,11 +85,11 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
       <DialogContent className="max-h-[min(50rem,calc(100vh-2rem))] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ChannelAvatar avatar={initialChannel?.avatar} className="size-5" />{" "}
-            {initialChannel ? "Edit channel" : "New channel"}
+            <ChannelAvatar avatar={channel?.avatar} className="size-5" />{" "}
+            {channel ? "Edit channel" : "New channel"}
           </DialogTitle>
           <DialogDescription>
-            {initialChannel
+            {channel
               ? "Update the channel and its lead. Name and purpose changes appear in the conversation."
               : "Give the channel a purpose, or let its lead ask what you want to work on. The lead brings in members when their specialization helps."}
           </DialogDescription>
@@ -138,7 +137,7 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
                 No models are available.
               </span>
             )}
-            {initialChannel && (
+            {channel && (
               <span className="text-xs font-normal text-muted-foreground">
                 The lead stays with its current provider. Model changes apply when it next starts
                 work.
@@ -150,12 +149,12 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
             <div className="flex min-h-10 min-w-0 items-center rounded-md border px-2">
               <SessionLocationPicker
                 value={channel ? (channel.directory ?? null) : directorySelection.value}
-                {...(initialChannel ? {} : { onValueChange: directorySelection.onValueChange })}
+                {...(channel ? {} : { onValueChange: directorySelection.onValueChange })}
                 className="min-w-0 flex-1 justify-start"
               />
             </div>
             <span className="text-xs font-normal text-muted-foreground">
-              {initialChannel
+              {channel
                 ? "Only the lead can change the working directory. Existing agents switch on their next execution."
                 : "The lead and members share this project context. Leave it empty for a discussion-only channel."}
             </span>
@@ -168,7 +167,7 @@ export function ChannelDialog({ channel, open, onOpenChange }: ChannelDialogProp
           <DialogFooter>
             <Button type="submit" disabled={!canSubmit}>
               {isPending && <Loader2 className="animate-spin" />}
-              {initialChannel
+              {channel
                 ? isPending
                   ? "Saving…"
                   : "Save channel"

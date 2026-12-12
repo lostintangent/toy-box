@@ -21,6 +21,8 @@ export function startMarqueeGesture({
     return null;
   }
 
+  // Document commands wait for the gesture to end, so the candidates can't change during it.
+  const candidates = document.listSelectionCandidates();
   return {
     update(event) {
       const viewportBounds = event.currentTarget.getBoundingClientRect();
@@ -29,7 +31,7 @@ export function startMarqueeGesture({
         y: event.clientY - viewportBounds.top,
       });
       store.actions.updateGesture({ type: "marquee", rect });
-      const enclosed = document.listSelectionCandidates().filter((element) => {
+      const enclosed = candidates.filter((element) => {
         const frame = measureElementFrame(element, viewportBounds);
         return frame ? containsRect(rect, selectionFrameBounds(frame)) : false;
       });

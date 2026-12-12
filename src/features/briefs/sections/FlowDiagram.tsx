@@ -38,15 +38,12 @@ export function FlowDiagram({
   onInspect?: (entityId: BriefEntityId) => void;
 }) {
   const graph = flowGraph(document, exhibit);
-  const nodes = graph.stages.flat();
-  const nodesById = new Map(nodes.map((node) => [node.id, node]));
 
   return (
     <div className="space-y-3">
-      <FlowChangeLegend nodes={nodes} />
+      <FlowChangeLegend nodes={graph.stages.flat()} />
       <PathFlow
         graph={graph}
-        nodesById={nodesById}
         exhibitId={exhibit.id}
         focusedEntityId={focusedEntityId}
         onInspect={onInspect}
@@ -57,13 +54,11 @@ export function FlowDiagram({
 
 function PathFlow({
   graph,
-  nodesById,
   exhibitId,
   focusedEntityId,
   onInspect,
 }: {
   graph: FlowGraph;
-  nodesById: ReadonlyMap<string, FlowGraphNode>;
   exhibitId: BriefEntityId;
   focusedEntityId?: BriefEntityId;
   onInspect?: (entityId: BriefEntityId) => void;
@@ -78,21 +73,15 @@ function PathFlow({
     if (selectedPathId !== undefined) {
       setSelection(flowPathThrough(graph, nodeId, selectedPathId) ?? selectedPathId);
     }
-    const node = nodesById.get(nodeId);
+    const node = graph.nodesById.get(nodeId);
     onInspect?.(node?.entity?.id ?? exhibitId);
   }
 
   return (
     <>
-      <FlowPaths
-        graph={graph}
-        nodesById={nodesById}
-        selectedPathId={selectedPathId}
-        onSelect={setSelection}
-      />
+      <FlowPaths graph={graph} selectedPathId={selectedPathId} onSelect={setSelection} />
       <PathFlowGraph
         graph={graph}
-        nodesById={nodesById}
         selectedPathId={selectedPathId}
         focusedEntityId={focusedEntityId}
         onInspect={inspectNode}
@@ -130,12 +119,10 @@ function FlowChangeLegend({ nodes }: { nodes: readonly FlowGraphNode[] }) {
 
 function FlowPaths({
   graph,
-  nodesById,
   selectedPathId,
   onSelect,
 }: {
   graph: FlowGraph;
-  nodesById: ReadonlyMap<string, FlowGraphNode>;
   selectedPathId?: string;
   onSelect: (pathId: string | undefined) => void;
 }) {
@@ -208,8 +195,8 @@ function FlowPaths({
         </div>
       )}
       {graph.supportingConnections.map((connection) => {
-        const from = nodesById.get(connection.from);
-        const to = nodesById.get(connection.to);
+        const from = graph.nodesById.get(connection.from);
+        const to = graph.nodesById.get(connection.to);
         if (!from || !to) return null;
         return (
           <div
@@ -228,13 +215,11 @@ function FlowPaths({
 
 function PathFlowGraph({
   graph,
-  nodesById,
   selectedPathId,
   focusedEntityId,
   onInspect,
 }: {
   graph: FlowGraph;
-  nodesById: ReadonlyMap<string, FlowGraphNode>;
   selectedPathId?: string;
   focusedEntityId?: BriefEntityId;
   onInspect: (nodeId: string) => void;
@@ -324,7 +309,7 @@ function PathFlowGraph({
             key={position.node.id}
             node={position.node}
             position={position}
-            nodesById={nodesById}
+            nodesById={graph.nodesById}
             start={startIds.has(position.node.id)}
             region={regionByNode.get(position.node.id)}
             muted={activeNodeIds ? !activeNodeIds.has(position.node.id) : false}
@@ -360,7 +345,7 @@ function FlowNodeCard({
   onInspect: (nodeId: string) => void;
 }) {
   const connectionDescriptionId = useId();
-  const focused = node.entity?.id === focusedEntityId;
+  const focused = node.entity !== undefined && node.entity.id === focusedEntityId;
   const primaryConnection =
     node.outgoing.find((connection) => activeConnectionIds?.has(connection.id)) ?? node.outgoing[0];
 
@@ -427,7 +412,8 @@ function FlowNodeCard({
             {node.outgoing.map((connection) => {
               const target = nodesById.get(connection.to);
               if (!target) return null;
-              const targetFocused = target.entity?.id === focusedEntityId;
+              const targetFocused =
+                target.entity !== undefined && target.entity.id === focusedEntityId;
               return (
                 <button
                   key={connection.id}
@@ -466,16 +452,11 @@ function positionFlowNodes(graph: FlowGraph) {
   });
 
   const laneByEntity = new Map<string, number>();
-  for (let stageIndex = graph.stages.length - 1; stageIndex >= 0; stageIndex -= 1) {
-    const stage = graph.stages[stageIndex] ?? [];
+  // Validation puts every node on a path, so each stage places its nodes by path membership alone.
+  for (const stage of graph.stages) {
     const placed = stage
       .map((node, index) => {
-        const memberships = pathMembership.get(node.id);
-        const targetLanes = node.outgoing.flatMap((connection) => {
-          const lane = laneByEntity.get(connection.to);
-          return lane === undefined ? [] : [lane];
-        });
-        const lanes = memberships?.length ? memberships : targetLanes;
+        const lanes = pathMembership.get(node.id) ?? [];
         return {
           node,
           index,

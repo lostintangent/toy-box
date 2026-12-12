@@ -7,7 +7,7 @@ import * as runtime from "@sessions/server/runtime";
 import { closeConnection, openConnection } from "@workspace/server/connections";
 import { subscribeWorkspaceEvents } from "@workspace/server/events";
 import { machineFile, sessionFile, type DirectoryEntry, type FileChange } from "../model";
-import { listDirectory, readFile, watchFile, writeFile } from "./index";
+import { listDirectory, readFile, searchFiles, watchFile, writeFile } from "./index";
 import * as paths from "./paths";
 
 async function fixture(repository = false): Promise<string> {
@@ -104,6 +104,18 @@ describe("directory listings", () => {
     await Bun.write(join(directory, "notes.txt"), "");
     await Bun.write(join(directory, ".git/index"), "broken");
     await expect(listDirectory({ path: directory })).rejects.toThrow();
+  });
+});
+
+describe("file search", () => {
+  test("finds the literal names Git would quote", async () => {
+    const directory = await fixture(true);
+    const names = ["café.ts", 'say "hi".ts', "two\nlines.ts"];
+    for (const name of names) await Bun.write(join(directory, name), "");
+
+    for (const name of names) {
+      expect(await searchFiles({ directory, query: name })).toEqual([name]);
+    }
   });
 });
 

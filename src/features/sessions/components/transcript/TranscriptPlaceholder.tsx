@@ -1,4 +1,4 @@
-import { CloudPlaceholder, type Ink } from "@/shared/ink-cloud/CloudPlaceholder";
+import { BotPlaceholder, type Ink } from "@/shared/toy-bots/BotPlaceholder";
 
 /** The user's own ink at rest, rising gently, settled low in its frame near the prompt. */
 const INKS: Ink[] = [{ color: "var(--accent)", home: { x: 0, y: 16 }, drift: { x: 0, y: -25 } }];
@@ -6,7 +6,7 @@ const INKS: Ink[] = [{ color: "var(--accent)", home: { x: 0, y: 16 }, drift: { x
 /** The draft transcript before its first message. */
 export function TranscriptPlaceholder() {
   return (
-    <CloudPlaceholder
+    <BotPlaceholder
       className="h-full bg-panel"
       inks={INKS}
       reaction="part"

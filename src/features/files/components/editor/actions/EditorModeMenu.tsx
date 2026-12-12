@@ -7,6 +7,8 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { Badge } from "@/shared/ui/badge";
+import type { PaneVariant } from "@/shared/panes/PaneSlots";
+import { PANE_OVERLAY_BUTTON_CLASS, PANE_OVERLAY_ICON_CLASS } from "@/shared/panes/paneControls";
 import type { WorkspaceFileMode } from "../../../model";
 import { cn } from "@/shared/utils";
 
@@ -16,14 +18,6 @@ type EditorModeOption = {
   Icon: LucideIcon;
   badgeClassName: string;
   iconClassName: string;
-};
-
-type EditorModeMenuProps = {
-  mode: WorkspaceFileMode;
-  onModeChange: (mode: WorkspaceFileMode) => void;
-  className?: string;
-  iconClassName?: string;
-  showLabel?: boolean;
 };
 
 const MODE_OPTIONS: Record<WorkspaceFileMode, EditorModeOption> = {
@@ -52,13 +46,16 @@ const MODE_OPTIONS: Record<WorkspaceFileMode, EditorModeOption> = {
   },
 };
 
+/** A normal pane shows the mode as an overlay icon, and a compact pane as a labeled badge. */
 export function EditorModeMenu({
   mode,
   onModeChange,
-  className,
-  iconClassName,
-  showLabel = true,
-}: EditorModeMenuProps) {
+  variant,
+}: {
+  mode: WorkspaceFileMode;
+  onModeChange: (mode: WorkspaceFileMode) => void;
+  variant: PaneVariant;
+}) {
   const option = MODE_OPTIONS[mode];
   const { Icon } = option;
 
@@ -66,7 +63,7 @@ export function EditorModeMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          showLabel ? (
+          variant !== "normal" ? (
             <Button
               type="button"
               variant="ghost"
@@ -79,10 +76,9 @@ export function EditorModeMenu({
                 className={cn(
                   "h-6 md:h-5 cursor-pointer select-none rounded-full border bg-transparent px-2 md:px-1.5 text-xs transition-colors hover:bg-muted",
                   option.badgeClassName,
-                  className,
                 )}
               >
-                <Icon className={cn("h-3 w-3 shrink-0", option.iconClassName, iconClassName)} />
+                <Icon className={cn("h-3 w-3 shrink-0", option.iconClassName)} />
                 <span>{option.label}</span>
               </Badge>
             </Button>
@@ -91,9 +87,9 @@ export function EditorModeMenu({
               type="button"
               aria-label={`Editor mode: ${option.label}`}
               title={option.description}
-              className={cn(className, option.badgeClassName)}
+              className={cn(PANE_OVERLAY_BUTTON_CLASS, option.badgeClassName)}
             >
-              <Icon className={cn(iconClassName, option.iconClassName)} />
+              <Icon className={cn(PANE_OVERLAY_ICON_CLASS, option.iconClassName)} />
             </button>
           )
         }

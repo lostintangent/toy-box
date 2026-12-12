@@ -5,7 +5,7 @@ import {
   sectionEntity,
   type BriefEntity,
 } from "../query/entities";
-import { activeAdditions, activeOptions, isSelfContainedOption } from "../query/options";
+import { activeOptions, isSelfContainedOption } from "../query/options";
 import { buildBriefIndex, isDescriptionSection, type BriefIndex } from "../query/structure";
 import type { Decision, BriefDocument, Question } from "../schema";
 
@@ -35,6 +35,7 @@ export function specState(document: BriefDocument): SpecState {
 }
 
 export function unresolvedDependencies(document: BriefDocument, decision: Decision): Question[] {
+  if (decision.dependsOn.length === 0) return [];
   const { questionsById } = buildBriefIndex(document.sections);
   return decision.dependsOn.flatMap((questionId) => {
     const dependency = questionsById.get(questionId);
@@ -43,6 +44,7 @@ export function unresolvedDependencies(document: BriefDocument, decision: Decisi
 }
 
 function specRequirementsFrom(index: BriefIndex): BriefEntity[] {
+  const decided = activeOptions(index).filter(({ status }) => status === "decided");
   const sectionRequirements = index.specSections.flatMap((section): BriefEntity[] => {
     if (section.kind === "exhibits") {
       return section.items
@@ -54,12 +56,11 @@ function specRequirementsFrom(index: BriefIndex): BriefEntity[] {
       ...section.items
         .filter((record) => record.change !== "existing")
         .map((record) => recordEntity(section, record)),
-      ...activeAdditions(index, section.id)
-        .filter(({ activeOption }) => activeOption.status === "decided")
-        .map(({ record }) => recordEntity(section, record)),
+      ...decided
+        .flatMap(({ option }) => option.adds.filter(({ sectionId }) => sectionId === section.id))
+        .map((record) => recordEntity(section, record)),
     ];
   });
-  const decided = activeOptions(index).filter(({ status }) => status === "decided");
   const optionExhibits = decided.flatMap(({ decision, option }) =>
     option.exhibit
       ? [exhibitEntity(option.exhibit, { kind: "decision-option", decision, option })]

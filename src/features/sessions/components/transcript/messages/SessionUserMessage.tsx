@@ -4,7 +4,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { DestructiveConfirmationDialog } from "@/shared/dialogs/DestructiveConfirmationDialog";
 import { openDialog } from "@/shared/dialogs/DialogHost";
 import { isLiveActivity } from "../../../model/activity";
-import { useSessionsActivity } from "../../../useSessionActivity";
 import type { UserMessage as UserMessageType } from "../../../model";
 import { sessionMutations } from "../../../mutations";
 import { useCurrentSession } from "../../CurrentSessionContext";
@@ -12,13 +11,13 @@ import { UserMessage } from "@/shared/messages/UserMessage";
 import { PromptReferenceMarkdown } from "../../references/PromptReferences";
 
 export function SessionUserMessage({ message }: { message: UserMessageType }) {
-  const { sessionId, mode } = useCurrentSession();
-  const isSessionLive = useSessionsActivity((activities) =>
-    isLiveActivity(activities[sessionId]?.status),
-  );
+  const { sessionId, mode, activityStatus } = useCurrentSession();
 
   const rewindAction =
-    message.timestamp && message.rewindable !== false && mode !== "passive" && !isSessionLive ? (
+    message.timestamp &&
+    message.rewindable !== false &&
+    mode !== "passive" &&
+    !isLiveActivity(activityStatus) ? (
       <RewindControl sessionId={sessionId} timestamp={message.timestamp} />
     ) : undefined;
 

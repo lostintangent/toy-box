@@ -23,7 +23,7 @@
 // they publish state to React without obscuring what changed.
 
 import { workspaceFileId, type WorkspaceFile } from "@files/model";
-import { computeFileDiffStats, getToolCallFileDiffs, sumFileDiffStats } from "./fileDiffs";
+import { computeFileDiffStats, getToolCallFileDiffs } from "./fileDiffs";
 import { hasBlockingSessionQuestion } from "./questions";
 import type {
   SessionCanvas,
@@ -225,10 +225,7 @@ function applySessionEventCore(state: SessionState, event: SessionEvent): void {
       // the transcript rather than assuming the call is on the last message.
       const completed = updateToolCall(state, event.toolCallId, complete);
       const fileDiffs = completed && getToolCallFileDiffs(completed);
-      if (fileDiffs) {
-        const edit = computeFileDiffStats(fileDiffs);
-        state.diff = state.diff ? sumFileDiffStats([state.diff, edit]) : edit;
-      }
+      if (fileDiffs) state.diff = computeFileDiffStats(fileDiffs, state.diff);
       return;
     }
 

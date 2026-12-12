@@ -58,7 +58,7 @@ export function EntityInspector({
 }: InspectorProps) {
   return (
     <Sheet open={Boolean(entity)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-[92%] gap-0 overflow-hidden p-0 sm:max-w-sm">
+      <SheetContent className="gap-0 overflow-hidden p-0">
         {entity && (
           <InspectorContent
             key={entity.id}

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { SvgDocument } from "../../document";
-import { snapshotAttribute } from "../../document/history";
 import { createEditorStore } from "../../store";
 import type { ElementTransformCapture } from "../selection/transform";
 import { startLineEndpointGesture, startTransformGesture } from "./transform";
@@ -218,7 +217,6 @@ describe("SVG transform gestures", () => {
       element: line,
       endpoint: "end",
       screenInverse: { a: 1, b: 0, c: 0, d: 1, e: -10, f: 5 },
-      before: [snapshotAttribute(line, "x2"), snapshotAttribute(line, "y2")],
     })!;
     gesture.update(pointer(30, 40));
     expect(line.getAttribute("x2")).toBe("20");

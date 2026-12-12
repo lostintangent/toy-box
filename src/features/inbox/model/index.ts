@@ -16,8 +16,6 @@ const safePathSegmentSchema = z
     "Must be one safe path segment",
   );
 
-const inboxEntryIdSchema = safePathSegmentSchema.describe("The Inbox entry ID");
-
 const inboxArtifactPathSchema = z
   .string()
   .trim()
@@ -55,7 +53,7 @@ declare module "@workspace/model/panes" {
 export const INBOX_PANE = { kind: "inbox", id: "inbox" } as const;
 
 export const inboxEntryIdInputSchema = z.object({
-  entryId: inboxEntryIdSchema,
+  entryId: safePathSegmentSchema.describe("The Inbox entry ID"),
 });
 
 export const inboxResultSchema = z.object({
@@ -72,7 +70,9 @@ export const inboxResultSchema = z.object({
     ),
 });
 
-export const inboxFailureSchema = z.object({
+export type InboxResult = z.infer<typeof inboxResultSchema>;
+
+const inboxFailureSchema = z.object({
   error: z.string().trim().min(1).max(4000),
 });
 

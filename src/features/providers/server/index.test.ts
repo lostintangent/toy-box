@@ -260,6 +260,20 @@ test.each([true, false])(
   },
 );
 
+test("an update waits only for its own provider's rediscovery", async () => {
+  spyOn(cli, "isInstalled").mockImplementation((id) => id === "copilot" || id === "codex");
+  const copilotDiscovery = Promise.withResolvers<Model[]>();
+  spyOn(copilotProvider, "listModels").mockReturnValue(copilotDiscovery.promise);
+  spyOn(codexProvider, "listModels").mockResolvedValue([MODEL]);
+  spyOn(cli, "updateProvider").mockResolvedValue({ version: "1.1.0", updated: true });
+
+  expect(await updateProvider("codex")).toEqual({ version: "1.1.0", updated: true });
+  expect((await getProviderCatalog()).models).toEqual([
+    { ...MODEL, providerName: codexProvider.name },
+  ]);
+  copilotDiscovery.resolve([]);
+});
+
 test("failed updates retain the cached catalog without notifying clients", async () => {
   spyOn(cli, "isInstalled").mockImplementation((id) => id === "codex");
   const read = spyOn(codexProvider, "listModels").mockResolvedValue([MODEL]);

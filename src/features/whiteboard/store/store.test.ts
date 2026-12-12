@@ -137,6 +137,27 @@ describe("SVG editor state", () => {
     expect(editor.state.history.undoStack).toHaveLength(1);
   });
 
+  test("reapplying a selected shape's own style leaves the drawing defaults alone", () => {
+    const { document, editor } = createEditor();
+    const rectangle = document.root.ownerDocument.createElementNS(
+      "http://www.w3.org/2000/svg",
+      "rect",
+    ) as unknown as SVGGraphicsElement;
+    rectangle.setAttribute("stroke", "#ef4444");
+    rectangle.setAttribute("stroke-width", "8");
+    document.root.appendChild(rectangle);
+    editor.actions.select([rectangle]);
+    const published: string[] = [];
+    document.subscribeToSource((source) => published.push(source));
+
+    editor.actions.changeStyle({ property: "color", value: "#ef4444" });
+    editor.actions.changeStyle({ property: "strokeWidth", value: 8 });
+
+    expect(editor.state.styleDefaults).toMatchObject({ color: null, strokeWidth: 4 });
+    expect(editor.state.history.undoStack).toHaveLength(0);
+    expect(published).toEqual([]);
+  });
+
   test("owns native DOM history and clears DOM-backed state when the document changes", () => {
     const { document, editor } = createEditor();
     const rectangle = document.root.ownerDocument.createElementNS(

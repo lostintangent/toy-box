@@ -28,7 +28,7 @@ export function createDrawingGestureSource({
       }
 
       if (tool === "hand" || tool === "select") return null;
-      if (tool === "eraser" && document.listSelectionCandidates().length === 0) return null;
+      if (tool === "eraser" && document.getSnapshot().isEmpty) return null;
 
       const style = {
         color: styleColor(store.state, themeForegroundColor),

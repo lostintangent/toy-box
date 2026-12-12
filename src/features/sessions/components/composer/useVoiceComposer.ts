@@ -31,46 +31,33 @@ export type VoiceComposerContext = {
   setModel: (model: ModelConfiguration) => void;
 };
 
-// RealtimeClient snapshots its tools at creation. This stable bridge lets those
-// tools read the current composer without making React render from mutable state.
+// RealtimeClient snapshots its tools and instructions at creation. This stable bridge lets those
+// tools read the committed composer and call without making React render from mutable state.
 class VoiceComposerBridge {
-  context: VoiceComposerContext;
-  disconnect: (() => Promise<void>) | null = null;
+  disconnect?: () => Promise<void>;
 
-  constructor(context: VoiceComposerContext) {
+  constructor(public context: VoiceComposerContext) {}
+
+  commit(context: VoiceComposerContext, disconnect: () => Promise<void>) {
     this.context = context;
-  }
-
-  updateContext(context: VoiceComposerContext) {
-    this.context = context;
-  }
-
-  updateDisconnect(disconnect: () => Promise<void>) {
     this.disconnect = disconnect;
   }
 }
 
 export function useVoiceComposer(context: VoiceComposerContext) {
-  const [bridge] = useState(() => new VoiceComposerBridge(context));
-  const adapter = openaiRealtime();
-  useLayoutEffect(() => {
-    bridge.updateContext(context);
-  }, [bridge, context]);
-
   const attachedToSession = context.session !== undefined;
-  const getToken = () => createVoiceToken();
-  const tools = buildTools(bridge, attachedToSession);
-  const instructions = buildInstructions(attachedToSession);
+  const [bridge] = useState(() => new VoiceComposerBridge(context));
+  const [options] = useState(() => ({
+    getToken: () => createVoiceToken(),
+    adapter: openaiRealtime(),
+    tools: buildTools(bridge, attachedToSession),
+    instructions: buildInstructions(attachedToSession),
+  }));
 
-  const { status, connect, disconnect } = useRealtimeChat({
-    getToken,
-    adapter,
-    tools,
-    instructions,
-  });
+  const { status, connect, disconnect } = useRealtimeChat(options);
   useLayoutEffect(() => {
-    bridge.updateDisconnect(disconnect);
-  }, [bridge, disconnect]);
+    bridge.commit(context, disconnect);
+  }, [bridge, context, disconnect]);
 
   const voiceStatus =
     status === "connecting"

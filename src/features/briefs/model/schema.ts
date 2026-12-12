@@ -50,41 +50,33 @@ const OPTION_RELATIONSHIP_KINDS = [
   "preserves",
 ] as const;
 
-const optionRelationship = z
-  .object({
-    id: identifier,
-    from: entityId,
-    to: entityId,
-    kind: z.enum(OPTION_RELATIONSHIP_KINDS),
-    label: summaryText.optional(),
-  })
-  .strict();
+const optionRelationship = z.strictObject({
+  id: identifier,
+  from: entityId,
+  to: entityId,
+  kind: z.enum(OPTION_RELATIONSHIP_KINDS),
+  label: summaryText.optional(),
+});
 
-const fieldOption = z
-  .object({
-    id: identifier,
-    label: summaryText,
-    description: summaryText.optional(),
-  })
-  .strict();
+const fieldOption = z.strictObject({
+  id: identifier,
+  label: summaryText,
+  description: summaryText.optional(),
+});
 
 const briefField = z.discriminatedUnion("kind", [
-  z
-    .object({
-      id: identifier,
-      label: summaryText,
-      kind: z.literal("text"),
-    })
-    .strict(),
-  z
-    .object({
-      id: identifier,
-      label: summaryText,
-      kind: z.literal("choice"),
-      cardinality: z.enum(["one", "many"]),
-      options: z.array(fieldOption).min(1),
-    })
-    .strict(),
+  z.strictObject({
+    id: identifier,
+    label: summaryText,
+    kind: z.literal("text"),
+  }),
+  z.strictObject({
+    id: identifier,
+    label: summaryText,
+    kind: z.literal("choice"),
+    cardinality: z.enum(["one", "many"]),
+    options: z.array(fieldOption).min(1),
+  }),
 ]);
 
 const briefRecordFields = {
@@ -97,13 +89,11 @@ const briefRecordFields = {
   basedOn,
 };
 
-const briefRecord = z.object(briefRecordFields).strict();
-const optionAddition = z
-  .object({
-    sectionId: identifier,
-    ...briefRecordFields,
-  })
-  .strict();
+const briefRecord = z.strictObject(briefRecordFields);
+const optionAddition = z.strictObject({
+  sectionId: identifier,
+  ...briefRecordFields,
+});
 
 const sectionFields = {
   id: identifier,
@@ -112,71 +102,57 @@ const sectionFields = {
   collapsed: z.boolean().default(false),
 };
 
-const markdownSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("markdown"),
-    body: markdownText,
-  })
-  .strict();
+const markdownSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("markdown"),
+  body: markdownText,
+});
 
-const listSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("list"),
-    style: z.enum(["bullet", "ordered"]).default("bullet"),
-    items: z.array(markdownText).min(1),
-  })
-  .strict();
+const listSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("list"),
+  style: z.enum(["bullet", "ordered"]).default("bullet"),
+  items: z.array(markdownText).min(1),
+});
 
-const recordsSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("records"),
-    view: z.enum(["table", "cards"]),
-    sourcePolicy,
-    subject: summaryText.optional(),
-    fields: z.array(briefField).default([]),
-    items: z.array(briefRecord).default([]),
-  })
-  .strict();
+const recordsSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("records"),
+  view: z.enum(["table", "cards"]),
+  sourcePolicy,
+  subject: summaryText.optional(),
+  fields: z.array(briefField).default([]),
+  items: z.array(briefRecord).default([]),
+});
 
-const planStep = z
-  .object({
-    id: identifier,
-    title: summaryText,
-    doneWhen: summaryText,
-    status: z.enum(["in-progress", "complete"]).optional(),
-    implements: z.array(entityId).min(1),
-    values: z.record(z.string(), value).default({}),
-  })
-  .strict();
+const planStep = z.strictObject({
+  id: identifier,
+  title: summaryText,
+  doneWhen: summaryText,
+  status: z.enum(["in-progress", "complete"]).optional(),
+  implements: z.array(entityId).min(1),
+  values: z.record(z.string(), value).default({}),
+});
 
-const planPhase = z
-  .object({
-    id: identifier,
-    title: summaryText,
-    steps: z.array(planStep).min(1),
-  })
-  .strict();
+const planPhase = z.strictObject({
+  id: identifier,
+  title: summaryText,
+  steps: z.array(planStep).min(1),
+});
 
-const flatPlanSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("plan"),
-    fields: z.array(briefField).default([]),
-    steps: z.array(planStep).min(1),
-  })
-  .strict();
+const flatPlanSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("plan"),
+  fields: z.array(briefField).default([]),
+  steps: z.array(planStep).min(1),
+});
 
-const phasedPlanSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("plan"),
-    fields: z.array(briefField).default([]),
-    phases: z.array(planPhase).min(1),
-  })
-  .strict();
+const phasedPlanSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("plan"),
+  fields: z.array(briefField).default([]),
+  phases: z.array(planPhase).min(1),
+});
 
 const planSection = z.union([flatPlanSection, phasedPlanSection]);
 
@@ -193,69 +169,55 @@ const uriExhibitFields = {
   uri: exhibitUri,
 };
 
-const pseudocodeExhibit = z
-  .object({
-    ...exhibitFields,
-    kind: z.literal("pseudocode"),
-    language: identifier.optional(),
-    content: verbatimText,
-  })
-  .strict();
+const pseudocodeExhibit = z.strictObject({
+  ...exhibitFields,
+  kind: z.literal("pseudocode"),
+  language: identifier.optional(),
+  content: verbatimText,
+});
 
-const sharedFlowNode = z
-  .object({
-    entity: entityId,
-  })
-  .strict();
+const sharedFlowNode = z.strictObject({
+  entity: entityId,
+});
 
-const localFlowNode = z
-  .object({
-    id: identifier,
-    title: summaryText,
-    description: markdownText.optional(),
-    change: change.optional(),
-  })
-  .strict();
+const localFlowNode = z.strictObject({
+  id: identifier,
+  title: summaryText,
+  description: markdownText.optional(),
+  change: change.optional(),
+});
 
 const flowNode = z.union([sharedFlowNode, localFlowNode]);
 
-const flowConnection = z
-  .object({
-    id: identifier,
-    from: identifier,
-    to: identifier,
-    label: summaryText,
-  })
-  .strict();
+const flowConnection = z.strictObject({
+  id: identifier,
+  from: identifier,
+  to: identifier,
+  label: summaryText,
+});
 
-const flowPath = z
-  .object({
-    id: identifier,
-    title: summaryText,
-    purpose: summaryText,
-    start: identifier,
-    connectionIds: z.array(identifier).min(1),
-  })
-  .strict();
+const flowPath = z.strictObject({
+  id: identifier,
+  title: summaryText,
+  purpose: summaryText,
+  start: identifier,
+  connectionIds: z.array(identifier).min(1),
+});
 
-const flowRegion = z
-  .object({
-    id: identifier,
-    title: summaryText,
-    nodeIds: z.array(identifier).min(1),
-  })
-  .strict();
+const flowRegion = z.strictObject({
+  id: identifier,
+  title: summaryText,
+  nodeIds: z.array(identifier).min(1),
+});
 
-const flowExhibit = z
-  .object({
-    ...exhibitFields,
-    kind: z.literal("flow"),
-    nodes: z.array(flowNode).min(2),
-    connections: z.array(flowConnection).min(1),
-    paths: z.array(flowPath).min(1),
-    regions: z.array(flowRegion).min(1).optional(),
-  })
-  .strict();
+const flowExhibit = z.strictObject({
+  ...exhibitFields,
+  kind: z.literal("flow"),
+  nodes: z.array(flowNode).min(2),
+  connections: z.array(flowConnection).min(1),
+  paths: z.array(flowPath).min(1),
+  regions: z.array(flowRegion).min(1).optional(),
+});
 
 const treeChange = change.extract(["new", "modified", "removed"]);
 const fileTreeEntry = z.union([
@@ -282,48 +244,38 @@ const domainTreeEntry = z.strictObject({
   },
 });
 
-const filesTreeExhibit = z
-  .object({
-    ...exhibitFields,
-    kind: z.literal("tree"),
-    type: z.literal("files"),
-    roots: z.array(fileTreeEntry).min(1),
-  })
-  .strict();
+const filesTreeExhibit = z.strictObject({
+  ...exhibitFields,
+  kind: z.literal("tree"),
+  type: z.literal("files"),
+  roots: z.array(fileTreeEntry).min(1),
+});
 
-const domainTreeExhibit = z
-  .object({
-    ...exhibitFields,
-    kind: z.literal("tree"),
-    type: z.literal("domain"),
-    roots: z.array(domainTreeEntry).min(1),
-  })
-  .strict();
+const domainTreeExhibit = z.strictObject({
+  ...exhibitFields,
+  kind: z.literal("tree"),
+  type: z.literal("domain"),
+  roots: z.array(domainTreeEntry).min(1),
+});
 
 const treeExhibit = z.discriminatedUnion("type", [filesTreeExhibit, domainTreeExhibit]);
 
-const imageExhibit = z
-  .object({
-    ...uriExhibitFields,
-    kind: z.literal("image"),
-    altText: summaryText,
-  })
-  .strict();
+const imageExhibit = z.strictObject({
+  ...uriExhibitFields,
+  kind: z.literal("image"),
+  altText: summaryText,
+});
 
-const referencedPrototypeExhibit = z
-  .object({
-    ...uriExhibitFields,
-    kind: z.literal("prototype"),
-  })
-  .strict();
+const referencedPrototypeExhibit = z.strictObject({
+  ...uriExhibitFields,
+  kind: z.literal("prototype"),
+});
 
-const embeddedPrototypeExhibit = z
-  .object({
-    ...exhibitFields,
-    kind: z.literal("prototype"),
-    content: verbatimText,
-  })
-  .strict();
+const embeddedPrototypeExhibit = z.strictObject({
+  ...exhibitFields,
+  kind: z.literal("prototype"),
+  content: verbatimText,
+});
 
 const briefExhibit = z.union([
   pseudocodeExhibit,
@@ -334,38 +286,32 @@ const briefExhibit = z.union([
   embeddedPrototypeExhibit,
 ]);
 
-const question = z
-  .object({
-    id: identifier,
-    question: summaryText,
-    answerMethod: z.enum(["investigate-code", "run-experiment"]),
-    impact: summaryText.optional(),
-    affects: z.array(entityId).default([]),
-    answer: summaryText.optional(),
-  })
-  .strict();
+const question = z.strictObject({
+  id: identifier,
+  question: summaryText,
+  answerMethod: z.enum(["investigate-code", "run-experiment"]),
+  impact: summaryText.optional(),
+  affects: z.array(entityId).default([]),
+  answer: summaryText.optional(),
+});
 
-const decisionOption = z
-  .object({
-    id: identifier,
-    label: summaryText,
-    rationale: summaryText.optional(),
-    tradeoff: summaryText.optional(),
-    adds: z.array(optionAddition).default([]),
-    exhibit: briefExhibit.optional(),
-    relationships: z.array(optionRelationship).min(1).optional(),
-  })
-  .strict();
+const decisionOption = z.strictObject({
+  id: identifier,
+  label: summaryText,
+  rationale: summaryText.optional(),
+  tradeoff: summaryText.optional(),
+  adds: z.array(optionAddition).default([]),
+  exhibit: briefExhibit.optional(),
+  relationships: z.array(optionRelationship).min(1).optional(),
+});
 
-const decisionChoice = z
-  .object({
-    optionId: identifier,
-    status: z.enum(["provisional", "decided"]),
-  })
-  .strict();
+const decisionChoice = z.strictObject({
+  optionId: identifier,
+  status: z.enum(["provisional", "decided"]),
+});
 
 const decision = z
-  .object({
+  .strictObject({
     id: identifier,
     question: summaryText,
     options: z.array(decisionOption).min(2),
@@ -375,7 +321,6 @@ const decision = z
     rationale: summaryText.optional(),
     basedOn,
   })
-  .strict()
   .superRefine((item, ctx) => {
     const optionIds = item.options.map((option) => option.id);
     addDuplicateIssues(optionIds, ctx, ["options"], "Decision option ids");
@@ -396,60 +341,48 @@ const decision = z
     }
   });
 
-const finding = z
-  .object({
-    id: identifier,
-    statement: summaryText,
-    whyItMatters: markdownText.optional(),
-    sources: z.array(source).min(1).optional(),
-    exhibit: briefExhibit.optional(),
-  })
-  .strict();
+const finding = z.strictObject({
+  id: identifier,
+  statement: summaryText,
+  whyItMatters: markdownText.optional(),
+  sources: z.array(source).min(1).optional(),
+  exhibit: briefExhibit.optional(),
+});
 
-const findingsSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("findings"),
-    sourcePolicy,
-    items: z.array(finding).min(1),
-  })
-  .strict();
+const findingsSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("findings"),
+  sourcePolicy,
+  items: z.array(finding).min(1),
+});
 
-const exhibitsSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("exhibits"),
-    sourcePolicy,
-    items: z.array(briefExhibit).min(1),
-  })
-  .strict();
+const exhibitsSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("exhibits"),
+  sourcePolicy,
+  items: z.array(briefExhibit).min(1),
+});
 
-const questionsSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("questions"),
-    items: z.array(question).min(1),
-  })
-  .strict();
+const questionsSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("questions"),
+  items: z.array(question).min(1),
+});
 
-const decisionsSection = z
-  .object({
-    ...sectionFields,
-    kind: z.literal("decisions"),
-    items: z.array(decision).min(1),
-  })
-  .strict();
+const decisionsSection = z.strictObject({
+  ...sectionFields,
+  kind: z.literal("decisions"),
+  items: z.array(decision).min(1),
+});
 
 const definitionSection = z.union([recordsSection, exhibitsSection]);
 const resolutionSection = z.union([questionsSection, decisionsSection]);
 const specSection = z.union([markdownSection, listSection, definitionSection, resolutionSection]);
 const briefSection = z.union([findingsSection, specSection, planSection]);
-const briefTab = z
-  .object({
-    title: summaryText,
-    sections: z.array(identifier).min(1),
-  })
-  .strict();
+const briefTab = z.strictObject({
+  title: summaryText,
+  sections: z.array(identifier).min(1),
+});
 
 export type BriefField = z.infer<typeof briefField>;
 export type BriefEntityId = z.infer<typeof entityId>;
@@ -496,13 +429,11 @@ export type PlanSection = z.infer<typeof planSection>;
 
 export type BriefSection = z.infer<typeof briefSection>;
 
-const briefDocumentBase = z
-  .object({
-    title: summaryText,
-    sections: z.array(briefSection).min(1),
-    tabs: z.array(briefTab).min(2).optional(),
-  })
-  .strict();
+const briefDocumentBase = z.strictObject({
+  title: summaryText,
+  sections: z.array(briefSection).min(1),
+  tabs: z.array(briefTab).min(2).optional(),
+});
 
 export type BriefDocument = z.infer<typeof briefDocumentBase>;
 const briefDocumentSchema = briefDocumentBase.superRefine(validateDocument);

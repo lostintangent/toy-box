@@ -6,7 +6,7 @@ import ts from "app-typescript";
 import { readCompilerOptions } from "../../features/apps/server/compiler/config";
 import { writeAppTypeLibrary } from "./index";
 
-const projectRoot = resolve(Bun.fileURLToPath(new URL("../../../", import.meta.url)));
+const projectRoot = resolve(import.meta.dir, "../../..");
 
 // A cold TypeScript program over the packaged types, so it gets more time when it shares the CPU
 // with other test workers.
@@ -31,7 +31,7 @@ test("packaged types can check an app without the source checkout", async () => 
     }
   `,
     );
-    const options = { ...readCompilerOptions(root), types: [] };
+    const options = readCompilerOptions(root);
     const host = ts.createCompilerHost(options);
     host.getCurrentDirectory = () => root;
     host.getDefaultLibLocation = () => join(root, "node_modules/app-typescript/lib");

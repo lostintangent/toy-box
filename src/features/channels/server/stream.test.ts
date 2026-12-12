@@ -4,7 +4,7 @@ import type { ChannelMessage, ChannelSubscriptionEvent } from "@channels/model";
 import { broadcast } from "@workspace/server/events";
 import { deleteSessionActivity, setSessionActivity } from "@sessions/server/state/activity";
 import * as database from "@/server/database";
-import { ChannelDatabase, catalogEntry, type ChannelChange } from "./database";
+import { ChannelDatabase, type ChannelChange } from "./database";
 import { publishChannelEvent, releaseChannelEvents } from "./eventLog";
 import { publishChannelChange } from "./index";
 import {
@@ -67,7 +67,7 @@ test("snapshots expose public Channel facts without private worker metadata", as
     title: "Plan",
     actor: { type: "user" },
   });
-  const attachments = ["a #1.png", "flow.mov"];
+  const attachments = [{ name: "a #1.png" }, { name: "flow.mov" }];
   await channels.appendMessage({
     request: true,
     id: "images",
@@ -184,10 +184,10 @@ test("live events send only changed facts without rereading durable state", asyn
   const client = subscribe(channel.id, 0);
   expect(await client.next()).toMatchObject({ type: "resumed" });
   const snapshots = spyOn(ChannelDatabase.prototype, "getSnapshot");
-  const rosters = spyOn(ChannelDatabase.prototype, "getRoster");
+  const revisions = spyOn(ChannelDatabase.prototype, "getRevision");
   onTestFinished(() => {
     snapshots.mockRestore();
-    rosters.mockRestore();
+    revisions.mockRestore();
   });
   const status = await channels.setAgentStatus(channel.id, { state: "waiting", text: "A reply" });
   publishChannelEvent(channel.id, status!.events[0]!);
@@ -196,7 +196,7 @@ test("live events send only changed facts without rereading durable state", asyn
   await Bun.sleep(0);
   expect(client.events).toEqual([]);
   expect(snapshots).not.toHaveBeenCalled();
-  expect(rosters).not.toHaveBeenCalled();
+  expect(revisions).not.toHaveBeenCalled();
   broadcast({ type: "channel.deleted", channelId: "unrelated" });
   expect(client.closed).toBe(false);
   broadcast({ type: "channel.deleted", channelId: channel.id });
@@ -373,7 +373,8 @@ test("the catalog stream opens with the catalog, then forwards Channel changes a
   setSessionActivity(member.id, "running");
   expect(await catalog.next()).toEqual({ type: "working", working: [member.id] });
 
-  const renamed = { ...catalogEntry((await channels.getChannel(channel.id))!), name: "Renamed" };
+  const [listed] = (await channels.listChannels()).channels;
+  const renamed = { ...listed!, name: "Renamed" };
   broadcast({ type: "channel.upserted", channel: renamed });
   expect(await catalog.next()).toEqual({ type: "channel.upserted", channel: renamed });
 

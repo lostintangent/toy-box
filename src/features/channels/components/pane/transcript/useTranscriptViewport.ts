@@ -5,10 +5,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type SyntheticEvent,
 } from "react";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import type { ChannelConversationMessage } from "@channels/model";
+import { preferredScrollBehavior } from "@/shared/utils";
 import { messageRowIndex, type TranscriptRow } from "./transcriptRows";
+
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "];
 
 /**
  * The transcript's virtualized viewport, and where the reader looks within it. It lands once,
@@ -56,7 +60,11 @@ export function useTranscriptViewport({
     useScrollendEvent: true,
   });
   const followNextPostRef = useRef(false);
-  const messageToShowRef = useRef<number | null>(null);
+  const [jump] = useState(() =>
+    createMessageJump(virtualizer, (sequence) =>
+      messageTarget(virtualizer.scrollElement, sequence),
+    ),
+  );
   const jumpedToUnreadRef = useRef(false);
   const [isReady, setIsReady] = useState(rows.length === 0);
   const rowCount = rows.length;
@@ -96,18 +104,11 @@ export function useTranscriptViewport({
   useLayoutEffect(() => {
     if (!followNextPostRef.current) return;
     followNextPostRef.current = false;
-    virtualizer.scrollToEnd({ behavior: "smooth" });
+    virtualizer.scrollToEnd({ behavior: preferredScrollBehavior() });
   }, [rowCount, virtualizer]);
 
-  // A message to show from older history appears once its page loads.
-  useLayoutEffect(() => {
-    const sequence = messageToShowRef.current;
-    const index = sequence === null ? -1 : messageRowIndex(rows, sequence);
-    if (index >= 0 && scrollRef.current) {
-      messageToShowRef.current = null;
-      scrollToMessage(scrollRef.current, virtualizer, sequence!, index);
-    }
-  }, [rows, virtualizer]);
+  // A history page may reveal the target or shift the row we're scrolling to.
+  useLayoutEffect(() => jump.resume(rows), [jump, rows]);
 
   useEffect(() => {
     if (isReady && showsFirstRow && oldestSequence !== undefined && oldestSequence > 1) {
@@ -123,21 +124,22 @@ export function useTranscriptViewport({
     /** Landed, so the transcript can show. */
     isReady,
     isAtEnd: virtualizer.isAtEnd(),
-    scrollToEnd: () => virtualizer.scrollToEnd({ behavior: "smooth" }),
+    cancelJump: ({ nativeEvent }: SyntheticEvent) => {
+      if (nativeEvent instanceof KeyboardEvent && !SCROLL_KEYS.includes(nativeEvent.key)) return;
+      jump.cancel();
+    },
+    scrollToEnd: () => {
+      jump.cancel();
+      virtualizer.scrollToEnd({ behavior: preferredScrollBehavior() });
+    },
     /** Follows the reader's next post to the end, even when they've scrolled away. */
     followNextPost: () => {
+      jump.cancel();
       followNextPostRef.current = true;
     },
     /** Reveals a user's or agent's message, loading older history through it first when needed. */
-    showMessage: (sequence: number) => {
-      const index = messageRowIndex(rows, sequence);
-      if (index >= 0 && scrollRef.current) {
-        scrollToMessage(scrollRef.current, virtualizer, sequence, index);
-      } else {
-        messageToShowRef.current = sequence;
-        void loadPrevious(sequence);
-      }
-    },
+    showMessage: (sequence: number) =>
+      jump.show(sequence, rows, loadPrevious, preferredScrollBehavior()),
   };
 }
 
@@ -155,20 +157,84 @@ function estimatedRowHeight(row: TranscriptRow): number {
   }
 }
 
-/** Reveal a message within its row, bringing a virtualized row into view first. */
-function scrollToMessage(
-  root: HTMLElement,
-  virtualizer: Virtualizer<HTMLDivElement, Element>,
-  sequence: number,
-  index: number,
+/** Only the latest jump can resume from history or highlight a message on arrival. */
+export function createMessageJump(
+  virtualizer: Pick<
+    Virtualizer<HTMLDivElement, Element>,
+    "scrollToIndex" | "scrollToOffset" | "cancelScroll"
+  >,
+  locate: (sequence: number) => ReturnType<typeof messageTarget>,
 ) {
-  const element = root.querySelector(`[data-sequence="${sequence}"]`);
-  if (element) {
-    const top =
-      root.scrollTop + element.getBoundingClientRect().top - root.getBoundingClientRect().top;
-    // Keep the message's header below the transcript's top fade.
-    virtualizer.scrollToOffset(top - 32, { behavior: "smooth" });
-  } else {
-    virtualizer.scrollToIndex(index, { align: "start", behavior: "smooth" });
+  let destination: { sequence: number; index: number; behavior: "smooth" | "instant" } | undefined;
+  let tint: Pick<Animation, "cancel"> | undefined;
+
+  function cancel() {
+    tint?.cancel();
+    tint = undefined;
+    if (!destination) return;
+    destination = undefined;
+    virtualizer.cancelScroll();
   }
+
+  function resume(rows: readonly TranscriptRow[]) {
+    if (!destination) return;
+    const { sequence, behavior } = destination;
+    const index = messageRowIndex(rows, sequence);
+    if (index < 0 || index === destination.index) return;
+
+    // A history prepend can move the destination while the previous command is settling.
+    const jump = { sequence, index, behavior };
+    destination = jump;
+    function land(reached: boolean, adjust = true) {
+      if (destination !== jump) return;
+      const target = reached && locate(sequence);
+      if (target && !target.visible && adjust) {
+        virtualizer.scrollToOffset(target.offset, { behavior, onSettled: (ok) => land(ok, false) });
+        return;
+      }
+      destination = undefined;
+      if (target && target.visible) tint = target.highlight(behavior === "instant");
+    }
+    // An index follows changing row measurements. A long run can still put its
+    // requested message outside the viewport, even with the row centered.
+    virtualizer.scrollToIndex(index, { align: "center", behavior, onSettled: land });
+  }
+
+  return {
+    resume,
+    cancel,
+    show(
+      sequence: number,
+      rows: readonly TranscriptRow[],
+      loadPrevious: (sequence: number) => void,
+      behavior: "smooth" | "instant",
+    ) {
+      cancel();
+      destination = { sequence, behavior, index: -1 };
+      resume(rows);
+      if (destination.index < 0) loadPrevious(sequence);
+    },
+  };
+}
+
+function messageTarget(root: HTMLElement | null, sequence: number) {
+  const element = root?.querySelector(`[data-sequence="${sequence}"]`);
+  if (!root || !element) return;
+  const rect = element.getBoundingClientRect();
+  const top = rect.top - root.getBoundingClientRect().top;
+  const tint = "color-mix(in srgb, var(--accent) 20%, transparent)";
+  return {
+    offset: root.scrollTop + top - 32,
+    visible: top >= 0 && (top + rect.height <= root.clientHeight || top <= 32),
+    highlight(still: boolean): Pick<Animation, "cancel"> {
+      return element.animate(
+        {
+          backgroundColor: [tint, "transparent"],
+          boxShadow: [`0 0 0 4px ${tint}`, "0 0 0 4px transparent"],
+          borderRadius: ["12px", "12px"],
+        },
+        { duration: 1250, easing: still ? "step-end" : "ease-in" },
+      );
+    },
+  };
 }

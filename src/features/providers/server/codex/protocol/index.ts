@@ -1,4 +1,4 @@
-// Generated from codex-cli 0.172.0 (experimental app-server schema).
+// Generated from codex-cli 0.177.1 (experimental app-server schema).
 // OpenAI Codex, Apache-2.0: https://github.com/openai/codex
 // Regenerate using ./generate.ts. Do not edit wire types by hand.
 /* oxlint-disable typescript/no-redundant-type-constituents -- Upstream unions list known variants beside open fallbacks. */
@@ -259,6 +259,9 @@ export type PlanType =
   | "self_serve_business_usage_based"
   | "business"
   | "ent26"
+  | "hc_consumption"
+  | "law"
+  | "finserv"
   | "enterprise_cbp_automation"
   | "enterprise_cbp_usage_based"
   | "enterprise"
@@ -281,9 +284,13 @@ export type WorkspaceRouting = {
 export type AccountRoutingOverride = "NO_CONSTRAINT" | "us" | "us_cr";
 
 /**
- * Usage-read capabilities of the requesting client, never inferred from its experiment arm.
+ * Provider selection and client capabilities for an account rate-limit read.
  */
 export type GetAccountRateLimitsParams = {
+  /**
+   * Use the loaded thread's provider for this account-wide read. Omit for the default provider.
+   */
+  threadId?: string | null;
   /**
    * The client supports automatic Luna Reserve fallback. For eligible ChatGPT CLI users,
    * allow the backend to record experiment exposure after ordinary usage is blocked.
@@ -398,11 +405,23 @@ export type RateLimitWindow = {
 };
 
 export type SpendControlLimitSnapshot = {
+  /**
+   * Unit of `used` and any numeric `limit`. Older servers omit this for credits.
+   */
+  unit: SpendControlUnit;
+  /**
+   * Decimal amount, or "unlimited" when the provider has no spend cap.
+   */
   limit: string;
   used: string;
+  /**
+   * For an unlimited cap this is 100 for compatibility. Ignore it for display and warnings.
+   */
   remainingPercent: number;
   resetsAt: number;
 };
+
+export type SpendControlUnit = "credit" | "usd";
 
 export type SkillsListParams = {
   /**
@@ -639,7 +658,7 @@ export type Thread = {
    */
   id: string;
   /**
-   * Current environments for a loaded thread, in priority order, primary first.
+   * Current environments for a loaded thread. Only a sole selection is the default.
    * `null` means the thread is not loaded or the server does not expose its selection.
    * An empty list means no environments are selected. This does not report connection status.
    */
@@ -871,6 +890,10 @@ export type Turn = {
    * Identifier for this turn. Codex-generated turn IDs are UUIDv7.
    */
   id: string;
+  /**
+   * Opaque identifier supplied by the caller when starting this turn, if any.
+   */
+  clientTurnId: string | null;
   /**
    * ID of the first turn in the chain of work that led to this turn.
    * Pass this as `rootTurnId` when starting work on behalf of this turn.
@@ -1112,13 +1135,17 @@ export type ImageGenerationItem = {
   failure: ImageGenerationFailure | null;
   savedPath?: AbsolutePathBuf;
   /**
-   * Observed local inputs for a completed generation, absent on older items.
+   * Observed file inputs for a completed generation, absent on older items.
    */
   inputImages?: Array<ImageGenerationInputImage>;
   /**
    * Image generation identifier for the generated image, when provided by the image backend.
    */
   generationId: string | null;
+  /**
+   * Per-image metadata selected by the backend for the receiving surface.
+   */
+  imageMetadata?: { [key in string]?: JsonValue };
 } & ({ fileId: string } | { result: string });
 
 export type ImageGenerationFailure = {
@@ -1128,10 +1155,10 @@ export type ImageGenerationFailure = {
 };
 
 /**
- * A local image file successfully read for this exact image-generation request.
+ * An image file read for this request, with the path as it appears on the source computer.
  */
 export type ImageGenerationInputImage = {
-  path: AbsolutePathBuf;
+  path: LegacyAppPathString;
   /**
    * Lowercase SHA-256 of the file bytes read before image normalization.
    */
@@ -1172,7 +1199,11 @@ export type WebSearchAction =
 
 export type AgentMessageDelivery = "async";
 
-export type AgentMessageModeration = { moderated: boolean; display: AgentMessageDisplay | null };
+export type AgentMessageModeration = {
+  promptWellbeingResults: Array<PromptWellbeingResult> | null;
+  moderated: boolean;
+  display: AgentMessageDisplay | null;
+};
 
 /**
  * How Chat should present a recovered answer.
@@ -1199,6 +1230,15 @@ export type BlockReason =
   | { kind: "cyber"; trustedAccess?: boolean };
 
 export type TrustedContacts = "check" | "skip";
+
+/**
+ * Wellbeing results for a single scored input item.
+ */
+export type PromptWellbeingResult = {
+  inputItemId: string;
+  scores: Record<string, number>;
+  labels: Array<string>;
+};
 
 export type AsyncUserInputQuestion = { title: string; options: Array<string> | null };
 
@@ -1406,6 +1446,13 @@ export type ThreadReadState = { firstUnread: ThreadUnreadPosition | null; revisi
 export type ThreadUnreadPosition = { type: "threadStart" } | { type: "turn"; turnId: string };
 
 export type ThreadStartParams = {
+  /**
+   * Select MCP with true or native web search with false.
+   * If Apps is unavailable or managed settings require standalone search,
+   * Core uses native routing, including its existing hosted fallback.
+   * Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   model?: string | null;
   modelProvider?: string | null;
   /**
@@ -1473,8 +1520,7 @@ export type ThreadStartParams = {
    *
    * Omitted selects the default environment when environment access is
    * enabled. Empty disables environment access for turns that do not
-   * provide a turn override. Non-empty selects the first environment as the
-   * current turn environment.
+   * provide a turn override. Only a sole selection is the default.
    */
   environments?: Array<TurnEnvironmentParams> | null;
   dynamicTools?: Array<DynamicToolSpec> | null;
@@ -1508,9 +1554,10 @@ export type Personality = "none" | "friendly" | "pragmatic";
 /**
  * Configures who approval requests are routed to for review. Examples
  * include sandbox escapes, blocked network access, MCP approval prompts, and
- * ARC escalations. Defaults to `user`. `auto_review` uses a carefully
- * prompted subagent to gather relevant context and apply a risk-based
- * decision framework before approving or denying the request.
+ * ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user`
+ * requests manual review. `auto_review` uses a carefully prompted subagent
+ * to gather relevant context and apply a risk-based decision framework before
+ * approving or denying the request.
  */
 export type ApprovalsReviewer = "user" | "auto_review" | "guardian_subagent";
 
@@ -1536,6 +1583,11 @@ export type DynamicToolFunctionSpec = {
   name: string;
   description: string;
   inputSchema: JsonValue;
+  /**
+   * JSON Schema for the `structuredContent` payload. Supply this for tools
+   * that return `structuredContent` on success and `errorMessage` on failure in Code Mode.
+   */
+  outputSchema?: JsonValue;
   deferLoading?: boolean;
 };
 
@@ -1671,6 +1723,13 @@ export type NetworkAccess = "restricted" | "enabled";
  * Prefer using thread_id whenever possible.
  */
 export type ThreadResumeParams = {
+  /**
+   * Select MCP with true or native web search with false.
+   * If Apps is unavailable or managed settings require standalone search,
+   * Core uses native routing, including its existing hosted fallback.
+   * Omit to use existing routing.
+   */
+  useSearchMcp?: boolean | null;
   threadId: string;
   /**
    * [UNSTABLE] FOR CODEX CLOUD - DO NOT USE.
@@ -2057,12 +2116,13 @@ export type ThreadTurnsListParams = {
   sortDirection?: SortDirection | null;
   /**
    * How much item detail to include for each returned turn; defaults to summary.
+   * With experimental API enabled, summary turns can also carry saved metadata.
    */
   itemsView?: TurnItemsView | null;
 };
 
 export type ThreadTurnsListResponse = {
-  data: Array<Turn>;
+  data: Array<ThreadTurnsListTurn>;
   /**
    * Opaque cursor to pass to the next call to continue after the last turn.
    * if None, there are no more turns to return.
@@ -2077,11 +2137,128 @@ export type ThreadTurnsListResponse = {
   backwardsCursor: string | null;
 };
 
+export type ThreadTurnsListTurn = {
+  /**
+   * First page of metadata for this turn. Null means metadata is unavailable.
+   * An empty page with no continuation means extraction found no records.
+   * Continue via `thread/metadata/list` with this turn ID and the page's cursor.
+   */
+  metadata: ThreadTurnMetadataPage | null;
+  /**
+   * Identifier for this turn. Codex-generated turn IDs are UUIDv7.
+   */
+  id: string;
+  /**
+   * Opaque identifier supplied by the caller when starting this turn, if any.
+   */
+  clientTurnId: string | null;
+  /**
+   * ID of the first turn in the chain of work that led to this turn.
+   * Pass this as `rootTurnId` when starting work on behalf of this turn.
+   * May be null in older history or a `review/start` response.
+   */
+  rootTurnId: string | null;
+  /**
+   * Thread items currently included in this turn payload.
+   */
+  items: Array<ThreadItem>;
+  /**
+   * Describes how much of `items` has been loaded for this turn.
+   */
+  itemsView: TurnItemsView;
+  status: TurnStatus;
+  /**
+   * Error associated with a failed or interrupted turn.
+   */
+  error: TurnError | null;
+  /**
+   * Unix timestamp (in seconds) when the turn started.
+   */
+  startedAt: number | null;
+  /**
+   * Unix timestamp (in seconds) when the turn completed.
+   */
+  completedAt: number | null;
+  /**
+   * Duration between turn start and completion in milliseconds, if known.
+   */
+  durationMs: number | null;
+};
+
+/**
+ * A page of facts. Multiple entries can refer to the same original item.
+ */
+export type ThreadTurnMetadataPage = {
+  data: Array<ThreadMetadataEntry>;
+  /**
+   * Continue with `thread/metadata/list` in the same scope. Null marks the end.
+   */
+  nextCursor: string | null;
+};
+
+export type ThreadMetadataEntry = {
+  turnId: string;
+  /**
+   * Original history item for disclosure. Null for facts captured at turn completion.
+   */
+  sourceItemId: string | null;
+  /**
+   * Rollout ordinal of the originating item or completion event.
+   */
+  firstSeenOrdinal: number;
+  record: ThreadTurnMetadataRecord;
+};
+
+export type ThreadTurnMetadataRecord =
+  | ({ type: "steer" } & ThreadTurnMetadataSteer)
+  | {
+      type: "steerInlineImage";
+      contentIndex: number;
+      /**
+       * Original message ID supplied by the client, only at content index zero.
+       */
+      clientId?: string;
+    }
+  | ({ type: "attachment" } & ThreadTurnMetadataAttachment)
+  | ({ type: "webSearch" } & ThreadTurnMetadataWebSearch);
+
+export type ThreadTurnMetadataAttachment = { path: LegacyAppPathString };
+
+export type ThreadTurnMetadataSteer = {
+  contentIndex: number;
+  /**
+   * Original message ID supplied by the client, only at content index zero.
+   */
+  clientId?: string;
+  input: UserInput;
+};
+
+/**
+ * Search occurrences and result links can span multiple entries for the same item.
+ */
+export type ThreadTurnMetadataWebSearch = {
+  /**
+   * The search action's singular query, carried only on the item's first record.
+   */
+  query: string | null;
+  queries: Array<string>;
+  viewedUrl: string | null;
+  links: Array<ThreadTurnSearchLink>;
+};
+
+export type ThreadTurnSearchLink = { url: string; title: string | null };
+
 export type ThreadSetNameParams = { threadId: string; name: string };
 
 export type ThreadSetNameResponse = Record<string, never>;
 
-export type ThreadDeleteParams = { threadId: string };
+export type ThreadDeleteParams = {
+  threadId: string;
+  /**
+   * Verified saved TUI side chats to include in the same deletion.
+   */
+  savedSideChatIds?: Array<string> | null;
+};
 
 export type ThreadDeleteResponse = Record<string, never>;
 
@@ -2179,15 +2356,17 @@ export type TurnStartParams = {
    */
   responsesapiClientMetadataPatch?: { [key in string]?: string } | null;
   /**
-   * Optional client-provided context fragments keyed by an opaque source identifier.
+   * Client-provided context fragments keyed by an opaque source identifier.
+   * Omit this field or pass `null` to keep the current set. Pass a map to
+   * replace the set when the input is delivered, or `{}` to clear it.
+   * Clearing the set leaves previously recorded messages in the conversation history.
    */
   additionalContext?: { [key in string]?: AdditionalContextEntry } | null;
   /**
    * Optional environments for this turn and subsequent turns.
    *
    * Omitted uses the thread sticky environments. Empty disables
-   * environment access for this turn. Non-empty selects the first
-   * environment as the current turn environment for this turn.
+   * environment access for this turn. Only a sole selection is the default.
    */
   environments?: Array<TurnEnvironmentParams> | null;
   /**
@@ -2319,7 +2498,10 @@ export type TurnSteerParams = {
    */
   responsesapiClientMetadataPatch?: { [key in string]?: string } | null;
   /**
-   * Optional client-provided context fragments keyed by an opaque source identifier.
+   * Client-provided context fragments keyed by an opaque source identifier.
+   * Omit this field or pass `null` to keep the current set. Pass a map to
+   * replace the set when the input is delivered, or `{}` to clear it.
+   * Clearing the set leaves previously recorded messages in the conversation history.
    */
   additionalContext?: { [key in string]?: AdditionalContextEntry } | null;
   /**
@@ -2336,6 +2518,10 @@ export type TurnInterruptParams = { threadId: string; turnId: string };
 export type TurnInterruptResponse = Record<string, never>;
 
 export type DynamicToolCallParams = {
+  /**
+   * Optional response format supported by the runtime serving this call.
+   */
+  supportedResultFormat?: DynamicToolResultFormat;
   threadId: string;
   turnId: string;
   callId: string;
@@ -2343,6 +2529,8 @@ export type DynamicToolCallParams = {
   tool: string;
   arguments: JsonValue;
 };
+
+export type DynamicToolResultFormat = "structuredContent";
 
 export type DynamicToolCallResponse = {
   contentItems: Array<DynamicToolCallOutputContentItem>;

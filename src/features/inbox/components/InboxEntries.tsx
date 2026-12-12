@@ -13,6 +13,7 @@ import { sessionAttention } from "@sessions/model/activity";
 import { sessionMutations } from "@sessions/mutations";
 import { sessionQueries } from "@sessions/queries";
 import { useSessionActivity, useSessionsActivity } from "@sessions/useSessionActivity";
+import type { Worker } from "@workers/model";
 import { workerQueries } from "@workers/queries";
 import type { InboxEntry } from "../model";
 import { inboxMutations } from "../mutations";
@@ -27,9 +28,13 @@ export function InboxEntries({
   linkedEntryId?: string;
   onSelect: (entry: InboxEntry) => void;
 }) {
-  const { data: workers } = useSuspenseQuery(workerQueries.active);
+  const { data: admittedIds } = useSuspenseQuery({
+    ...workerQueries.active,
+    select: selectInboxWorkerIds,
+  });
+  const admitted = new Set(admittedIds);
   const sortedEntries = useSessionsActivity((activities) =>
-    sortInboxEntries(entries, activities, workers),
+    sortInboxEntries(entries, activities, admitted),
   );
 
   return (
@@ -50,6 +55,7 @@ export function InboxEntries({
             <InboxEntryRow
               key={entry.id}
               entry={entry}
+              admitted={admitted.has(entry.id)}
               linked={linkedEntryId === entry.id}
               onSelect={() => onSelect(entry)}
             />
@@ -60,23 +66,30 @@ export function InboxEntries({
   );
 }
 
+function selectInboxWorkerIds(workers: Worker[]): string[] {
+  return workers.flatMap((worker) => (worker.type === "inbox" ? [worker.sessionId] : []));
+}
+
 function InboxEntryRow({
   entry,
+  admitted,
   linked,
   onSelect,
 }: {
   entry: InboxEntry;
+  admitted: boolean;
   linked: boolean;
   onSelect: () => void;
 }) {
   const { mutate: deleteEntry } = useMutation(inboxMutations.deleteEntry(entry.id));
   const { data: session } = useQuery({
     ...sessionQueries.catalog,
-    select: (catalog) => catalog.sessions.find(({ id }) => id === entry.id),
+    // A result has its own label and no preview, so it never reads its session.
+    select: (catalog) =>
+      entry.kind === "result" ? undefined : catalog.sessions.find(({ id }) => id === entry.id),
   });
   const { unread, waiting, status } = useSessionActivity(entry.id);
-  const { data: workers } = useSuspenseQuery(workerQueries.active);
-  const running = isInboxTaskRunning(status, workers, entry.id);
+  const running = isInboxTaskRunning(status, admitted);
   const mark = running && !waiting ? "running" : sessionAttention(status, false);
   const { mutate: markRead } = useMutation(sessionMutations.markRead(entry.id));
   const pending = entry.kind === "pending";

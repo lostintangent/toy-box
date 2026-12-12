@@ -121,12 +121,12 @@ describe("session mutation options", () => {
   });
 
   test("refreshes durable session state after successful worktree operations", async () => {
-    for (const operation of ["mergeWorktree", "applyWorktree"] as const) {
+    for (const operation of ["merge", "apply"] as const) {
       const queryClient = createSessionListQueryClient();
       await new MutationObserver(queryClient, {
-        ...sessionMutations[operation](sessionId),
+        ...sessionMutations.finishWorktree(sessionId),
         mutationFn: async () => undefined,
-      }).mutate();
+      }).mutate(operation);
 
       expect(isCatalogInvalidated(queryClient)).toBe(true);
     }
@@ -135,13 +135,13 @@ describe("session mutation options", () => {
   test("leaves durable session state alone when a worktree operation fails", async () => {
     const queryClient = createSessionListQueryClient();
     const mergeMutation = new MutationObserver(queryClient, {
-      ...sessionMutations.mergeWorktree(sessionId),
+      ...sessionMutations.finishWorktree(sessionId),
       mutationFn: async () => {
         throw new Error("merge failed");
       },
     });
 
-    await expect(mergeMutation.mutate()).rejects.toThrow("merge failed");
+    await expect(mergeMutation.mutate("merge")).rejects.toThrow("merge failed");
     expect(isCatalogInvalidated(queryClient)).toBe(false);
   });
 

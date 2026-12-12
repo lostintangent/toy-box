@@ -5,7 +5,6 @@
 import type { SessionOwnership, SessionCatalog } from "@sessions/model";
 import { getSessionsActivity } from "@sessions/server/state/activity";
 import { readGroupedSessionIds } from "@sessions/server/state/sessions";
-import { workerParentSessionId } from "@workers/model";
 import { draftSessionId, type DraftKey } from "@workspace/model/state/drafts";
 import { getSavedDrafts } from "@workspace/server/state/drafts";
 import { getSettings } from "@workspace/server/state/settings";
@@ -26,41 +25,38 @@ export async function readSessionCatalog(source: {
     readGroupedSessionIds(),
     getSettings(),
   ]);
-  const exemptSessionIds = new Set([
+  const wantedSessionIds = new Set([
     ...Object.keys(ownershipBefore),
     ...groupedSessionIds,
     ...(hyperSessionId ? [hyperSessionId] : []),
   ]);
   // Fewer than 250 ordinary Sessions precede any of the newest 250, so each lies
-  // within its own provider's newest 250 plus the exempt Sessions.
-  const listedSessions = await source.list(RECENT_SESSION_LIMIT + exemptSessionIds.size);
+  // within its own provider's newest 250 plus the managed and grouped Sessions.
+  const listedSessions = await source.list(RECENT_SESSION_LIMIT + wantedSessionIds.size);
   const ownershipAfter = await readSessionOwnership();
-  const ownership = { ...ownershipBefore, ...ownershipAfter };
-  const retainedSessionIds = new Set([...exemptSessionIds, ...Object.keys(ownershipAfter)]);
+  for (const id of Object.keys(ownershipAfter)) wantedSessionIds.add(id);
   // Managed and grouped sessions do not consume the ordinary-history budget.
   const recentSessions = listedSessions
-    .filter(({ id }) => !retainedSessionIds.has(id))
+    .filter(({ id }) => !wantedSessionIds.has(id))
     .sort(
       (left, right) =>
         right.updatedAt.getTime() - left.updatedAt.getTime() || left.id.localeCompare(right.id),
     )
     .slice(0, RECENT_SESSION_LIMIT);
-  for (const { id } of recentSessions) retainedSessionIds.add(id);
-  for (const id of Object.keys(getSessionsActivity())) retainedSessionIds.add(id);
+  for (const { id } of recentSessions) wantedSessionIds.add(id);
+  for (const id of Object.keys(getSessionsActivity())) wantedSessionIds.add(id);
   // Unsent drafts keep their sessions in the catalog, like live and unread work.
   for (const [key, draft] of Object.entries(getSavedDrafts())) {
     const sessionId = draftSessionId(key as DraftKey);
-    if (sessionId && draft?.text.trim()) retainedSessionIds.add(sessionId);
+    if (sessionId && draft?.text.trim()) wantedSessionIds.add(sessionId);
   }
-  const listedSessionIds = new Set(listedSessions.map(({ id }) => id));
-  const sessions = [
-    ...listedSessions,
-    ...(await source.find([...retainedSessionIds].filter((id) => !listedSessionIds.has(id)))),
-  ];
-  return {
-    sessions: sessions.filter(({ id, provider }) => retainedSessionIds.has(id) || !provider),
-    ownership,
-  };
+  const sessions = listedSessions.filter(
+    ({ id, provider }) => wantedSessionIds.has(id) || !provider,
+  );
+  // Deleting after filtering keeps repeated rows, and leaves only what the listing missed.
+  for (const { id } of sessions) wantedSessionIds.delete(id);
+  if (wantedSessionIds.size) sessions.push(...(await source.find([...wantedSessionIds])));
+  return { sessions, ownership: { ...ownershipBefore, ...ownershipAfter } };
 }
 
 /** Resolve a Session's kind from the ownership that makes it one, with the Worker it found. */
@@ -91,11 +87,11 @@ export async function detachManagedSession(sessionId: string): Promise<void> {
 }
 
 async function readSessionOwnership(): Promise<SessionCatalog["ownership"]> {
-  const [{ listAutomations }, { listWorkers }] = await Promise.all([
+  const [{ listAutomations }, { listWorkerParents }] = await Promise.all([
     import("@automations/server"),
     import("@workers/server"),
   ]);
-  const [automations, workers] = await Promise.all([listAutomations(), listWorkers()]);
+  const [automations, workers] = await Promise.all([listAutomations(), listWorkerParents()]);
   const ownership: SessionCatalog["ownership"] = {};
   const own = (sessionId: string, owner: SessionOwnership) => {
     const previous = ownership[sessionId];
@@ -107,11 +103,8 @@ async function readSessionOwnership(): Promise<SessionCatalog["ownership"]> {
     ownership[sessionId] = owner;
   };
   for (const { id } of automations) own(id, { type: "automation" });
-  for (const worker of workers) {
-    own(worker.sessionId, {
-      type: "worker",
-      parentSessionId: workerParentSessionId(worker) ?? null,
-    });
+  for (const { sessionId, parentSessionId } of workers) {
+    own(sessionId, { type: "worker", parentSessionId });
   }
   return ownership;
 }

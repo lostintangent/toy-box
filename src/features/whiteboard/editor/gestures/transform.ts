@@ -2,7 +2,6 @@ import {
   applyHistoryEntry,
   createAttributesHistoryEntry,
   snapshotAttribute,
-  type AttributeSnapshot,
 } from "../../document/history";
 import type { Point } from "../../document";
 import type { EditorStore } from "../../store";
@@ -95,16 +94,18 @@ export function startLineEndpointGesture({
   element,
   endpoint,
   screenInverse,
-  before,
 }: {
   store: EditorStore;
   element: SVGGraphicsElement;
   endpoint: "start" | "end";
   screenInverse: Matrix2D;
-  before: readonly AttributeSnapshot[];
 }): GestureController | null {
   if (!store.actions.beginGesture({ type: "line-endpoint" })) return null;
   const prefix = endpoint === "start" ? "1" : "2";
+  const before = [
+    snapshotAttribute(element, `x${prefix}`),
+    snapshotAttribute(element, `y${prefix}`),
+  ];
 
   return {
     update(event) {
@@ -113,13 +114,7 @@ export function startLineEndpointGesture({
       element.setAttribute(`y${prefix}`, String(Number(point.y.toFixed(3))));
     },
     finish(outcome) {
-      const entry = createAttributesHistoryEntry(
-        before.map((attribute) => ({
-          element,
-          before: attribute,
-          after: snapshotAttribute(element, attribute.name, attribute.namespace),
-        })),
-      );
+      const entry = createAttributesHistoryEntry(before);
       if (outcome === "commit") store.actions.commit(entry);
       else if (entry) applyHistoryEntry(entry, "undo");
     },

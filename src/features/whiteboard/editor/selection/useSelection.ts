@@ -2,7 +2,6 @@ import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useSelector } from "@tanstack/react-store";
 import { shallow } from "@tanstack/store";
 import type { SvgDocument } from "../../document";
-import { snapshotAttribute } from "../../document/history";
 import { resolveActiveTool, type EditorStore, type Gesture } from "../../store";
 import { viewportPoint, type GestureSource } from "../gestures/gesture";
 import { startMarqueeGesture } from "../gestures/marquee";
@@ -19,7 +18,6 @@ import {
   captureSelectionTransforms,
   createTransformHistoryEntry,
   invertMatrix,
-  matrixFromDom,
   translationMatrix,
 } from "./transform";
 import { useTextEditing } from "./useTextEditing";
@@ -152,18 +150,13 @@ export function useSelection({
       if (selection.length !== 1) return null;
       const element = selection[0];
       const screenMatrix = element.getScreenCTM();
-      const screenInverse = screenMatrix && invertMatrix(matrixFromDom(screenMatrix));
+      const screenInverse = screenMatrix && invertMatrix(screenMatrix);
       if (!screenInverse) return null;
-      const prefix = handle === "line-start" ? "1" : "2";
       return startLineEndpointGesture({
         store,
         element,
         endpoint: handle === "line-start" ? "start" : "end",
         screenInverse,
-        before: [
-          snapshotAttribute(element, `x${prefix}`),
-          snapshotAttribute(element, `y${prefix}`),
-        ],
       });
     }
 

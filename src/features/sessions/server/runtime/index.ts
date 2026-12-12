@@ -180,7 +180,7 @@ export function createSession(
   message: MessageInput,
   options: SessionCreationOptions,
 ) {
-  return deliver(sessionId, normalizeMessage(message), options);
+  return deliver(sessionId, normalizeMessage(message), { ...options, model: message.model });
 }
 
 /** Recreate a session through its first message while retaining its public ID. */
@@ -227,14 +227,14 @@ export function deliverSystemMessage(
 async function deliver(
   sessionId: string,
   message: SessionMessage,
-  create?: SessionCreationOptions,
+  create?: sessionRegistry.CreateSessionOptions,
 ) {
   let retriedFinishedExecution = false;
   let retriedStaleSession = false;
 
   for (;;) {
     try {
-      const execution = await acquireSessionExecution(sessionId, message, create);
+      const execution = await acquireSessionExecution(sessionId, create);
       const disposition = await execution.deliver(message);
       return {
         disposition,
@@ -269,13 +269,12 @@ async function currentSessionExecution(sessionId: string): Promise<SessionExecut
 /** Single-flight get-or-start. SessionExecution.deliver owns first-turn selection. */
 async function acquireSessionExecution(
   sessionId: string,
-  message: SessionMessage,
-  create?: SessionCreationOptions,
+  create?: sessionRegistry.CreateSessionOptions,
 ): Promise<SessionExecution> {
   const existing = executions.get(sessionId);
   if (existing) return existing;
 
-  const start = createExecutionForMessage(sessionId, message, create).catch((error: unknown) => {
+  const start = startSessionExecution(sessionId, create).catch((error: unknown) => {
     executions.delete(sessionId);
     throw error;
   });
@@ -299,20 +298,15 @@ function holdExecution(
   return execution;
 }
 
-async function createExecutionForMessage(
+async function startSessionExecution(
   sessionId: string,
-  message: SessionMessage,
-  create?: SessionCreationOptions,
+  create?: sessionRegistry.CreateSessionOptions,
 ): Promise<SessionExecution> {
   if (create) {
-    const model = message.role === "user" ? message.model : undefined;
-    const created = await sessionRegistry.createSession(sessionId, {
-      ...create,
-      model,
-    });
+    const created = await sessionRegistry.createSession(sessionId, create);
     return holdExecution(sessionId, created.connection, {
       ...(created.artifactPath ? { artifacts: await listSessionArtifacts(sessionId) } : {}),
-      ...(model ? { model } : {}),
+      ...(create.model ? { model: create.model } : {}),
     });
   }
 

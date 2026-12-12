@@ -2,7 +2,6 @@
 
 import {
   deleteWorker,
-  getWorker,
   initializeWorkerMetadata,
   isWorkerActive,
   listWorkers,
@@ -12,22 +11,12 @@ import {
 import type { Worker } from "@workers/model";
 import { broadcast } from "@workspace/server/events";
 import type { SessionCompletion, SessionLaunch } from "@sessions/model";
-import {
-  inboxEntryFromWorker,
-  inboxFailureSchema,
-  inboxResultSchema,
-  type InboxEntry,
-} from "../model";
+import { inboxEntryFromWorker, type InboxEntry, type InboxResult } from "../model";
 
 export async function listInboxEntries(): Promise<InboxEntry[]> {
   return (await listWorkers("inbox")).map((worker) =>
     inboxEntryFromWorker(worker, isWorkerActive(worker.sessionId)),
   );
-}
-
-export async function getInboxEntry(entryId: string): Promise<InboxEntry | null> {
-  const worker = await getWorker(entryId, "inbox");
-  return worker ? inboxEntryFromWorker(worker, isWorkerActive(entryId)) : null;
 }
 
 /** Accept an Inbox task without attaching a client to its Worker. */
@@ -41,37 +30,25 @@ export async function dispatchInboxTask(input: SessionLaunch): Promise<{ session
   return { sessionId };
 }
 
+/** A reported or unreadable result wins over its run's failure. A clean run without one leaves
+ *  nothing to keep. */
 async function retainInboxResult(worker: Worker, completion: SessionCompletion): Promise<boolean> {
-  if (completion.status === "completed") return worker.metadata !== undefined;
+  if (worker.metadata !== undefined) return true;
+  if (completion.status === "completed") return false;
 
-  await failInboxTask(
-    worker.sessionId,
-    completion.error
-      ? `This task failed: ${completion.error}`.slice(0, 4000)
-      : "This task stopped before reporting an Inbox result.",
-  );
+  const error = completion.error
+    ? `This task failed: ${completion.error}`.slice(0, 4000)
+    : "This task stopped before reporting an Inbox result.";
+  // A result reported since the Worker was read still wins.
+  if (await initializeWorkerMetadata(worker.sessionId, "inbox", { error })) {
+    broadcast({ type: "inbox.changed" });
+  }
   return true;
 }
 
-export async function sendToInbox(
-  sessionId: string,
-  message: string,
-  artifact?: string,
-): Promise<void> {
-  const result = inboxResultSchema.parse({
-    message,
-    ...(artifact === undefined ? {} : { artifact }),
-  });
+export async function sendToInbox(sessionId: string, result: InboxResult): Promise<void> {
   await updateWorker(sessionId, { metadata: result });
   broadcast({ type: "inbox.changed" });
-}
-
-/** A reported or unreadable result wins over failure of its supervising run. */
-export async function failInboxTask(sessionId: string, error: string): Promise<void> {
-  const failure = inboxFailureSchema.parse({ error });
-  if (await initializeWorkerMetadata(sessionId, "inbox", failure)) {
-    broadcast({ type: "inbox.changed" });
-  }
 }
 
 export function deleteInboxEntry(entryId: string): Promise<boolean> {

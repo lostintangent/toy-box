@@ -33,16 +33,13 @@ test("retries back off until the server speaks, not merely until a socket opens"
   expect(fake.delays).toEqual([250, 500, 1000, 2000, 4000, 8000, 10_000, 10_000, 250]);
 });
 
-test("a service can decline a retry and connect again when it chooses", () => {
+test("a service can decline a retry", () => {
   const fake = installFakeSockets();
-  const socket = connectSocket("terminal", { onMessage() {}, onClose: () => false });
+  connectSocket("terminal", { onMessage() {}, onClose: () => false });
 
   fake.socket().drop(4000);
   fake.runTimers();
   expect(fake.sockets).toHaveLength(1);
-
-  socket.reconnect();
-  expect(fake.sockets).toHaveLength(2);
 });
 
 test("closing is final", () => {
@@ -52,7 +49,6 @@ test("closing is final", () => {
   fake.socket().accept();
 
   socket.close();
-  socket.reconnect();
   fake.runTimers();
 
   expect([fake.sockets.length, closes, socket.send("late")]).toEqual([1, 0, false]);

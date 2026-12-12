@@ -140,16 +140,13 @@ export const sessionMutations = {
         ),
     }),
 
-  mergeWorktree: (sessionId: string) =>
+  /** Merge or apply a session's worktree into its base branch, which releases it. */
+  finishWorktree: (sessionId: string) =>
     mutationOptions({
-      mutationFn: () => mergeSessionWorktree({ data: { sessionId } }),
-      onSuccess: (_result, _variables, _onMutateResult, { client }) =>
-        client.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey }),
-    }),
-
-  applyWorktree: (sessionId: string) =>
-    mutationOptions({
-      mutationFn: () => applySessionWorktree({ data: { sessionId } }),
+      mutationFn: (operation: "merge" | "apply") =>
+        (operation === "merge" ? mergeSessionWorktree : applySessionWorktree)({
+          data: { sessionId },
+        }),
       onSuccess: (_result, _variables, _onMutateResult, { client }) =>
         client.invalidateQueries({ queryKey: sessionQueries.catalog.queryKey }),
     }),

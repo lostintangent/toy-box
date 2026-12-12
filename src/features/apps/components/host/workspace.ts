@@ -1,4 +1,3 @@
-import { replaceEqualDeep } from "@tanstack/react-query";
 import type { AppList } from "@apps/model";
 import type { SessionCatalog } from "@sessions/model";
 import type { SessionsActivity } from "@sessions/model/activity";
@@ -20,20 +19,17 @@ type AppWorkspaceSource = {
   openPanes: readonly WorkspacePane[];
 };
 
-export function projectAppWorkspace(
-  {
-    activities,
-    hyperSessionId,
-    workers,
-    apps,
-    sessions,
-    models,
-    defaultModel,
-    appId,
-    openPanes,
-  }: AppWorkspaceSource,
-  previous?: AppWorkspace,
-): AppWorkspace {
+export function projectAppWorkspace({
+  activities,
+  hyperSessionId,
+  workers,
+  apps,
+  sessions,
+  models,
+  defaultModel,
+  appId,
+  openPanes,
+}: AppWorkspaceSource): AppWorkspace {
   const definitions = new Map(apps.definitions.map((definition) => [definition.id, definition]));
   const sessionKind = (sessionId: string): AppSession["kind"] =>
     sessions.ownership[sessionId]?.type === "automation"
@@ -52,7 +48,7 @@ export function projectAppWorkspace(
     };
   }
 
-  const next: AppWorkspace = {
+  return {
     sessions: selectNonWorkerSessions(sessions).map(projectSession),
     apps: apps.apps.map(({ id, definitionId, title, revision, updatedAt }) => ({
       id,
@@ -75,6 +71,4 @@ export function projectAppWorkspace(
           .map(({ sessionId, name, metadata }) => ({ sessionId, name, metadata }))
       : [],
   };
-
-  return previous ? replaceEqualDeep(previous, next) : next;
 }

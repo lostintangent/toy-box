@@ -84,18 +84,15 @@ export function parseSerializedModelConfiguration(value: string | null): ModelCo
   }
 }
 
+const MODEL_CONFIGURATION_KEYS = modelConfigurationSchema.keyof().options;
+
 export function areModelConfigurationsEqual(
   a: ModelConfiguration | null | undefined,
   b: ModelConfiguration | null | undefined,
 ): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
-
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) {
-    if (a[key as keyof ModelConfiguration] !== b[key as keyof ModelConfiguration]) return false;
-  }
-  return true;
+  return MODEL_CONFIGURATION_KEYS.every((key) => a[key] === b[key]);
 }
 
 /** `model`'s configuration, keeping the seed's options it supports and defaulting the rest. */

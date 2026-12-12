@@ -26,9 +26,7 @@ describe("SVG DOM history", () => {
     const cloud = root.getElementsByTagName("g")[0];
     const before = snapshotAttribute(cloud, "transform");
     cloud.setAttribute("transform", "matrix(2 0 0 2 40 60)");
-    const entry = createAttributesHistoryEntry([
-      { element: cloud, before, after: snapshotAttribute(cloud, "transform") },
-    ])!;
+    const entry = createAttributesHistoryEntry([before])!;
     const history = recordHistoryEntry({ undoStack: [], redoStack: [] }, entry);
 
     const undone = undoHistory(history)!;
@@ -75,9 +73,7 @@ describe("SVG DOM history", () => {
     const rect = root.getElementsByTagName("rect")[0];
     const beforeFill = snapshotAttribute(rect, "fill");
     rect.setAttribute("fill", "blue");
-    const style = createAttributesHistoryEntry([
-      { element: rect, before: beforeFill, after: snapshotAttribute(rect, "fill") },
-    ]);
+    const style = createAttributesHistoryEntry([beforeFill]);
     const beforeChildren = Array.from(root.childNodes);
     root.removeChild(rect);
     const deletion = createChildrenHistoryEntry(root, beforeChildren, Array.from(root.childNodes));
@@ -96,14 +92,10 @@ describe("SVG DOM history", () => {
     const rect = root.firstChild as unknown as Element;
     const before = snapshotAttribute(rect, "opacity");
     rect.setAttribute("opacity", "0.5");
-    const first = createAttributesHistoryEntry([
-      { element: rect, before, after: snapshotAttribute(rect, "opacity") },
-    ])!;
+    const first = createAttributesHistoryEntry([before])!;
     const undone = undoHistory(recordHistoryEntry({ undoStack: [], redoStack: [] }, first))!;
     rect.setAttribute("opacity", "0.75");
-    const second = createAttributesHistoryEntry([
-      { element: rect, before, after: snapshotAttribute(rect, "opacity") },
-    ])!;
+    const second = createAttributesHistoryEntry([before])!;
 
     expect(recordHistoryEntry(undone, second).redoStack).toHaveLength(0);
   });

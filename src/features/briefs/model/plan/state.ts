@@ -1,6 +1,5 @@
 import type { BriefEntity } from "../query/entities";
-import { buildBriefIndex } from "../query/structure";
-import type { BriefDocument, PlanStep, PlanStepStatus } from "../schema";
+import type { BriefDocument, PlanSection, PlanStep, PlanStepStatus } from "../schema";
 import type { SpecState } from "../spec";
 import { planSteps } from "./steps";
 
@@ -22,10 +21,11 @@ export type PlanState = {
  * unplanned requirements, lifecycle status, and whether execution is possible.
  */
 export function planState(document: BriefDocument, spec: SpecState): PlanState | undefined {
-  const { planSections } = buildBriefIndex(document.sections);
+  const planSections = document.sections.filter(
+    (section): section is PlanSection => section.kind === "plan",
+  );
   if (planSections.length === 0) return undefined;
 
-  const requirementIds = new Set(spec.requirements.map((entity) => entity.id));
   const specEntitiesById = new Map(
     [...spec.guidance, ...spec.requirements].map((entity) => [entity.id, entity]),
   );
@@ -44,11 +44,9 @@ export function planState(document: BriefDocument, spec: SpecState): PlanState |
     }
   }
 
-  const plannedRequirementIds = new Set(
-    steps.flatMap((step) => step.implements.filter((entityId) => requirementIds.has(entityId))),
-  );
+  const implementedIds = new Set(steps.flatMap((step) => step.implements));
   const unplannedRequirements = spec.requirements.filter(
-    (entity) => !plannedRequirementIds.has(entity.id),
+    (entity) => !implementedIds.has(entity.id),
   );
   const fullyPlanned = steps.length > 0 && unplannedRequirements.length === 0;
   const status = planStatus(steps);

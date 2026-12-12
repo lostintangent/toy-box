@@ -1,6 +1,6 @@
 // Preserves native element transforms while applying screen-space selection gestures.
 
-import { createAttributesHistoryEntry, snapshotAttribute } from "../../document/history";
+import { createAttributesHistoryEntry } from "../../document/history";
 import type { HistoryEntry, Point } from "../../document";
 import type { SelectionFrame, SelectionHandle } from "./frame";
 
@@ -26,10 +26,10 @@ export function createTransformHistoryEntry(
   captures: readonly ElementTransformCapture[],
 ): HistoryEntry | null {
   return createAttributesHistoryEntry(
-    captures.map((capture) => ({
-      element: capture.element,
-      before: { namespace: null, name: "transform", value: capture.beforeTransform },
-      after: snapshotAttribute(capture.element, "transform"),
+    captures.map(({ element, beforeTransform }) => ({
+      element,
+      name: "transform",
+      before: beforeTransform,
     })),
   );
 }
@@ -196,17 +196,6 @@ export function transformPoint(matrix: Matrix2D, point: Point): Point {
   };
 }
 
-export function matrixFromDom(matrix: DOMMatrixReadOnly): Matrix2D {
-  return {
-    a: matrix.a,
-    b: matrix.b,
-    c: matrix.c,
-    d: matrix.d,
-    e: matrix.e,
-    f: matrix.f,
-  };
-}
-
 export function serializeMatrix(matrix: Matrix2D): string {
   const values = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f].map((value) =>
     Math.abs(value) < 1e-12 ? 0 : Number(value.toFixed(6)),
@@ -256,11 +245,11 @@ function captureElementTransform(element: SVGGraphicsElement): ElementTransformC
   const elementScreen = element.getScreenCTM();
   const parentScreen = getParentScreenMatrix(element);
   if (!elementScreen || !parentScreen) return null;
-  const parentScreenInverse = invertMatrix(matrixFromDom(parentScreen));
+  const parentScreenInverse = invertMatrix(parentScreen);
   if (!parentScreenInverse) return null;
   return {
     element,
-    originalScreenMatrix: matrixFromDom(elementScreen),
+    originalScreenMatrix: elementScreen,
     parentScreenInverse,
     beforeTransform: element.getAttribute("transform"),
   };

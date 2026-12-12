@@ -34,7 +34,7 @@ import { evictCachedSnapshot, retainSessionSnapshots } from "./snapshots";
 import { detachManagedSession, resolveSessionType } from "@/server/managedSessions";
 import { sharedMap } from "@/shared/server/processState";
 import type { ModelConfiguration } from "@providers/model";
-import type { Session } from "@sessions/model";
+import type { Session, SessionLocation } from "@sessions/model";
 
 // Release idle native connections explicitly while preserving durable history.
 const CONNECTION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -51,11 +51,9 @@ const connections = sharedMap<CachedConnection>("session-connections");
 // Deletion waits, for at most five seconds, for an evicted connection's final history flush.
 const evictions = sharedMap<Promise<void>>("connection-evictions");
 
-export type CreateSessionOptions = {
+export type CreateSessionOptions = SessionLocation & {
   model?: ModelConfiguration;
   name?: string;
-  directory?: string;
-  useWorktree?: boolean;
   parentSessionId?: string;
 };
 
@@ -103,16 +101,18 @@ export async function createSessionRecord(
 /** Create and publish a new provider session with a caller-provided ID. */
 export async function createSession(
   sessionId: string,
-  options?: CreateSessionOptions,
+  {
+    model,
+    name,
+    directory: requestedDirectory,
+    useWorktree,
+    parentSessionId,
+  }: CreateSessionOptions,
 ): Promise<{ connection: SessionConnection; artifactPath?: string }> {
-  const requested = options ?? {};
-  const model = requested.model;
-  const name = requested.name;
-  const useWorktree = requested.useWorktree;
   const record = await readSession(sessionId);
   const { configurationKey, ...sessionConfiguration } = await getSessionConfiguration(sessionId);
   const directory =
-    "directory" in sessionConfiguration ? sessionConfiguration.directory : requested.directory;
+    "directory" in sessionConfiguration ? sessionConfiguration.directory : requestedDirectory;
   const worktree =
     directory && useWorktree ? await createSessionWorktree(sessionId, directory) : undefined;
   const executionDirectory = worktree?.path ?? directory;
@@ -146,7 +146,7 @@ export async function createSession(
       title: name ?? "",
       context: { directory: executionDirectory },
       worktree,
-      parentSessionId: requested.parentSessionId,
+      parentSessionId,
       sessionType: sessionConfiguration.sessionType,
     },
   });
