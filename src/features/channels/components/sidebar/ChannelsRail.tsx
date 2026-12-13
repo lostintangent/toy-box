@@ -3,12 +3,11 @@ import { channelAttention, createChannelPane } from "@channels/model";
 import { useChannels } from "@channels/useChannels";
 import { SidebarList } from "@/shared/sidebar/SidebarList";
 import { SidebarStatusMark } from "@/shared/sidebar/SidebarStatus";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { RailSeparator } from "@workspace/components/sidebar/SidebarActions";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { cn } from "@/shared/utils";
+import { ChannelInboxCard } from "./ChannelInboxCard";
 import { channelSidebarStatus } from "./status";
-import { ChannelRequestPreview } from "./ChannelRequestPreview";
 
 /** The collapsed sidebar's Channels that are working, waiting on you, or newly finished, each by
  *  its avatar above a divider, so one opens without expanding the sidebar. */
@@ -40,8 +39,8 @@ export function ChannelsRail() {
         listClassName="grow items-center justify-end gap-4.5"
         scrollbar={false}
       >
-        {channels.map(({ channel, pane, open, status }) => {
-          const avatar = (
+        {channels.map(({ channel, pane, open, status }) => (
+          <ChannelInboxCard key={channel.id} channel={channel}>
             <button
               type="button"
               aria-label={status.ariaLabel}
@@ -56,24 +55,8 @@ export function ChannelsRail() {
                 <SidebarStatusMark kind={status.kind} />
               </span>
             </button>
-          );
-          return channel.request ? (
-            <ChannelRequestPreview
-              key={channel.id}
-              channelId={channel.id}
-              request={channel.request}
-            >
-              {avatar}
-            </ChannelRequestPreview>
-          ) : (
-            <Tooltip key={channel.id}>
-              <TooltipTrigger render={avatar} />
-              <TooltipContent side="right" sideOffset={6}>
-                {channel.name} · {status.tooltip}
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
+          </ChannelInboxCard>
+        ))}
       </SidebarList>
       <RailSeparator
         className={cn("transition-opacity duration-300", channels.length === 0 && "opacity-0")}

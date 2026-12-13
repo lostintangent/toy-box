@@ -3,6 +3,7 @@ import {
   ActionSpacer,
   BrowseMenu,
   HyperMenu,
+  InboxButton,
   RailSeparator,
   SidebarSplitButton,
   TerminalToggle,
@@ -41,6 +42,7 @@ export function SidebarRail({ collapsed, className }: { collapsed: boolean; clas
       */}
       <ActionSpacer className="mt-1" />
       <RailSeparator />
+      <InboxButton />
       <SidebarSplitButton variant="rail" />
 
       <ChannelsRail />

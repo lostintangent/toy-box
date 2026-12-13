@@ -13,6 +13,7 @@ import { ChannelList } from "@channels/components/sidebar/ChannelList";
 import { channelQueries } from "@channels/queries";
 import { sidebarPanelsSchema, type SidebarPanels } from "@workspace/model/config/layoutPrefs";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
+import { useWorkspaceSelector } from "@workspace/hooks/state";
 
 /**
  * Crossfade one of the sidebar's two layouts. Whichever layout is leaving clears
@@ -69,7 +70,7 @@ export function Sidebar({
   const [isCollapsed] = useLayoutPref("sidebarCollapsed");
   const collapsed = !!collapsible && isCollapsed;
   const [showArchived] = useLayoutPref("showArchived");
-  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
   const { data: channelCount } = useSuspenseQuery({
     ...channelQueries.list,
     select: ({ channels }) => channels.filter(({ group }) => group !== "archived").length,

@@ -3,7 +3,6 @@ import { machineFile, sessionFile } from "@files/model";
 import {
   channelLead,
   type ChannelConversationMessage,
-  type ChannelMessage,
   type ChannelSystemMessageContent,
   type ChannelState,
   type ChannelTask,
@@ -38,7 +37,6 @@ function snapshot(): ChannelState {
     messages: [message(1), message(101)],
     artifacts: [],
     routines: [],
-    request: null,
     bookmarks: [],
   };
 }
@@ -137,7 +135,7 @@ test("metadata messages update the public channel alongside transcript activity"
   ]);
 });
 
-test("a pending request survives paging and reading, receives reactions, and clears on a later user reply", () => {
+test("a request's cursor survives completion, reactions, reading, and paging, and clears on the user's next message", () => {
   const otherReaction = { agentId: "designer", reaction: "done" as const };
   const question = {
     ...message(102),
@@ -146,39 +144,52 @@ test("a pending request survives paging and reading, receives reactions, and cle
     request: true as const,
   };
   const previous = snapshot();
-  previous.request = { ...question, id: "earlier-request", sequence: 1 };
   previous.channel.requestSequence = 1;
   const requested = reduceChannelState(previous, {
     type: "message",
     revision: 102,
     message: question,
   });
-  expect(requested.request).toBe(question);
   expect(requested.channel.requestSequence).toBe(102);
   const completed = reduceChannelState(requested, system(104, { type: "tasks_completed" }));
   expect(completed.channel.completedSequence).toBe(104);
-  const partiallyRead = reduceChannelState(completed, {
-    type: "read",
-    revision: 105,
-    seenThrough: 103,
-  });
-  const loadedReaction = reduceChannelState(partiallyRead, {
+  const reactions = (state: ChannelState) =>
+    state.messages.find(({ sequence }) => sequence === question.sequence)?.reactions;
+  const agreed = reduceChannelState(completed, {
     type: "reaction",
-    revision: 106,
+    revision: 105,
     sequence: 102,
     agentId: "reviewer",
     reaction: "agree",
   });
-  expect<ChannelMessage | null | undefined>(loadedReaction.request).toEqual(
-    loadedReaction.messages.find(({ sequence }) => sequence === question.sequence),
-  );
-  expect(loadedReaction.request?.reactions).toEqual([
-    otherReaction,
-    { agentId: "reviewer", reaction: "agree" },
-  ]);
+  expect(reactions(agreed)).toEqual([otherReaction, { agentId: "reviewer", reaction: "agree" }]);
+  const loved = reduceChannelState(agreed, {
+    type: "reaction",
+    revision: 106,
+    sequence: 102,
+    agentId: "reviewer",
+    reaction: "love",
+  });
+  expect(reactions(loved)).toEqual([otherReaction, { agentId: "reviewer", reaction: "love" }]);
+  const cleared = reduceChannelState(loved, {
+    type: "reaction",
+    revision: 107,
+    sequence: 102,
+    agentId: "reviewer",
+    reaction: null,
+  });
+  expect(reactions(cleared)).toEqual([otherReaction]);
+  const none = reduceChannelState(cleared, {
+    type: "reaction",
+    revision: 108,
+    sequence: 102,
+    agentId: "designer",
+    reaction: null,
+  });
+  expect(reactions(none)).toBeUndefined();
   const paged = {
-    ...loadedReaction,
-    channel: { ...loadedReaction.channel, latestSequence: 200 },
+    ...none,
+    channel: { ...none.channel, latestSequence: 200 },
     messages: [message(200)],
     revision: 200,
   };
@@ -192,41 +203,19 @@ test("a pending request survives paging and reading, receives reactions, and cle
     completedSequence: 104,
     requestSequence: 102,
   });
-  expect(read.request).toBe(loadedReaction.request);
-  const reacted = reduceChannelState(read, {
+  const unloaded = reduceChannelState(read, {
     type: "reaction",
     revision: 202,
     sequence: 102,
     agentId: "reviewer",
     reaction: "love",
   });
-  expect(reacted.request?.reactions).toEqual([
-    otherReaction,
-    { agentId: "reviewer", reaction: "love" },
-  ]);
-  expect(reacted.messages).toEqual(paged.messages);
-  const clearedReaction = reduceChannelState(reacted, {
-    type: "reaction",
-    revision: 203,
-    sequence: 102,
-    agentId: "reviewer",
-    reaction: null,
-  });
-  expect(clearedReaction.request?.reactions).toEqual([otherReaction]);
-  const noReactions = reduceChannelState(clearedReaction, {
-    type: "reaction",
-    revision: 204,
-    sequence: 102,
-    agentId: "designer",
-    reaction: null,
-  });
-  expect(noReactions.request?.reactions).toBeUndefined();
-  const replied = reduceChannelState(noReactions, {
+  expect(unloaded.messages).toEqual(paged.messages);
+  const replied = reduceChannelState(unloaded, {
     type: "message",
-    revision: 205,
+    revision: 203,
     message: message(201),
   });
-  expect(replied.request).toBeNull();
   expect(replied.channel.requestSequence).toBeNull();
 });
 
@@ -278,8 +267,7 @@ test("member departure recursively releases its task ownership and nobody else's
 
 test("a pending post's echo replaces it by identity across interleaved commits", () => {
   const previous = snapshot();
-  previous.request = { ...message(1), sender: { type: "agent", agentId: "channel" } };
-  previous.messages[0] = previous.request;
+  previous.messages[0] = { ...message(1), sender: { type: "agent", agentId: "channel" } };
   previous.channel.requestSequence = 1;
   const local = { ...message(102), id: "local", content: "Still sending" };
   const second = { ...message(103), id: "second" };
@@ -311,7 +299,6 @@ test("a pending post's echo replaces it by identity across interleaved commits",
     requestSequence: null,
     updatedAt: echo.message.timestamp,
   });
-  expect(next.request).toBeNull();
   expect(reduceChannelState(next, echo)).toBe(next);
 });
 

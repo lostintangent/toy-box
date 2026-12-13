@@ -22,7 +22,9 @@ type ChannelPane = {
   bookmark: (sequence: number, bookmarked: boolean) => void;
   /** Addresses the draft to an agent by mentioning it first. */
   reply: (agent: ChannelAgent) => void;
-  /** Posts a suggested reply to the pending request as the user's next message. */
+  /** Whether a suggested reply posts at once, as it does when only one request is open. */
+  answersRequest: boolean;
+  /** Posts a suggested reply, or adds it to the draft when several requests are open. */
   answer: (content: string) => void;
   /** Begins a mention, so the picker can address or add an agent. */
   mention: () => void;

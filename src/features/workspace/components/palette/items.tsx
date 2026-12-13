@@ -87,7 +87,7 @@ export function sessionItem(
         <RelativeTime date={session.updatedAt} />
       </SessionAccessory>
     ),
-    preview: () => <SessionPreviewPane sessionId={session.id} />,
+    preview: () => <SessionPreviewPane sessionId={session.id} mode="passive" />,
     actions: [
       ...addToWorkspace(canAdd, () => roots.openRoot(pane)),
       ...sessionCommands(session, setGroup),

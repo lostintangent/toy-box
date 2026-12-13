@@ -1,12 +1,16 @@
 // Toy Box as the system under test: a server of the arm's tree in each run's sandbox, a channel
-// whose lead's rests drive the script, and the channel and every agent's transcript read back.
+// whose rests drive the script, and the channel and every agent's transcript read back.
 import { $ } from "bun";
 import { Database } from "bun:sqlite";
 import { chmodSync, closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { EventSourceParserStream } from "eventsource-parser/stream";
-import type { ChannelState } from "@channels/model";
+import {
+  agentHandleFromName,
+  type ChannelState,
+  extractAgentMentionHandles,
+} from "@channels/model";
 import type { SessionState, SessionSubscriptionEvent } from "@sessions/model";
 import { joinPreviousMessages } from "@sessions/model/transcriptPages";
 import type { WorkspaceEvent } from "@workspace/model/events";
@@ -14,20 +18,23 @@ import type { Adapter, Arm, Sandbox, System } from "../harness";
 import { endTree } from "./processes";
 import { calls, type ChannelView, type Evidence, turns, view, walk } from "./view";
 
-/** A channel to start: work folder files to share as artifacts, by key, messages it already has,
- *  oldest first and read by the lead up to the last, and tasks to seed. A seed that has started is
- *  the lead's, and `artifact` names one of the keys. */
+/** A channel to start: members already in it, on the arm's model, work folder files to share as
+ *  artifacts, by key, messages it already has, oldest first and read by the lead up to the last, and
+ *  tasks to seed. A seed that has started is the lead's unless the user owns it, and `artifact`
+ *  names one of the keys. */
 export type ChannelSetup = {
   name: string;
   purpose: string;
+  members?: { name: string; role: string }[];
   artifacts: Record<string, { path: string; title: string }>;
-  history?: { from: "user" | "lead"; content: string }[];
+  history?: { from: "user" | "lead"; content: string; request?: true; replies?: string[] }[];
   tasks: SeedTask[];
 };
 export type SeedTask = {
   id: string;
   title: string;
   status: "pending" | "in_progress" | "blocked" | "done";
+  owner?: "user";
   artifact?: string;
   children?: SeedTask[];
 };
@@ -56,6 +63,8 @@ export default {
       const { name, purpose } = setup;
       const channel = { name, purpose, directory: sandbox.work, model: model(arm) };
       const { id } = await server.json("/api/v1/channels", channel);
+      for (const member of setup.members ?? [])
+        await server.json(`/api/v1/channels/${id}/members`, member);
       const seed = [
         join(import.meta.dir, "seed.ts"),
         arm.tree,
@@ -75,8 +84,10 @@ export default {
   view,
 } satisfies Adapter<ChannelSetup, ChannelState, ChannelView>;
 
-/** A run's channel, live. It snapshots the channel at every lead rest and before each message,
- *  joins each agent's transcript as it rests, and keeps the work's changes at the end. */
+/** A run's channel, live. It rests once each agent the last message addressed has rested since it
+ *  and the lead isn't running, so a question to a member waits for the member. It snapshots the
+ *  channel at each of their rests and before each message, joins each agent's transcript as it
+ *  rests, and keeps the work's changes at the end. */
 async function live(
   server: Server,
   stream: AsyncGenerator<WorkspaceEvent>,
@@ -96,7 +107,7 @@ async function live(
     { runs: string[]; rests: string[]; lengths: number[]; state?: SessionState }
   >();
   const running = new Set<string>();
-  let [lastSend, lastRest] = [Date.now(), 0];
+  let [lastSend, addressed] = [Date.now(), [lead]];
   let pending: Promise<IteratorResult<WorkspaceEvent>> | undefined;
 
   const snapshot = async (at = Date.now()) => {
@@ -122,7 +133,15 @@ async function live(
       ? "lead"
       : (evidence.snapshots.flatMap(({ state }) => state.members).find((member) => member.id === id)
           ?.name ?? id);
-  // Returns whether the lead just came to rest, after recording the channel at that moment.
+  // The agents a message addresses: the members it mentions, or the lead when it mentions none.
+  const addressees = (content: string) => {
+    const { handles } = extractAgentMentionHandles(content);
+    const members = evidence.snapshots.at(-1)!.state.members;
+    const named = members.filter(({ name }) => handles.has(agentHandleFromName(name)));
+    return named.length ? named.map(({ id }) => id) : [lead];
+  };
+  // Returns whether the lead or an addressed agent just came to rest, after recording the channel
+  // at that moment.
   const observe = async (event: WorkspaceEvent) => {
     if (!event.type.startsWith("session.") || !("sessionId" in event)) return false;
     const id = event.sessionId;
@@ -136,10 +155,11 @@ async function live(
     if (!running.delete(id)) return false;
     const at = Date.now();
     agent.rests.push(iso(at));
-    if (id === lead) await snapshot((lastRest = at));
+    const watched = id === lead || addressed.includes(id);
+    if (watched) await snapshot(at);
     await transcript(id);
     agent.lengths.push(agents.get(id)!.state?.messages.length ?? 0);
-    return id === lead;
+    return watched;
   };
 
   await snapshot();
@@ -159,13 +179,14 @@ async function live(
         if (result.done) throw new Error("The workspace stream ended");
         rested = await observe(result.value);
       }
-      return !running.has(lead) && lastRest >= lastSend
-        ? evidence.snapshots.at(-1)!.state
-        : undefined;
+      const since = (id: string) => Date.parse(agents.get(id)?.rests.at(-1) ?? "") >= lastSend;
+      const resting = addressed.every((id) => !running.has(id) && since(id));
+      return resting && !running.has(lead) ? evidence.snapshots.at(-1)!.state : undefined;
     },
     async send(content) {
       const at = Date.now();
       await snapshot((lastSend = at));
+      addressed = addressees(content);
       await server.json(`/api/v1/channels/${lead}/messages`, { id: crypto.randomUUID(), content });
       return iso(at);
     },

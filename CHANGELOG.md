@@ -1,3 +1,11 @@
+## 📅 v0.4.17 (12/12/26)
+
+- Every channel now has an inbox: hover over a channel in the sidebar (or the collapsed rail) to see the requests and messages waiting for you, answer them, or send a quick message without leaving what you're doing. Clicking a message's time jumps to it in the channel.
+- The Inbox now gathers everything that came back to you: a tab for each channel with something for you, beside a Tasks tab for your tasks and automation runs. Its icon in the sidebar header shows a dot when something needs you.
+- A channel's blue dot now means there's a message for you, rather than any new activity between its agents.
+- Hovering a session in the sidebar (or a member of a channel) now lets you reply to it right there, without opening it.
+- Channels are now the default list in the sidebar, and the choice between Channels and Sessions is a server setting, so every client follows it.
+
 ## 📅 v0.4.16 (12/12/26)
 
 - Channel leads can now create new channels, across any of your servers

@@ -181,7 +181,13 @@ export function AppSessionPreview({
   ...props
 }: ComponentProps<typeof AppSdk.AppSessionPreview>) {
   return (
-    <SessionPreview sessionId={sessionId} disabled={disabled} side={side} align={align}>
+    <SessionPreview
+      sessionId={sessionId}
+      mode="passive"
+      disabled={disabled}
+      side={side}
+      align={align}
+    >
       <span {...props}>{children}</span>
     </SessionPreview>
   );

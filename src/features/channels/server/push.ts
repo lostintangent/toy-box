@@ -1,4 +1,4 @@
-import type { ChannelMessage, ChannelState } from "@channels/model";
+import type { ChannelCatalogEntry, ChannelMessage, ChannelState } from "@channels/model";
 import { channelLead, isChannelSystemMessage } from "@channels/model";
 import { reduceChannelState } from "@channels/model/reducer";
 import {
@@ -6,7 +6,6 @@ import {
   channelActivityState,
   channelNotification,
   channelNotificationIsCurrent,
-  channelBadgeCount,
   type ChannelActivityState,
   type ChannelNotificationKind,
 } from "@channels/model/push";
@@ -20,7 +19,10 @@ import { subscribeToChannel } from "./stream";
 
 const lifecycle = getProcessValue<{ stop?: VoidFunction }>("channels.push", () => ({}));
 
-export function publishChannelNotification(channelId: string, message: ChannelMessage): void {
+export function publishChannelNotification(
+  { id, inbox }: ChannelCatalogEntry,
+  message: ChannelMessage,
+): void {
   const kind: ChannelNotificationKind | undefined = isChannelSystemMessage(message)
     ? message.content.type === "tasks_completed"
       ? "completion"
@@ -34,10 +36,11 @@ export function publishChannelNotification(channelId: string, message: ChannelMe
     // they've already seen. TODO: replace this wait with client presence reporting.
     await Bun.sleep(3000);
     const channels = new ChannelDatabase(await getStateDatabase());
-    const current = await channels.getChannel(channelId);
+    const current = await channels.getChannel(id);
     if (!channelNotificationIsCurrent(current, kind, message.sequence) || !current) return;
-    const agents = [channelLead(channelId), ...(await channels.listMembers(channelId))];
-    return channelNotification(kind, current, message, agents);
+    // While this request is still the newest open one, the requests open at commit haven't changed.
+    const members = await channels.listMembers(id);
+    return channelNotification(kind, current, message, [channelLead(id), ...members], inbox);
   });
 }
 
@@ -48,7 +51,7 @@ export function startChannelPush(): VoidFunction {
   const refreshBadge = () =>
     void publishBadge(["requests", "completions"], async () => {
       const channels = new ChannelDatabase(await getStateDatabase());
-      return channelBadgeCount(await channels.listChannelMetadata());
+      return channels.countWaitingChannels();
     });
   const unsubscribeBadge = subscribeWorkspaceEvents((event) => {
     if (event.type === "channel.upserted" || event.type === "channel.deleted") refreshBadge();

@@ -125,8 +125,10 @@ function WorkspacePage() {
 
   const hasModels = useHasModels();
   const restartPending = useRestartPending();
-  const { data: channelList } = useQuery(channelQueries.list);
-  const channels = channelList?.channels;
+  const { data: channelIds } = useQuery({
+    ...channelQueries.list,
+    select: ({ channels }) => channels.map(({ id }) => id),
+  });
   const { data: automations } = useSuspenseQuery(automationQueries.list);
   const { data: appIds } = useSuspenseQuery({
     ...appQueries.list,
@@ -160,8 +162,8 @@ function WorkspacePage() {
         : pane.kind === "app"
           ? !appIds.includes(pane.appId)
           : pane.kind === "channel" &&
-            channels !== undefined &&
-            !channels.some(({ id }) => id === pane.channelId);
+            channelIds !== undefined &&
+            !channelIds.includes(pane.channelId);
     if (!selectedRoots.some(isStale)) return;
 
     void navigate({
@@ -169,7 +171,7 @@ function WorkspacePage() {
       search: (prev) => serializeRootPanes(parseRootPanes(prev).filter((pane) => !isStale(pane))),
       replace: true,
     });
-  }, [appIds, automations, channels, disabledProviders, navigate, selectedRoots, sessions]);
+  }, [appIds, automations, channelIds, disabledProviders, navigate, selectedRoots, sessions]);
 
   const [query, setQuery] = useState("");
   const [hiddenProviders] = useLayoutPref("hiddenProviders");
@@ -181,7 +183,7 @@ function WorkspacePage() {
   }
 
   // The sidebar's filter narrows only its primary entity's list.
-  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
   const sessionQuery = useDeferredValue(primaryEntity === "sessions" ? query : "");
 
   const listedSessions = selectTopLevelSessions({ sessions, ownership }, storedHyperSessionId);

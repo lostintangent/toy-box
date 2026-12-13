@@ -173,4 +173,10 @@ export default [
     )
     WHERE attachments IS NOT NULL;
   `,
+  // A Channel's open request derives from the user's latest post, which this index finds directly.
+  `
+    ALTER TABLE channels DROP COLUMN request_sequence;
+    CREATE INDEX idx_channel_messages_user ON channel_messages(channel_id, sequence)
+      WHERE sender_type = 'user';
+  `,
 ];

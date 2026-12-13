@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { channelLead, type Channel, type ChannelMessage } from ".";
+import { channelLead, type Channel, type ChannelConversationMessage, type ChannelMessage } from ".";
 import { notificationPayload, updatePayload } from "@push/server/apns";
 import {
   channelActivityContent,
   channelActivityState,
   channelNotification,
-  channelBadgeCount,
   type ChannelActivityState,
 } from "./push";
 
@@ -77,7 +76,7 @@ for (const kind of ["request", "completion"] as const)
             content: { type: "tasks_completed" },
           };
     const payload: Record<string, unknown> = notificationPayload(
-      channelNotification(kind, channel, message, [channelLead(channel.id)]),
+      channelNotification(kind, channel, message, [channelLead(channel.id)], [message]),
       registrationID,
     );
     expect(payload).toEqual({
@@ -99,19 +98,21 @@ for (const kind of ["request", "completion"] as const)
     });
   });
 
-test("badge counts channels with open requests, even when read, not unread, completed or archived channels", () => {
-  const listed = { ...channel, group: null };
-  expect(
-    channelBadgeCount([
-      { ...listed, seenThrough: 100 },
-      { ...listed, id: "second", requestSequence: 99, group: "pinned" },
-      { ...listed, id: "archived", group: "archived" },
-      { ...listed, id: "completed", requestSequence: null, completedSequence: 16 },
-      { ...listed, id: "unread", requestSequence: null, completedSequence: null },
-    ]),
-  ).toBe(2);
-  expect(channelBadgeCount([{ ...listed, requestSequence: null }])).toBe(0);
-  expect(channelBadgeCount([])).toBe(0);
+test("a request's replies ride its alert only when it's the one open request", () => {
+  const ask = (sequence: number): ChannelConversationMessage => ({
+    id: `ask-${sequence}`,
+    sequence,
+    timestamp: channel.updatedAt,
+    sender: { type: "agent", agentId: channel.id },
+    content: "Which door?",
+    request: true,
+    replies: ["Left", "Right"],
+  });
+  const [older, newer] = [ask(14), ask(15)];
+  const alert = (requests: ChannelConversationMessage[]) =>
+    channelNotification("request", channel, newer, [channelLead(channel.id)], requests).data;
+  expect(alert([newer])).toHaveProperty("replies", ["Left", "Right"]);
+  expect(alert([older, newer])).not.toHaveProperty("replies");
 });
 
 test("optional art can be omitted, but agents and progress cannot be truncated to fit", () => {

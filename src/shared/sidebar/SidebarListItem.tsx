@@ -97,8 +97,8 @@ export function SidebarListItemLayout({
         "flex items-center justify-between rounded-lg px-2 py-2 transition-colors [--surface-background:var(--color-panel)]",
         isActive
           ? "bg-(--surface-background) ring-1 ring-border/70 [--surface-background:color-mix(in_srgb,var(--color-foreground)_24%,var(--color-panel))]"
-          : // An open preview card keeps its row highlighted while the pointer is inside it.
-            "hover:bg-(--surface-background) hover:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))] has-[[data-slot=preview-card-trigger][data-popup-open]]:bg-(--surface-background) has-[[data-slot=preview-card-trigger][data-popup-open]]:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))]",
+          : // A popup open from the row, such as its preview card or menu, keeps it highlighted.
+            "hover:bg-(--surface-background) hover:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))] has-[[data-popup-open]]:bg-(--surface-background) has-[[data-popup-open]]:[--surface-background:color-mix(in_srgb,var(--color-foreground)_14%,var(--color-panel))]",
         className,
       )}
     >

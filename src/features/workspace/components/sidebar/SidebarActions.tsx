@@ -22,9 +22,9 @@ import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { Separator } from "@/shared/ui/separator";
 import { Toggle } from "@/shared/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { useInboxAttention } from "@inbox/useInbox";
 import { useSessionActivity } from "@sessions/useSessionActivity";
 import { useRestartPending, useWorkspaceSelector } from "@workspace/hooks/state";
-import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import { PRIMARY_CREATE_COMMANDS } from "@workspace/commands";
 import { cn } from "@/shared/utils";
 
@@ -140,7 +140,7 @@ function SidebarCreationMenu({
 
 /** Creates the primary entity, with every other creation one click away. */
 export function SidebarSplitButton({ variant = "header" }: { variant?: SidebarCreationVariant }) {
-  const [primaryEntity] = useLayoutPref("primaryEntity");
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
   const command = PRIMARY_CREATE_COMMANDS[primaryEntity];
   const disabled = useCommand(command)?.disabled ?? true;
   const rail = variant === "rail";
@@ -228,6 +228,37 @@ function SidebarMenu({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The Inbox is where the workspace falls back to, so this only opens it, with a dot while
+ *  something in it needs you. */
+export function InboxButton() {
+  const command = useCommand("workspace.openInbox");
+  const { status, count } = useInboxAttention();
+  if (!command) return null;
+  const Icon = command.icon!;
+  const mark = command.checked ? undefined : status;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={cn(SIDEBAR_ACTION_SIZE, "relative")}
+      aria-label={mark ? `${command.title} (${count})` : command.title}
+      onClick={() => void executeCommand(command)}
+      suppressHydrationWarning
+    >
+      <Icon />
+      <span
+        className={cn(
+          ACTION_DOT,
+          "transition duration-200 ease-out motion-reduce:transition-none",
+          mark ? (mark === "waiting" ? "bg-waiting" : "bg-unread") : "scale-0 opacity-0",
+        )}
+      />
+    </Button>
   );
 }
 

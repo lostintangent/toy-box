@@ -34,17 +34,14 @@ export function RunningIndicator({
       <circle cx={12} cy={12} r={9} opacity={0.25} className={cn(still && "dark:opacity-40")} />
       <path
         d="M12 3a9 9 0 0 1 9 9"
-        className={cn(
-          waiting && "stroke-amber-600 dark:stroke-amber-400",
-          failed && "stroke-destructive",
-        )}
+        className={cn(waiting && "stroke-waiting", failed && "stroke-destructive")}
       />
     </svg>
   );
 }
 
 /** Outlines a card that's waiting on the user. */
-export const waitingOutlineClassName = "border-amber-500/40 ring-[3px] ring-amber-500/10";
+export const waitingOutlineClassName = "border-waiting/40 ring-[3px] ring-waiting/10";
 
 // Starting every turn at the document's time origin keeps arcs that mount at
 // different moments pointing the same way. Under reduced motion there is nothing to align.

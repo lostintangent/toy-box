@@ -386,7 +386,7 @@ const setup: ChannelSetup = {
 
 export default {
   name: "late-joiner",
-  revision: 2,
+  revision: 3,
   adapter,
   cap: 25,
   fixture,

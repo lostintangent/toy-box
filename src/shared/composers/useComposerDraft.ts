@@ -18,6 +18,7 @@ export function useComposerDraft({
   onValueChange,
   onSend,
   disabled = false,
+  autoFocus = true,
   attachments: attachmentOptions,
 }: {
   value: string;
@@ -25,6 +26,8 @@ export function useComposerDraft({
   /** Where Enter and the send button deliver the draft. */
   onSend: ComposerSend;
   disabled?: boolean;
+  /** Whether a desktop composer takes focus once ready; one that opens on hover waits for a click. */
+  autoFocus?: boolean;
   /** The files it takes, which are images of any size unless given. */
   attachments?: Parameters<typeof useAttachments>[0];
 }) {
@@ -38,8 +41,8 @@ export function useComposerDraft({
 
   // Desktop composers take focus once ready; mobile waits for a tap rather than raising a keyboard.
   useEffect(() => {
-    if (hydrated && !isMobile && !disabled) inputRef.current?.focus();
-  }, [hydrated, isMobile, disabled]);
+    if (autoFocus && hydrated && !isMobile && !disabled) inputRef.current?.focus();
+  }, [autoFocus, hydrated, isMobile, disabled]);
 
   // Edits can follow one another, or a send's settlement, before a render, so they build on the
   // draft as it is then.

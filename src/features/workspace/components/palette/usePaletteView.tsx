@@ -200,11 +200,9 @@ export function usePaletteView(
       noun: "channel",
       entries: channels.map((channel) => {
         const pane = createChannelPane(channel.id);
-        const attention = channelAttention(channel, roots.isOpen(pane));
-        // A channel's unread messages alone don't make it ready for you.
         return {
           id: pane.id,
-          attention: attention === "unread" ? undefined : attention,
+          attention: channelAttention(channel, roots.isOpen(pane)),
           item: () => toChannelItem(channel),
         };
       }),

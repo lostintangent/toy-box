@@ -2,7 +2,13 @@ import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMa
 import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { RunningIndicator } from "@/shared/ui/running-indicator";
-import { useImperativeHandle, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useMutation } from "@tanstack/react-query";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentCompletionMenu } from "@channels/components/agents/AgentCompletionMenu";
@@ -10,66 +16,71 @@ import { agentCompletionSource } from "@channels/components/agents/agentCompleti
 import {
   agentHandleFromName,
   CHANNEL_ATTACHMENTS,
-  channelArtifactsNewestFirst,
   channelAudienceLabel,
-  channelTasksDiff,
   resolveChannelAudience,
   type ChannelAgent,
+  type ChannelCatalogEntry,
   type ChannelConversationMessage,
-  type ChannelState,
-  type PostChannelMessageInput,
+  type ChannelLead,
+  type ChannelMember,
 } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
-import { useRevealFile } from "@files/useRevealFile";
-import { ComposerTray } from "@sessions/components/outputs/ComposerTray";
 import { useSavedDraft } from "@workspace/hooks/useSavedDraft";
 import { Composer, ComposerSendButton } from "@/shared/composers/Composer";
-import { useComposerDraft } from "@/shared/composers/useComposerDraft";
+import { useComposerDraft, type ComposerMessage } from "@/shared/composers/useComposerDraft";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 import { cn } from "@/shared/utils";
-import { ChannelBookmarks } from "./ChannelBookmarks";
-import { useChannelPane } from "./ChannelPaneContext";
-import { useChannelTaskItems, TaskDiff } from "./channelTaskItems";
-import { WorkspacePreview } from "@sessions/components/outputs/WorkspacePreview";
 
-/** Starts a message from elsewhere in the pane, continuing whatever draft exists. */
+/** Starts a message from elsewhere, continuing whatever draft exists. */
 export type ChannelComposerHandle = {
+  /** Adds a suggested reply to the draft and focuses it. */
+  compose: (suggestion: string) => void;
   /** Addresses the draft to an agent by mentioning it first. */
   reply: (agent: ChannelAgent) => void;
   /** Begins a mention, so its menu can address or add an agent. */
   mention: () => void;
 };
 
+/** Writes to a Channel from anywhere: its pane, its sidebar row, or the Inbox. Every host shares
+ *  the Channel's saved draft and reads its open requests from the catalog. */
 export function ChannelComposer({
-  channelId,
-  state,
+  channel,
+  agents: { lead, members },
   handleRef,
+  autoFocus,
+  tray,
+  onShowRequest,
+  onIdle,
   onSubmit,
-  onShowMessage,
-  onLoadPrevious,
 }: {
-  channelId: string;
-  state?: ChannelState;
+  channel: Pick<ChannelCatalogEntry, "id" | "name" | "inbox">;
+  /** The pane's full roster, or the catalog's identities, which can't be edited from the menu. */
+  agents: { lead: ChannelLead; members: readonly (ChannelMember | ChannelAgent)[] };
   handleRef: RefObject<ChannelComposerHandle | null>;
-  onSubmit: (message: Pick<PostChannelMessageInput, "content" | "attachments">) => Promise<unknown>;
-  /** Shows a message in the transcript, loading older history through it first when needed. */
-  onShowMessage: (sequence: number) => void;
-  onLoadPrevious: (throughSequence: number) => void;
+  autoFocus?: boolean;
+  tray?: ReactNode;
+  /** Shows the request in the pane's transcript, from an "Input needed" chip that only a pane has,
+   *  since an inbox shows its requests above the composer. */
+  onShowRequest?: (sequence: number) => void;
+  /** A caught-up inbox dismisses after three seconds with no text or files in the composer. */
+  onIdle?: () => void;
+  onSubmit: (message: ComposerMessage) => Promise<unknown>;
 }) {
-  const openArtifact = useRevealFile();
-  const channel = state?.channel;
-  const diff = channelTasksDiff(channel?.tasks ?? []);
-  const request = state?.request;
-  const { lead, members, agents, bookmarks } = useChannelPane();
-  const artifacts = channelArtifactsNewestFirst(state?.artifacts ?? []).map(
-    ({ file, title, sharedAt }) => ({ file, label: title, time: Date.parse(sharedAt) }),
-  );
+  const request = channel.inbox.findLast(({ request }) => request);
   const draft = useComposerDraft({
-    ...useSavedDraft(`channel:${channelId}`),
+    ...useSavedDraft(`channel:${channel.id}`),
     onSend: onSubmit,
-    disabled: !state,
+    autoFocus,
     attachments: CHANNEL_ATTACHMENTS,
   });
+  const idle = !!onIdle && !draft.canSubmit && !draft.attachments.pendingCount;
+  const dismiss = useEffectEvent(() => onIdle?.());
+  useEffect(() => {
+    if (!idle) return;
+    const timer = setTimeout(dismiss, 3000);
+    return () => clearTimeout(timer);
+  }, [idle]);
+
   const createMember = useMutation(channelMutations.createMember());
   // Delivery resolves the same audience, so this is exactly who the message will wake.
   const audience = resolveChannelAudience({
@@ -81,6 +92,10 @@ export function ChannelComposer({
   });
 
   useImperativeHandle(handleRef, () => ({
+    compose: (suggestion) => {
+      draft.append({ content: suggestion });
+      draft.focus();
+    },
     reply: (agent) => {
       const mention = `@${agentHandleFromName(agent.name)} `;
       if (!draft.value.startsWith(mention)) draft.setValue(`${mention}${draft.value}`);
@@ -93,53 +108,25 @@ export function ChannelComposer({
     },
   }));
 
-  const checklist = useChannelTaskItems({
-    tasks: channel?.tasks ?? [],
-    owners: agents,
-    artifacts: state?.artifacts ?? [],
-    onArtifactOpen: ({ file }) => openArtifact(file),
-    closeOnArtifactOpen: true,
-  });
-
   return (
     <Composer
       draft={draft}
-      tray={
-        <ComposerTray
-          artifacts={artifacts}
-          checklist={checklist}
-          artifactTimeLabel="Shared"
-          checklistLabel="Tasks"
-          checklistHeaderDetail={diff && <TaskDiff diff={diff} />}
-          leadingOutput={
-            state &&
-            bookmarks.length > 0 && (
-              <ChannelBookmarks
-                messages={state.messages}
-                onShow={onShowMessage}
-                onLoad={onLoadPrevious}
-              />
-            )
-          }
-          extraOutput={channel?.preview && <WorkspacePreview preview={channel.preview} />}
-          onOpenArtifact={openArtifact}
-        />
-      }
+      tray={tray}
       completions={{
         sources: [
           agentCompletionSource({
             lead,
             members,
-            createMember: (name) => createMember.mutateAsync({ channelId, name }),
+            createMember: (name) => createMember.mutateAsync({ channelId: channel.id, name }),
           }),
         ],
         menu: (completions) => <AgentCompletionMenu completions={completions} />,
       }}
       controls={
         <>
-          <ChannelAudience audience={audience} agentCount={agents.length} />
-          {request && (
-            <InputNeeded request={request} onShow={() => onShowMessage(request.sequence)} />
+          <ChannelAudience audience={audience} agentCount={members.length + 1} />
+          {request && onShowRequest && (
+            <InputNeeded request={request} onShow={() => onShowRequest(request.sequence)} />
           )}
         </>
       }
@@ -148,7 +135,7 @@ export function ChannelComposer({
       placeholder={
         request
           ? `Reply to ${lead.name}, or @mention an agent`
-          : `Message ${channel ? `#${channel.name}` : "the channel"}, or @mention an agent`
+          : `Message #${channel.name}, or @mention an agent`
       }
     />
   );
@@ -176,7 +163,7 @@ function ChannelAudience({
             aria-label={summary}
             className={cn(
               "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              audience.length === 0 && "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+              audience.length === 0 && "bg-waiting/4 text-waiting dark:bg-waiting/10",
             )}
           />
         }

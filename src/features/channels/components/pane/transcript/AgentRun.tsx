@@ -3,15 +3,14 @@ import { Check, Reply } from "lucide-react";
 import { AgentAvatar } from "@channels/components/agents/AgentAvatar";
 import { AgentMentionMarkdown } from "@channels/components/agents/AgentMentionMarkdown";
 import type { ChannelAgentIdentity } from "@channels/model";
-import { RequestReplies } from "@channels/components/RequestReplies";
+import { AgentFilmstrip, RequestCard, bubbleClassName } from "@channels/components/RequestCard";
 import { CopyControl } from "@/shared/messages/CopyControl";
-import { AttachmentGallery } from "@/shared/attachments/AttachmentGallery";
 import { Button } from "@/shared/ui/button";
 import { ClockTime } from "@/shared/ui/clock-time";
 import { Separator } from "@/shared/ui/separator";
 import { ShowMore, useShowMore } from "@/shared/ui/show-more";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-import { RunningIndicator, waitingOutlineClassName } from "@/shared/ui/running-indicator";
+import { RunningIndicator } from "@/shared/ui/running-indicator";
 import { cn } from "@/shared/utils";
 import { BookmarkToggle } from "../ChannelBookmarks";
 import { useChannelPane } from "../ChannelPaneContext";
@@ -47,10 +46,10 @@ function AgentMessage({
   entry: AgentRunEntry;
   agent: ChannelAgentIdentity;
 }) {
-  const { reply, answer, bookmarks } = useChannelPane();
+  const { reply, answer, answersRequest, bookmarks } = useChannelPane();
   const textRef = useRef<HTMLDivElement>(null);
   const { collapsed, clamped, toggle } = useShowMore(textRef, message.content, collapsible);
-  const attachments = message.attachments ?? [];
+  const pending = request === "pending";
   const bookmarked = bookmarks.includes(message.sequence);
   // The toolbar shows on hover, or at rest with only the filled toggle while bookmarked.
   const onHover = bookmarked ? "hidden group-focus-within/entry:flex group-hover/entry:flex" : "";
@@ -71,32 +70,33 @@ function AgentMessage({
           {request && <RequestTag state={request} />}
         </div>
       )}
-      {message.content && (
+      {(message.content || pending) && (
         <div className="relative">
-          <div
-            className={cn(
-              "relative rounded-xl border bg-secondary-background px-3.5 py-2.5 text-left text-sm",
-              request === "pending" && waitingOutlineClassName,
-            )}
-          >
-            <div
-              ref={textRef}
-              className={cn(
-                collapsed && "max-h-40 overflow-hidden",
-                clamped &&
-                  "[mask-image:linear-gradient(to_bottom,black_40%,transparent_calc(100%_-_1.5rem))]",
+          {pending ? (
+            <RequestCard message={message} onReply={answer} answersRequest={answersRequest}>
+              {body && <AgentMentionMarkdown content={body} />}
+            </RequestCard>
+          ) : (
+            <div className={bubbleClassName}>
+              <div
+                ref={textRef}
+                className={cn(
+                  collapsed && "max-h-40 overflow-hidden",
+                  clamped &&
+                    "[mask-image:linear-gradient(to_bottom,black_40%,transparent_calc(100%_-_1.5rem))]",
+                )}
+              >
+                <AgentMentionMarkdown content={body} />
+              </div>
+              {/* Collapsed, the toggle floats over the faded end; expanded, it closes the text. */}
+              {toggle && (
+                <ShowMore
+                  {...toggle}
+                  className={cn(clamped && "absolute bottom-2 left-3.5 mt-0")}
+                />
               )}
-            >
-              <AgentMentionMarkdown content={body} />
             </div>
-            {/* Collapsed, the toggle floats over the faded end; expanded, it closes the text. */}
-            {toggle && (
-              <ShowMore {...toggle} className={cn(clamped && "absolute bottom-2 left-3.5 mt-0")} />
-            )}
-            {request === "pending" && message.replies && (
-              <RequestReplies replies={message.replies} onReply={answer} />
-            )}
-          </div>
+          )}
           <div
             className={cn(
               "pointer-events-none absolute -top-3 right-2 flex items-center gap-0.5 rounded-md border bg-background p-0.5 opacity-0 shadow-sm transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100",
@@ -106,18 +106,13 @@ function AgentMessage({
             {!agent.deleted && (
               <Tooltip>
                 <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className={cn("text-muted-foreground hover:text-foreground", onHover)}
-                      aria-label={`Reply to ${agent.name}`}
-                      onClick={() => reply(agent)}
-                    >
-                      <Reply aria-hidden />
-                    </Button>
-                  }
-                />
+                  render={<Button variant="ghost" size="icon-xs" />}
+                  className={cn("text-muted-foreground hover:text-foreground", onHover)}
+                  aria-label={`Reply to ${agent.name}`}
+                  onClick={() => reply(agent)}
+                >
+                  <Reply aria-hidden />
+                </TooltipTrigger>
                 <TooltipContent sideOffset={4}>Reply</TooltipContent>
               </Tooltip>
             )}
@@ -127,11 +122,7 @@ function AgentMessage({
           </div>
         </div>
       )}
-      {attachments.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <AttachmentGallery attachments={attachments} variant="filmstrip" />
-        </div>
-      )}
+      {!pending && <AgentFilmstrip attachments={message.attachments} />}
       <ChannelReactions message={message} className="mt-2" />
     </div>
   );
@@ -139,7 +130,7 @@ function AgentMessage({
 
 function RequestTag({ state }: { state: ChannelRequestState }) {
   return state === "pending" ? (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 py-px pr-2 pl-0.5 text-2xs font-medium text-amber-700 dark:text-amber-400">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-waiting/4 py-px pr-2 pl-0.5 text-2xs font-medium text-waiting dark:bg-waiting/10">
       <RunningIndicator waiting className="size-3.5" />
       Needs your reply
     </span>

@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { createInkSplatterPainter, type TypingEffectPainter } from "./painter";
+import { createStarPainter, type TypingEffectPainter } from "./painter";
 
 interface TypingEffectEngine {
   pulse: () => void;
   stop: () => void;
 }
 
-/** Value-driven ink feedback drawn behind a message composer's toolbar controls. */
+/** Stars drawn behind a message composer's toolbar controls as the draft changes. */
 export function TypingEffect({ value }: { value: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<TypingEffectEngine>(null);
@@ -16,7 +16,7 @@ export function TypingEffect({ value }: { value: string }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const engine = createEngine(canvas, createInkSplatterPainter());
+    const engine = createEngine(canvas, createStarPainter());
     engineRef.current = engine;
 
     return () => {

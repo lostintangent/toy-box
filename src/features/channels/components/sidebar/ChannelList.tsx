@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { ChannelAvatar } from "@channels/components/ChannelAvatar";
@@ -10,13 +11,17 @@ import { CommandButton } from "@/shared/commands/CommandButton";
 import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
 import { groupEntities } from "@/shared/entityGroup";
 import { SidebarList, SidebarListHeading } from "@/shared/sidebar/SidebarList";
-import { SidebarListItem } from "@/shared/sidebar/SidebarListItem";
+import {
+  SidebarListItemAction,
+  SidebarListItemButton,
+  SidebarListItemLayout,
+} from "@/shared/sidebar/SidebarListItem";
 import { SidebarPanel } from "@/shared/sidebar/SidebarPanel";
 import { RelativeTime } from "@/shared/ui/relative-time";
 import { SessionLocationBadge } from "@sessions/components/location/SessionLocationBadge";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
 import { channelSidebarStatus } from "./status";
-import { ChannelRequestPreview } from "./ChannelRequestPreview";
+import { ChannelInboxCard } from "./ChannelInboxCard";
 
 export function ChannelList({
   showArchived,
@@ -34,7 +39,10 @@ export function ChannelList({
   const { mutate: setGroup } = useMutation(channelMutations.setGroup());
   const match = query.trim().toLowerCase();
 
-  const rows = channels.map((entry) => {
+  // While a channel's inbox is open, rows keep their order, so the one you're answering stays put.
+  // Moving to another row's inbox hands the hold over, so the closing one can't release it.
+  const [held, setHeld] = useState<{ id: string; order: readonly string[] }>();
+  const entries = channels.map((entry) => {
     const attention = channelAttention(entry.channel, isOpen(createChannelPane(entry.channel.id)));
     return {
       ...entry,
@@ -42,44 +50,63 @@ export function ChannelList({
       status: attention && channelSidebarStatus(entry.channel, attention),
     };
   });
+  // A channel that appears meanwhile goes after the held ones.
+  const rank = (order: readonly string[], id: string) => order.indexOf(id) + 1 || order.length + 1;
+  const rows = held
+    ? entries.sort(
+        (left, right) => rank(held.order, left.channel.id) - rank(held.order, right.channel.id),
+      )
+    : entries;
 
   function renderRow({ channel, agents, status }: (typeof rows)[number]) {
-    const { directory, request } = channel;
-    const row = (
-      <SidebarListItem
+    const { directory } = channel;
+    const isActive = isOpen(createChannelPane(channel.id));
+    return (
+      <SidebarListItemLayout
         key={channel.id}
-        title={channel.name}
-        group={channel.group}
-        titleContent={
-          <span className="flex items-center gap-3">
-            <span>{channel.name}</span>
-            <WorkingAgents
-              working={agents.filter(({ isWorking }) => isWorking).map((agent) => ({ agent }))}
-              variant="compact"
+        isActive={isActive}
+        action={
+          <SidebarListItemAction title={channel.name} status={status} menuDisabled={false}>
+            <CommandMenuItems
+              commands={channelCommands(channel, (group) => setGroup({ channel, group }))}
             />
-          </span>
+          </SidebarListItemAction>
         }
-        icon={<ChannelAvatar avatar={channel.avatar} className="size-7" />}
-        time={<RelativeTime date={channel.updatedAt} />}
-        badge={directory ? <SessionLocationBadge cwd={directory} /> : undefined}
-        menuItems={
-          <CommandMenuItems
-            commands={channelCommands(channel, (group) => setGroup({ channel, group }))}
+      >
+        <ChannelInboxCard
+          channel={channel}
+          onOpenChange={(open) =>
+            setHeld((current) =>
+              open
+                ? { id: channel.id, order: rows.map((row) => row.channel.id) }
+                : current?.id === channel.id
+                  ? undefined
+                  : current,
+            )
+          }
+        >
+          <SidebarListItemButton
+            title={channel.name}
+            group={channel.group}
+            titleContent={
+              <span className="flex items-center gap-3">
+                <span>{channel.name}</span>
+                <WorkingAgents
+                  working={agents.filter(({ isWorking }) => isWorking).map((agent) => ({ agent }))}
+                  variant="compact"
+                />
+              </span>
+            }
+            icon={<ChannelAvatar avatar={channel.avatar} className="size-7" />}
+            time={<RelativeTime date={channel.updatedAt} />}
+            badge={directory ? <SessionLocationBadge cwd={directory} /> : undefined}
+            isActive={isActive}
+            onClick={(event) =>
+              selectRoot(createChannelPane(channel.id), event.metaKey || event.ctrlKey)
+            }
           />
-        }
-        status={status}
-        isActive={isOpen(createChannelPane(channel.id))}
-        onClick={(event) =>
-          selectRoot(createChannelPane(channel.id), event.metaKey || event.ctrlKey)
-        }
-      />
-    );
-    return request ? (
-      <ChannelRequestPreview key={channel.id} channelId={channel.id} request={request}>
-        <div>{row}</div>
-      </ChannelRequestPreview>
-    ) : (
-      row
+        </ChannelInboxCard>
+      </SidebarListItemLayout>
     );
   }
 

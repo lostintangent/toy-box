@@ -42,6 +42,7 @@ type SessionPaneProps = {
    *  interactive but secondary; passive panes render live read-only state.
    *  Secondary modes default to compact presentation. */
   mode?: SessionPaneMode;
+  autoFocus?: boolean;
 };
 
 export function SessionPane({
@@ -49,6 +50,7 @@ export function SessionPane({
   mode = "active",
   variant,
   isVisible = true,
+  autoFocus,
 }: SessionPaneProps) {
   const { panePublications, focusedPaneAtom } = useWorkspaceSurface();
   const [selectedArtifactPath, setSelectedArtifactPath] = useState<string>();
@@ -322,6 +324,7 @@ export function SessionPane({
             sessionName={session?.title}
             lastMessage={lastVoiceMessage}
             contextUsage={contextUsage}
+            autoFocus={autoFocus}
           />
         </div>
       )}

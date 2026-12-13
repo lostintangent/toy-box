@@ -206,9 +206,10 @@ describe("agent run entries", () => {
     const run = runOf([
       agentPost(1, "lead", undefined, "@engine Build the lift."),
       agentPost(2, "lead", undefined, "The lift is ready."),
-      { ...agentPost(3, "lead", undefined, "@engine Which floor?"), request: true },
+      agentPost(3, "lead", undefined, "The stairs are ready too, thanks to @engine."),
+      { ...agentPost(4, "lead", undefined, "@engine Which floor?"), request: true },
     ]);
-    expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false, false]);
+    expect(run.map(({ collapsible }) => collapsible)).toEqual([true, false, false, false]);
   });
 
   test("a request stays pending until a later user message acknowledges it", () => {

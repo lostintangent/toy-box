@@ -33,12 +33,8 @@ test("the unread check builds current channel text and the lead's Reply handle o
     publishing.mockRestore();
     sleep.mockRestore();
   });
-  const snapshot = await stream.getChannelSnapshot(channel.id);
-  const message = snapshot?.messages.find(
-    (message) => message.sequence === change.message.sequence,
-  );
-  if (!message) throw new Error("Missing committed request.");
-  publishChannelNotification(change.channelId, message);
+  if (!change.channel) throw new Error("Missing committed request.");
+  publishChannelNotification(change.channel, change.message);
   expect(publishing.mock.calls[0]?.[0]).toBe("requests");
   const factory = publishing.mock.calls[0]?.[1];
   if (typeof factory !== "function") throw new Error("Missing lazy request publication.");

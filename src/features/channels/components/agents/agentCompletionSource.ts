@@ -3,6 +3,7 @@ import {
   agentHandleFromName,
   agentMatchesMentionQuery,
   type AgentAvatar,
+  type ChannelAgent,
   type ChannelLead,
   type ChannelMember,
 } from "@channels/model";
@@ -24,7 +25,8 @@ export function agentCompletionSource({
   createMember,
 }: {
   lead: ChannelLead;
-  members: readonly ChannelMember[];
+  /** Full members can be edited from the menu; the catalog's identities can't. */
+  members: readonly (ChannelMember | ChannelAgent)[];
   /** Creates a member named by an unknown handle, resolving to the created member. */
   createMember: (name: string) => Promise<{ name: string }>;
 }): CompletionSource<AgentCompletionItem> {
@@ -44,7 +46,7 @@ export function agentCompletionSource({
 function agentItems(
   query: string,
   lead: ChannelLead,
-  members: readonly ChannelMember[],
+  members: readonly (ChannelMember | ChannelAgent)[],
 ): AgentCompletionItem[] {
   const items: AgentCompletionItem[] = [];
   if ("everyone".includes(query)) {
@@ -68,13 +70,15 @@ function agentItems(
   for (const agent of members
     .filter((agent) => agentMatchesMentionQuery(agent, query))
     .sort((left, right) => left.name.localeCompare(right.name))) {
+    // A full member without a role is still onboarding; an identity just doesn't carry one.
+    const member = "model" in agent ? agent : undefined;
     items.push({
       value: `@${agentHandleFromName(agent.name)}`,
       label: agent.name,
-      description: agent.role ?? "Onboarding",
+      description: agent.role ?? (member && "Onboarding"),
       group: "In this channel",
       ...(agent.avatar ? { avatar: agent.avatar } : {}),
-      agent,
+      ...(member ? { agent: member } : {}),
     });
   }
   const words = query.split("-").filter(Boolean);

@@ -2,7 +2,6 @@ import {
   channelAvatarSchema,
   agentHandleFromName,
   channelAgentMetadataSchema,
-  isChannelSystemMessage,
   channelTaskSchema,
   applyChannelTaskEdits,
   nameChannelTaskOwners,
@@ -12,6 +11,8 @@ import {
   channelRepliesSchema,
   CHANNEL_LEAD_PROFILE,
   resolveChannelAgentId,
+  isForUser,
+  CHANNEL_INBOX_LIMIT,
   type Channel,
   type ChannelCatalogEntry,
   type ChannelEvent,
@@ -72,6 +73,8 @@ const channelAttachmentsSchema = z.array(
 const channelBookmarksSchema = z.array(z.number().int().positive());
 /** How many words a search match's excerpt holds. */
 const EXCERPT_WORDS = 24;
+/** How many of the lead's newest unread messages an inbox read considers, handoffs included. */
+const INBOX_SCAN_LIMIT = 50;
 /** A committed public change, with the catalog entry it leaves when it changed any. */
 export type ChannelChange = {
   channelId: string;
@@ -83,23 +86,21 @@ export type ChannelChange = {
 export class ChannelDatabase {
   constructor(private readonly db: Bun.SQL) {}
 
-  /** Each entry's request is read in the same instant as the cursor that points at it. */
+  /** Each entry's inbox is read in the same instant as the cursors it follows. */
   async listChannels(): Promise<Pick<ChannelCatalog, "channels" | "members">> {
-    const [rows, requests, workers] = await inStateTransaction(this.db, (db) =>
-      Promise.all([
+    const [channels, workers] = await inStateTransaction(this.db, async (db) => {
+      const [rows, workers] = await Promise.all([
         readChannelRows(db),
-        readPendingRequests(db),
         new WorkerDatabase(db).list("channel"),
-      ]),
-    );
-    const channelIds = new Set(rows.map(({ id }) => id));
+      ]);
+      const channels = await Promise.all(
+        rows.map((row) => readCatalogEntry(db, channelMetadataFromRow(row), row)),
+      );
+      return [channels, workers] as const;
+    });
+    const channelIds = new Set(channels.map(({ id }) => id));
     return {
-      channels: rows.map((row) => ({
-        ...channelMetadataFromRow(row),
-        revision: row.revision,
-        request: requests.get(row.id) ?? null,
-        group: row.group_name,
-      })),
+      channels,
       members: workers.flatMap((worker) =>
         !channelIds.has(worker.channelId) || isChannelLead(worker)
           ? []
@@ -108,12 +109,13 @@ export class ChannelDatabase {
     };
   }
 
-  /** Each Channel's metadata and group, without the requests and members the catalog adds. */
-  async listChannelMetadata() {
-    return (await readChannelRows(this.db)).map((row) => ({
-      ...channelMetadataFromRow(row),
-      group: row.group_name,
-    }));
+  /** The badge counts each unarchived Channel with an open request once, even after a read. */
+  async countWaitingChannels() {
+    const [row] = await this.db<{ count: number }[]>`
+      SELECT COUNT(*) AS count FROM channels
+      WHERE group_name IS NOT 'archived' AND ${openRequestSequence(this.db)} IS NOT NULL
+    `;
+    return row!.count;
   }
 
   async createChannel(
@@ -131,12 +133,7 @@ export class ChannelDatabase {
       `;
       await new WorkerDatabase(db).create(lead);
       const [row] = await readChannelRows(db, id);
-      return {
-        ...channelMetadataFromRow(row!),
-        revision: row!.revision,
-        request: null,
-        group: null,
-      };
+      return readCatalogEntry(db, channelMetadataFromRow(row!), row!);
     });
   }
 
@@ -178,10 +175,10 @@ export class ChannelDatabase {
         SET seen_through = MIN(latest_sequence, MAX(seen_through, ${sequence})),
           revision = revision + 1
         WHERE id = ${channelId} AND seen_through < MIN(latest_sequence, ${sequence})
-        RETURNING *
+        RETURNING *, ${openRequestSequence(db)} AS request_sequence
       `;
       if (!row) return null;
-      const channel = await readCatalogEntry(db, channelFromRow(row), row);
+      const channel = await readCatalogEntry(db, channelMetadataFromRow(row), row);
       return {
         channelId,
         channel,
@@ -196,26 +193,16 @@ export class ChannelDatabase {
     });
   }
 
-  /** The transcript, human cursor, and pending request describe the same durable instant. */
+  /** The transcript and human cursor describe the same durable instant. */
   async getSnapshot(channelId: string, messageLimit: number) {
     return inStateTransaction(this.db, async (db) => {
       const [row] = await readChannelRows(db, channelId);
       if (!row) return null;
       const channel = channelFromRow(row);
       const messages = await listMessagesBefore(db, channelId, undefined, messageLimit);
-      const { requestSequence } = channel;
-      // The page usually holds the pending request already, with its reactions.
-      const request =
-        requestSequence === null
-          ? null
-          : (messages.find(
-              (message): message is ChannelConversationMessage =>
-                message.sequence === requestSequence && !isChannelSystemMessage(message),
-            ) ?? (await readRequest(db, channelId, requestSequence)));
       return {
         channel,
         bookmarks: channelBookmarksSchema.parse(JSON.parse(row.bookmarks)),
-        request,
         revision: row.revision,
         ...channelRoster(await new WorkerDatabase(db).list({ type: "channel", channelId })),
         messages,
@@ -836,19 +823,17 @@ async function recordChannelChange<Event extends ChannelEvent>(
   previous: Channel,
   events: Event[],
 ) {
-  const channel = events.reduce(reduceChannel, previous);
+  const { tasks, ...channel } = events.reduce(reduceChannel, previous);
   if (
     channel.seenThrough !== previous.seenThrough ||
-    channel.requestSequence !== previous.requestSequence ||
     channel.completedSequence !== previous.completedSequence ||
-    !Bun.deepEquals(channel.tasks, previous.tasks)
+    !Bun.deepEquals(tasks, previous.tasks)
   ) {
     await db`
       UPDATE channels
       SET seen_through = ${channel.seenThrough},
-        request_sequence = ${channel.requestSequence},
         completed_sequence = ${channel.completedSequence},
-        tasks = ${JSON.stringify(channel.tasks)}
+        tasks = ${JSON.stringify(tasks)}
       WHERE id = ${channel.id}
     `;
   }
@@ -1021,46 +1006,61 @@ async function getAgent(db: Bun.SQL, agentId: string) {
   return channelAgentFromWorker(worker);
 }
 
-/** The catalog shows a pending request without reactions, which only its transcript tracks. */
 async function readCatalogEntry(
   db: Bun.SQL,
-  { tasks: _tasks, ...channel }: Channel,
+  channel: Omit<Channel, "tasks">,
   { revision, group_name }: Pick<ChannelRow, "revision" | "group_name">,
 ): Promise<ChannelCatalogEntry> {
-  const request =
-    channel.requestSequence === null
-      ? undefined
-      : (await readPendingRequests(db, channel.id)).get(channel.id);
-  return { ...channel, revision, request: request ?? null, group: group_name };
+  return { ...channel, revision, inbox: await readInbox(db, channel), group: group_name };
 }
 
-async function readPendingRequests(db: Bun.SQL, channelId?: string) {
-  const where = channelId === undefined ? db`` : db`WHERE channels.id = ${channelId}`;
-  const rows = await db<ChannelMessageRow[]>`
-    SELECT channel_messages.* FROM channels
-    JOIN channel_messages ON channel_messages.channel_id = channels.id
-      AND channel_messages.sequence = channels.request_sequence
-    ${where}
-  `;
-  const requests = new Map<string, ChannelConversationMessage>();
-  for (const row of rows) {
-    const message = messageFromRow(row, []);
-    if (!isChannelSystemMessage(message)) requests.set(row.channel_id, message);
-  }
-  return requests;
-}
-
-/** Request content is retained even when its message has left the snapshot window. */
-async function readRequest(
+/** The lead's open requests and the newest unread messages for the user, oldest first and without
+ *  reactions, as the catalog shows them. */
+async function readInbox(
   db: Bun.SQL,
-  channelId: string,
-  sequence: number,
-): Promise<ChannelConversationMessage | null> {
-  const rows = await db<ChannelMessageRow[]>`
-    SELECT * FROM channel_messages WHERE channel_id = ${channelId} AND sequence = ${sequence}
+  {
+    id,
+    seenThrough,
+    latestSequence,
+    requestSequence,
+  }: Pick<Channel, "id" | "seenThrough" | "latestSequence" | "requestSequence">,
+): Promise<ChannelConversationMessage[]> {
+  // The cursors already say when nothing is open or unread, which is most commits.
+  const [requests, unread] = await Promise.all([
+    requestSequence === null ? [] : readOpenRequestRows(db, id),
+    latestSequence === seenThrough
+      ? []
+      : // The lead's messages and any that name @user; `isForUser` decides, and since handoffs are
+        // among them, the read reaches past them to fill the limit.
+        db<ChannelMessageRow[]>`
+          SELECT * FROM channel_messages
+          WHERE channel_id = ${id} AND sender_type = 'agent' AND request = 0
+            AND sequence > ${seenThrough}
+            AND (sender_agent_id = ${id} OR content LIKE '%@user%')
+          ORDER BY sequence DESC
+          LIMIT ${INBOX_SCAN_LIMIT}
+        `,
+  ]);
+  const forUser = unread
+    .map((row) => messageFromRow(row, []) as ChannelConversationMessage)
+    .filter((message) => isForUser(message, { id }))
+    .slice(0, CHANNEL_INBOX_LIMIT);
+  return [
+    ...requests.map((row) => messageFromRow(row, []) as ChannelConversationMessage),
+    ...forUser,
+  ].sort((left, right) => left.sequence - right.sequence);
+}
+
+/** The lead's requests since the user's latest post, oldest first. */
+function readOpenRequestRows(db: Bun.SQL, channelId: string) {
+  // CROSS JOIN keeps channels outermost, so each finds its requests by index rather than a scan.
+  return db<ChannelMessageRow[]>`
+    SELECT channel_messages.* FROM channels
+    CROSS JOIN channel_messages ON channel_messages.channel_id = channels.id
+      AND channel_messages.request = 1 AND channel_messages.sequence > ${userPostedThrough(db)}
+    WHERE channels.id = ${channelId}
+    ORDER BY channel_messages.sequence
   `;
-  const message = (await hydrateMessages(db, channelId, rows))[0];
-  return message && !isChannelSystemMessage(message) ? message : null;
 }
 
 async function listMessagesBefore(
@@ -1161,10 +1161,27 @@ type ChannelArtifactRow = { path: string; title: string; created_at: string } & 
 async function readChannelRows(db: Bun.SQL, channelId?: string) {
   const where = channelId === undefined ? db`` : db`WHERE id = ${channelId}`;
   return db<ChannelRow[]>`
-    SELECT * FROM channels
+    SELECT *, ${openRequestSequence(db)} AS request_sequence FROM channels
     ${where}
     ORDER BY updated_at DESC, id
   `;
+}
+
+/** The lead's newest request since the user's latest post, which a post acknowledges. */
+function openRequestSequence(db: Bun.SQL) {
+  return db`(
+    SELECT MAX(sequence) FROM channel_messages
+    WHERE channel_id = channels.id AND request = 1 AND sequence > ${userPostedThrough(db)}
+  )`;
+}
+
+/** The user's latest post in the Channel that `channels` holds, which answers every request
+ *  before it. */
+function userPostedThrough(db: Bun.SQL) {
+  return db`COALESCE((
+    SELECT MAX(sequence) FROM channel_messages
+    WHERE channel_id = channels.id AND sender_type = 'user'
+  ), 0)`;
 }
 
 function channelFromRow(row: ChannelRow): Channel {

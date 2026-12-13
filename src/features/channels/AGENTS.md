@@ -114,9 +114,16 @@ Channel tears down every agent Session without recording any departures, then de
 
 ### Attention and completion
 
-- Only the lead flags a request, and the flag commits with its message. The next user message
-  clears it and reaches the lead along with anyone it mentions. Reading never answers a request,
-  and a reply clearing one doesn't mean it resolved the question.
+- Only the lead flags a request, and the flag commits with its message. Requests are derived, not
+  stored: the open ones are the lead's requests since the user's latest message, so the next user
+  message settles them all and reaches the lead along with anyone it mentions. Reading never
+  answers a request, and a reply settling one doesn't mean it resolved the question.
+  `requestSequence` is the newest open one, the cursor that status, push and the badge follow.
+- An agent's message is for the user when it mentions `@user`, the user's reserved handle, and a
+  lead's is also for the user unless it opens with a mention, which hands work to agents. A request
+  always is (`isForUser`). The transcript keeps those whole, and a Channel's inbox is its open
+  requests plus its unread messages for the user. A Channel is unread only while its inbox holds
+  one, so agents talking among themselves never mark it. Who wakes is separate: any mention wakes.
 - When a lead's task batch takes the list from incomplete to complete, the same transaction appends
   `tasks_completed`. It compares the tree before and after the whole batch, so editing a complete
   list never repeats it, while reopening and finishing a task does.
@@ -210,18 +217,18 @@ Each `routes/v1/` file answers with the same operation as browser RPC.
 | `POST …/lead-messages`                             | a peer lead's message, answered 204 once this lead accepts it          |
 
 All paths are under `/api/v1`. The catalog is `{ channels, members, lead, working }`. Each entry
-carries its detail revision, pending request, and group but no tasks, which only the detail stream
-carries.
+carries its detail revision, inbox, and group but no tasks, which only the detail stream carries.
+An inbox changes far less often than its entry, so `channel.upserted` carries it only when a commit
+changes it, and otherwise the client keeps the one it has.
 `lead` is the one profile every lead shares, and `working` lists the agents whose Sessions are
 running, since native clients can't read Session activity. The catalog stream opens with a
 `snapshot` equal to the JSON body, then forwards `channel.*` events in commit order and `working`
 only when it changes. It has no cursor, so a reconnect replaces the client's catalog.
 
-The detail stream sends a `snapshot` with the latest 100 messages and the pending request even
-outside that window. With `after` (including zero), it replays from that revision and sends
-`resumed`, or sends a replacement snapshot when the log no longer reaches it, and clients discard
-older loaded history. Deletion sends `deleted` and closes, including when the Channel is already
-gone. Reading the stream never acknowledges the Channel.
+The detail stream sends a `snapshot` with the latest 100 messages. With `after` (including zero),
+it replays from that revision and sends `resumed`, or sends a replacement snapshot when the log no
+longer reaches it, and clients discard older loaded history. Deletion sends `deleted` and closes,
+including when the Channel is already gone. Reading the stream never acknowledges the Channel.
 
 A message `id` the Channel already has returns its stored message without delivering again, and an
 `id` from another Channel returns 422. A post carries its images and videos inline as base64, each
@@ -251,14 +258,15 @@ the native one.
 ## Presentation
 
 - `channelAttention` owns which marks an open Channel hides: completion and unread clear, but a
-  request stays until the user answers. Sidebar priority is waiting, unread completion, ordinary
-  unread, then live activity.
+  request stays until the user answers. Sidebar priority is waiting, unread completion, unread
+  messages for the user, then live activity.
 - The composer's draft is the Workspace saved draft `channel:<id>`, so it survives reloads and
   follows the user across clients. Mentions stay plain `@handle` text, so delivery sees what the
   user typed, and accepting a mention for an unknown handle creates that member.
 - The transcript's unread divider comes from the read position on arrival and holds while it's
   read, so arrivals during reading are never marked. A flagged question stays marked until a later
-  user message acknowledges it, and its `replies` post their label in one tap.
+  user message acknowledges it. In the transcript and inbox, a suggestion posts directly for one
+  open request and appends to the draft for several.
 - Every agent reference resolves through `channelAgentIdentity`, so a removed agent presents one
   deleted identity everywhere.
 - Overview filters change only what shows: count badges describe complete lists, and diff totals

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, X, type LucideIcon } from "l
 import type { TerminalView } from "thrush";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/utils";
+import { useWorkspaceSelector } from "@workspace/hooks/state";
 
 // Thrush loads with the pane, so opening Toy Box doesn't load the terminal bundle.
 const Terminal = lazy(() => import("./Terminal").then(({ Terminal }) => ({ default: Terminal })));
@@ -34,6 +35,7 @@ const skeleton = (
 /** The terminal pane with its Close button and the phone's quick keys. */
 export function TerminalShell({ onClose }: { onClose?: () => void }) {
   const viewRef = useRef<TerminalView>(null);
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
 
   // Ending a shown shell closes the pane when Thrush reports it, so only a pane without one closes here.
   function handleClose() {
@@ -47,7 +49,9 @@ export function TerminalShell({ onClose }: { onClose?: () => void }) {
       <div className="p-2 pt-0 border-b bg-background md:hidden shrink-0 flex items-center justify-between gap-2">
         <Button variant="ghost" size="sm" onClick={handleClose} className="gap-2">
           <ArrowLeft className="h-4 w-4" />
-          Back to Sessions
+          <span>
+            Back to <span className="capitalize">{primaryEntity}</span>
+          </span>
         </Button>
         <div className="flex items-center gap-1.5">
           {QUICK_KEYS.map((group) => (

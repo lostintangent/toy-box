@@ -300,7 +300,8 @@ return channels.map(({ channel, agents, status }) => (
 
 Each result contains `channel`, `agents` (identities plus `isWorking`), and
 `status`: `"waiting"` for a pending user reply, otherwise `"finished"` for unread task
-completion, `"unread"` for other unread messages, or `null`. Opening an app does not mark
+completion, `"unread"` for unread messages meant for you rather than agents talking among
+themselves, or `null`. Opening an app does not mark
 channels read. The hook shares the host's catalog and workspace caches and uses Suspense
 while loading; errors reach the app's error boundary. It does not open channel detail
 streams, so `channel` has no `tasks` and agents have no waiting or status text. Read

@@ -161,13 +161,18 @@ test("attention uses normal messages and upserts, and a user reply also wakes th
   expect(
     events.filter((event) => event.type === "message").map(({ message }) => message.content),
   ).toEqual([request.content, { type: "tasks_completed" }]);
-  expect(broadcasts.mock.calls.map(([event]) => event.type)).toEqual([
-    "channel.upserted",
-    "channel.upserted",
-  ]);
-  expect(broadcasts.mock.lastCall?.[0]).toMatchObject({
+  // The request's update carries the inbox it changed, and completing the list leaves it out.
+  const [requested, completed] = broadcasts.mock.calls.map(([event]) => event);
+  expect(broadcasts).toHaveBeenCalledTimes(2);
+  expect(requested).toMatchObject({
+    type: "channel.upserted",
+    channel: { inbox: [{ id: request.id }] },
+  });
+  expect(completed).toMatchObject({
+    type: "channel.upserted",
     channel: { requestSequence: expect.any(Number), completedSequence: expect.any(Number) },
   });
+  expect(completed?.type === "channel.upserted" && completed.channel).not.toHaveProperty("inbox");
   expect(deliver).not.toHaveBeenCalled();
   expect((await channels.getAgent(channel.id))?.status?.state).toBe("working");
   await finishChannelAgentTurn(channel.id, { waitingFor: "Your color choice" });
@@ -1000,7 +1005,7 @@ test("grouping updates only the catalog, without activity or a transcript change
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Pinned", ...CHANNEL_DEFAULTS });
   const events: ChannelEvent[] = [];
-  const upserts: ChannelCatalogEntry[] = [];
+  const upserts: Omit<ChannelCatalogEntry, "inbox">[] = [];
   onTestFinished(subscribeChannelEvents(channel.id, (event) => events.push(event)));
   onTestFinished(() => releaseChannelEvents(channel.id));
   onTestFinished(

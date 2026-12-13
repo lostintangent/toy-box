@@ -62,6 +62,7 @@ type SessionComposerCommonProps = {
   sessionName?: string;
   lastMessage?: string;
   contextUsage?: SessionState["contextUsage"];
+  autoFocus?: boolean;
 };
 
 type SessionComposerProps = SessionComposerCommonProps &
@@ -99,12 +100,14 @@ export function SessionComposer(props: SessionComposerProps) {
     sessionName,
     lastMessage,
     contextUsage,
+    autoFocus,
   } = props;
   const run = props.sessionId === undefined ? props.onRun : undefined;
   const draft = useComposerDraft({
     ...useSavedDraft(sessionId === undefined ? "inbox" : `session:${sessionId}`),
     // Inbox runs new work by default; a session receives the message.
     onSend: (message) => deliver(run ?? onSubmit, message),
+    autoFocus,
   });
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);

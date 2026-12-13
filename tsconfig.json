@@ -5,7 +5,7 @@
     "target": "ES2022",
     "jsx": "react-jsx",
     "module": "ESNext",
-    "lib": ["ES2022", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
+    "lib": ["ES2022", "ES2023.Array", "DOM", "DOM.Iterable", "DOM.AsyncIterable"],
     "types": ["vite/client", "bun-types"],
 
     /* Bundler mode */

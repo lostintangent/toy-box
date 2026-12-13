@@ -137,7 +137,8 @@ export function useCompletions<Item extends CompletionItem>(
       });
   }
 
-  /** Menu navigation and acceptance, which prevent the keys' default. */
+  /** Menu navigation and acceptance, which prevent the keys' default. Escape dismisses only the
+   *  menu, so it stops there instead of also closing a dialog or popover around the composer. */
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (!active) return;
     if (count > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
@@ -152,6 +153,7 @@ export function useCompletions<Item extends CompletionItem>(
       if (count > 0) accept(items[activeIndex]!);
     } else if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       if (latest.current) update({ ...latest.current, dismissed: true });
     }
   }

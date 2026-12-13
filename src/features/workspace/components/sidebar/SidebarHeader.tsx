@@ -5,6 +5,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/utils";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
+import { useUpdateWorkspaceSetting, useWorkspaceSelector } from "@workspace/hooks/state";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -16,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { SidebarSplitButton } from "./SidebarActions";
+import { InboxButton, SidebarSplitButton } from "./SidebarActions";
 
 export function SidebarHeader({
   leadingSlot,
@@ -35,7 +36,8 @@ export function SidebarHeader({
   const [hiddenProviders, setHiddenProviders] = useLayoutPref("hiddenProviders");
   const [showExternalSessions, setShowExternalSessions] = useLayoutPref("showExternalSessions");
   const [showArchived, setShowArchived] = useLayoutPref("showArchived");
-  const [primaryEntity, setPrimaryEntity] = useLayoutPref("primaryEntity");
+  const primaryEntity = useWorkspaceSelector((workspace) => workspace.settings.primaryEntity);
+  const updateSetting = useUpdateWorkspaceSetting();
   const isFiltering = hiddenProviders.length > 0 || !showExternalSessions;
 
   return (
@@ -65,7 +67,10 @@ export function SidebarHeader({
             )}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            <DropdownMenuRadioGroup value={primaryEntity} onValueChange={setPrimaryEntity}>
+            <DropdownMenuRadioGroup
+              value={primaryEntity}
+              onValueChange={(value) => updateSetting("primaryEntity", value)}
+            >
               <DropdownMenuLabel className="text-xs text-muted-foreground">
                 Primary Panel
               </DropdownMenuLabel>
@@ -134,6 +139,7 @@ export function SidebarHeader({
           </Badge>
         )}
       </div>
+      <InboxButton />
       <SidebarSplitButton />
     </div>
   );

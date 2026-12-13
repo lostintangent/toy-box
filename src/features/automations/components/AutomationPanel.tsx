@@ -1,4 +1,3 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { CommandButton } from "@/shared/commands/CommandButton";
 import { SidebarPanel } from "@/shared/sidebar/SidebarPanel";
@@ -6,8 +5,7 @@ import { sessionAttention } from "@sessions/model/activity";
 import { createSessionPane } from "@sessions/model/panes";
 import { useSessionsActivity } from "@sessions/useSessionActivity";
 import { useWorkspaceRoots } from "@workspace/hooks/layout/roots";
-import { useWorkspaceSelector } from "@workspace/hooks/state";
-import { automationQueries } from "../queries";
+import { useAutomations } from "../useAutomations";
 import { AutomationListItem } from "./AutomationListItem";
 
 type AutomationPanelProps = {
@@ -17,14 +15,7 @@ type AutomationPanelProps = {
 
 export function AutomationPanel({ isExpanded, onExpandedChange }: AutomationPanelProps) {
   const { selectRoot, isOpen } = useWorkspaceRoots();
-  const disabledProviders = useWorkspaceSelector(
-    (workspace) => workspace.settings.disabledProviders,
-  );
-  const { data: automations } = useSuspenseQuery({
-    ...automationQueries.list,
-    select: (list) =>
-      list.filter((automation) => !disabledProviders.includes(automation.model.provider)),
-  });
+  const automations = useAutomations();
   const activity = useSessionsActivity((activities) => {
     const attention = automations.map(({ id }) =>
       sessionAttention(activities[id]?.status, isOpen(createSessionPane(id))),

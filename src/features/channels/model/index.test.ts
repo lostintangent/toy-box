@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { machineFile, sessionFile, workspaceFileId, type WorkspaceFile } from "@files/model";
-import type { Channel, ChannelAgent, ChannelArtifact, ChannelMember } from "./index";
+import type { ChannelAgent, ChannelArtifact, ChannelMember } from "./index";
 import {
   agentHandleFromName,
   channelAttention,
@@ -13,6 +13,7 @@ import {
   createChannelInputSchema,
   linkedArtifact,
   editChannelInputSchema,
+  isForUser,
   markChannelReadInputSchema,
   postChannelMessageInputSchema,
   CHANNEL_ATTACHMENTS,
@@ -73,6 +74,21 @@ describe("channel delivery policy", () => {
   );
 });
 
+test("a message is for the user when it names @user, or comes from the lead without opening on a mention", () => {
+  const forUser = (content: string, sender = leadSender, request?: true) =>
+    isForUser({ id: content, sequence: 1, timestamp: "", sender, content, request }, lead);
+  expect(forUser("The release shipped.")).toBe(true);
+  expect(forUser("The guide is ready, thanks to @builder.")).toBe(true);
+  expect(forUser("@user The build is ready.")).toBe(true);
+  expect(forUser("@critic Please review, and @user here's where it stands.")).toBe(true);
+  expect(forUser("@user The tests pass now.", critic)).toBe(true);
+  expect(forUser("@lead The tests pass now.", critic)).toBe(false);
+  expect(forUser("@critic Please review.")).toBe(false);
+  expect(forUser("@everyone Standup.")).toBe(false);
+  expect(forUser("@critic Which color?", leadSender, true)).toBe(true);
+  expect(forUser("The review is done.", critic)).toBe(false);
+});
+
 describe("channel unread position", () => {
   test("unread messages follow the read position while anything does", () => {
     expect(channelUnreadAfter({ seenThrough: 4, latestSequence: 7 })).toBe(4);
@@ -85,35 +101,39 @@ describe("channel unread position", () => {
 });
 
 describe("channel attention", () => {
-  const channel: Channel = {
-    id: "channel",
-    name: "Planning",
-    model: { provider: "copilot", name: "default" },
-    tasks: [],
+  // Message 2 is unread, and it's for you only when the inbox holds it. The request cursor has already
+  // cleared, as when an entry arrives before its inbox, so only the inbox can say a request is open.
+  const channel = {
     latestSequence: 2,
     seenThrough: 1,
     requestSequence: null,
     completedSequence: null,
-    updatedAt: new Date(0).toISOString(),
+    inbox: [],
   };
+  const update = {
+    id: "update",
+    sequence: 2,
+    timestamp: new Date(0).toISOString(),
+    sender: { type: "agent" as const, agentId: "channel" },
+    content: "The build is green.",
+  };
+  const question = { ...update, id: "question", content: "Ship it?", request: true as const };
 
   test.each([
-    { request: true, done: true, read: false, open: false, expected: "waiting" },
-    { request: true, done: true, read: false, open: true, expected: "waiting" },
-    { request: false, done: true, read: false, open: false, expected: "finished" },
-    { request: false, done: true, read: false, open: true, expected: undefined },
-    { request: false, done: false, read: false, open: false, expected: "unread" },
-    { request: false, done: false, read: false, open: true, expected: undefined },
-    { request: false, done: false, read: true, open: false, expected: undefined },
-    { request: false, done: true, read: true, open: false, expected: undefined },
+    { request: true, done: true, forYou: false, open: false, expected: "waiting" },
+    { request: true, done: true, forYou: false, open: true, expected: "waiting" },
+    { request: false, done: true, forYou: false, open: false, expected: "finished" },
+    { request: false, done: true, forYou: false, open: true, expected: undefined },
+    { request: false, done: false, forYou: true, open: false, expected: "unread" },
+    { request: false, done: false, forYou: true, open: true, expected: undefined },
+    { request: false, done: false, forYou: false, open: false, expected: undefined },
   ])(
-    "request=$request done=$done read=$read open=$open asks for $expected",
-    ({ request, done, read, open, expected }) => {
+    "request=$request done=$done forYou=$forYou open=$open asks for $expected",
+    ({ request, done, forYou, open, expected }) => {
       const current = {
         ...channel,
-        requestSequence: request ? 2 : null,
         completedSequence: done ? 2 : null,
-        seenThrough: read ? channel.latestSequence : channel.seenThrough,
+        inbox: [...(request ? [question] : []), ...(forYou ? [update] : [])],
       };
       expect(channelAttention(current, open)).toBe(expected);
     },

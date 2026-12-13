@@ -9,9 +9,9 @@ instructions, the `POST /api/v1/inbox` webhook, and the pane. Workers owns persi
 cancellation, and deletion, so Inbox has no table and never starts or deletes a session itself.
 The session runtime owns execution and completion.
 [`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) gives Inbox Workers the tool and
-instructions. Workspace shows the Inbox pane when no root is open, marks unread entries in the
-sidebar footer, and dispatches from the palette. The [browser extension](../../../browser/AGENTS.md)
-calls the webhook.
+instructions. Workspace shows the Inbox pane when no root is open, opens it from the sidebar
+header, whose dot summarizes what the pane lists, and dispatches from the palette. The
+[browser extension](../../../browser/AGENTS.md) calls the webhook.
 
 ## How a task unfolds
 
@@ -42,6 +42,25 @@ calls the webhook.
 - **One status source.** Entry, session, and workspace status always agree. Presentation combines
   entries with Worker and Session activity, and Inbox never adds an execution model or a status of
   its own.
+
+## The pane
+
+The pane lists everything that came back to you with the pure `listInbox`, and the header's dot
+counts that same list with `inboxAttention`, so the two never disagree. While a channel has
+something for you, its heading carries a row of tabs that scrolls to keep the selected one in view.
+The Inbox opens on the first tab with something in it, otherwise on Tasks, and a tab you pick or
+work in holds:
+
+- **Tasks:** always first, and the only tab when no channel needs you, so the strip hides then. Its
+  composer runs a task or sends a session above every task and each automation's latest run while
+  it waits or is unread. Waiting work comes first, then running, then the newest. Selecting an item
+  links its pane beside the Inbox, which reads it, and the linked item stays listed until you move
+  on. The composer stays mounted while other tabs show, so a draft keeps its files.
+- **Channels** that need you or have unread messages, those that need you first, each by its avatar
+  and dot, and the heading names the selected one. A channel's tab shows only the same
+  `ChannelInbox` its sidebar hover card shows, answered in place. Selecting or working in it keeps
+  it listed until it's done: once you're caught up and the composer has no text or files for three
+  seconds, the tab lets go and the Inbox moves to the next with something in it.
 
 ## The webhook
 

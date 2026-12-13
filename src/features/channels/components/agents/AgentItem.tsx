@@ -55,7 +55,7 @@ export function AgentItem({
             className={cn(
               "whitespace-nowrap text-2xs",
               presence.state === "waiting"
-                ? "text-amber-700 dark:text-amber-400"
+                ? "text-waiting"
                 : presence.state === "error"
                   ? "text-destructive"
                   : "text-muted-foreground",

@@ -3,15 +3,19 @@ import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@/shared/ui/preview-card";
 import { useViewport } from "@/shared/hooks/useViewport";
 import { VIEWPORT_OVERLAY_BOUNDS } from "@workspace/components/overlayWindow";
+import type { SessionPaneMode } from "./CurrentSessionContext";
 
 const PreviewSessionPane = lazy(() =>
   import("./SessionPane").then(({ SessionPane }) => ({ default: SessionPane })),
 );
 
-/** Shows a session's live transcript while the pointer rests on its trigger. Only mouse hover
- *  opens it, never focus or a Cmd/Ctrl-hover, and pressing the trigger dismisses it. */
+/** Shows a session while the pointer rests on its trigger. Only mouse hover opens it, never focus
+ *  or a Cmd/Ctrl-hover, and pressing the trigger dismisses it. By default it's an overlay you can
+ *  write to, which reads the session; hosts whose sessions only their owner may steer pass
+ *  `passive`. */
 export function SessionPreview({
   sessionId,
+  mode = "overlay",
   disabled = false,
   side = "right",
   align = "start",
@@ -19,6 +23,7 @@ export function SessionPreview({
   children,
 }: {
   sessionId: string;
+  mode?: Exclude<SessionPaneMode, "active">;
   disabled?: boolean;
   side?: "top" | "right" | "bottom" | "left";
   align?: "start" | "center" | "end";
@@ -29,20 +34,14 @@ export function SessionPreview({
   const enabled = !disabled && !isMobile;
   const actionsRef = useRef<PreviewCardPrimitive.Root.Actions>(null);
 
-  function handleOpenChange(
-    nextOpen: boolean,
-    details: PreviewCardPrimitive.Root.ChangeEventDetails,
-  ) {
-    if (
-      nextOpen &&
-      (!enabled || details.reason !== "trigger-hover" || isModifierHover(details.event))
-    ) {
-      details.cancel();
-    }
-  }
-
   return (
-    <PreviewCard onOpenChange={handleOpenChange} actionsRef={actionsRef}>
+    <PreviewCard
+      actionsRef={actionsRef}
+      onOpenChange={(open, { reason, event, cancel }) => {
+        if (!open) return;
+        if (!enabled || reason !== "trigger-hover" || event.metaKey || event.ctrlKey) cancel();
+      }}
+    >
       <PreviewCardTrigger
         delay={750}
         closeDelay={200}
@@ -56,21 +55,24 @@ export function SessionPreview({
         className="hidden overflow-hidden p-0 md:block"
         style={VIEWPORT_OVERLAY_BOUNDS}
       >
-        <SessionPreviewPane sessionId={sessionId} />
+        <SessionPreviewPane sessionId={sessionId} mode={mode} />
       </PreviewCardContent>
     </PreviewCard>
   );
 }
 
-/** A session's transcript as a read-only preview, loading the pane only once it's shown. */
-export function SessionPreviewPane({ sessionId }: { sessionId: string }) {
+/** A session's pane as a preview, loading it only once it's shown. A preview never takes focus,
+ *  and a passive one is read-only. */
+export function SessionPreviewPane({
+  sessionId,
+  mode,
+}: {
+  sessionId: string;
+  mode: Exclude<SessionPaneMode, "active">;
+}) {
   return (
     <Suspense>
-      <PreviewSessionPane key={sessionId} sessionId={sessionId} mode="passive" />
+      <PreviewSessionPane key={sessionId} sessionId={sessionId} mode={mode} autoFocus={false} />
     </Suspense>
   );
-}
-
-function isModifierHover(event: Event) {
-  return event instanceof MouseEvent && (event.metaKey || event.ctrlKey);
 }

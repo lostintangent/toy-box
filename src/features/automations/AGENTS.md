@@ -13,7 +13,8 @@ indexes automation ownership from `automation.upserted` and `automation.deleted`
 `getAutomation` and projects ownership from `listAutomations`.
 [`sessionConfiguration.ts`](../../server/sessionConfiguration.ts) gives every session the
 automation tools, and automation sessions their instructions. Workspace mounts the panel in the
-sidebar and offers the commands and dialog in the palette. Cron parsing and next-occurrence math
+sidebar and offers the commands and dialog in the palette, and [Inbox](../inbox/AGENTS.md) lists a
+run while it waits or is unread. Cron parsing and next-occurrence math
 live in [`src/shared/cron.ts`](../../shared/cron.ts), which Channel routines share, so this feature
 owns only the dialog's schedule-editing model.
 
@@ -45,5 +46,5 @@ owns only the dialog's schedule-editing model.
   run skips the occurrences it overlaps.
 - **Session status wins.** Automation events carry only definition and schedule metadata. Running,
   idle, and unread come from Session activity, even if automation metadata fails to persist.
-- **Hidden with their provider.** The panel and the palette list only automations whose provider
-  isn't disabled, the same rule that hides sessions.
+- **Hidden with their provider.** The panel, the palette, and the Inbox list only automations whose
+  provider isn't disabled, the same rule that hides sessions.

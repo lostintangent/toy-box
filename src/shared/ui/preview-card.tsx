@@ -1,9 +1,26 @@
+import { createContext, use, useRef, type RefObject } from "react";
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 
 import { cn } from "@/shared/utils";
 
-function PreviewCard({ ...props }: PreviewCardPrimitive.Root.Props) {
-  return <PreviewCardPrimitive.Root data-slot="preview-card" {...props} />;
+const PreviewCardPositioner = createContext<RefObject<HTMLDivElement | null> | null>(null);
+
+function PreviewCard({ onOpenChange, ...props }: PreviewCardPrimitive.Root.Props) {
+  const positioner = useRef<HTMLDivElement>(null);
+  return (
+    <PreviewCardPositioner value={positioner}>
+      <PreviewCardPrimitive.Root
+        data-slot="preview-card"
+        onOpenChange={(open, details) => {
+          // Once you're writing in the card, a drifting pointer doesn't close it.
+          const writing = positioner.current?.contains(document.activeElement);
+          if (!open && details.reason === "trigger-hover" && writing) details.cancel();
+          else onOpenChange?.(open, details);
+        }}
+        {...props}
+      />
+    </PreviewCardPositioner>
+  );
 }
 
 function PreviewCardTrigger({ ...props }: PreviewCardPrimitive.Trigger.Props) {
@@ -23,6 +40,7 @@ function PreviewCardContent({
   return (
     <PreviewCardPrimitive.Portal>
       <PreviewCardPrimitive.Positioner
+        ref={use(PreviewCardPositioner)}
         align={align}
         side={side}
         sideOffset={sideOffset}

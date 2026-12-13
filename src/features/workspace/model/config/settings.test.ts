@@ -20,6 +20,7 @@ describe("settings", () => {
       autoFocusArtifacts: "sessions",
       disabledProviders: ["claude"],
       hyperSessionId: "session-c",
+      primaryEntity: "sessions",
       serverName: "Studio",
       serverId: "6f1c2a4e-0b7d-4c3a-9e58-2d41f0a7b9c3",
     };

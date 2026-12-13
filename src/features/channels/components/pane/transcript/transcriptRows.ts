@@ -1,6 +1,7 @@
 import {
   channelAudienceLabel,
   isChannelSystemMessage,
+  isForUser,
   resolveChannelAudience,
   withoutLeadingMentions,
   type ChannelAgent,
@@ -39,7 +40,7 @@ export type AgentRunEntry = {
   body: string;
   /** The run's first message names its author. */
   startsRun: boolean;
-  /** Who the message wakes; absent when it's for the user. */
+  /** Who the message wakes; absent when it wakes no one. */
   addressee?: string;
   request?: ChannelRequestState;
   /** After a run's first message, a header appears only to say something new. */
@@ -176,7 +177,7 @@ function isInView(message: ChannelMessage, view: TranscriptView, context: RowCon
   return (
     message.sender.type === "user" ||
     context.bookmarks.includes(message.sequence) ||
-    isForUser(message, addresseeOf(message, context))
+    isForUser(message, context.lead)
   );
 }
 
@@ -199,23 +200,18 @@ function agentRunEntry(
     request,
     startsRun: !previous,
     showHeader: !previous || addressee !== previous.addressee || request !== undefined,
-    collapsible: !isForUser(message, addressee),
+    collapsible: !isForUser(message, lead),
   };
 }
 
-/** Who an agent's message wakes, by name; none when it's for the user. */
+/** Who an agent's message wakes, by name, or none. */
 function addresseeOf(
   { content, sender }: ChannelConversationMessage,
   { lead, members }: RowContext,
 ): string | undefined {
   const audience = resolveChannelAudience({ content, sender, lead, members });
-  // Everyone but the sender reads as "Everyone"; a message that wakes no agent is for the user.
+  // Everyone but the sender reads as "Everyone".
   return audience.length > 0 ? channelAudienceLabel(audience, members.length) : undefined;
-}
-
-/** An agent's message that wakes no agent, or asks the user something, is for the user. */
-function isForUser(message: ChannelConversationMessage, addressee: string | undefined): boolean {
-  return addressee === undefined || message.request === true;
 }
 
 /** Joins merge, as do one actor's member removals or artifact changes; others stand alone. */

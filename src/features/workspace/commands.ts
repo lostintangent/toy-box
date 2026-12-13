@@ -20,7 +20,7 @@ import { ScreenBrowserDialog } from "@screens/client/ScreenBrowserDialog";
 import { ALTERNATE_SHORTCUT, type Command } from "@/shared/commands/command";
 import { openDialog } from "@/shared/dialogs/DialogHost";
 import { SettingsDialog } from "./components/sidebar/SettingsDialog";
-import type { WorkspaceLayout } from "./model/config/layoutPrefs";
+import type { Settings as WorkspaceSettings } from "./model/config/settings";
 
 export type SessionCreationOptions = {
   addToWorkspace?: boolean;
@@ -33,7 +33,7 @@ type Toggle = { isOpen: boolean; toggle: () => void };
 export const PRIMARY_CREATE_COMMANDS = {
   sessions: "session.create",
   channels: "channel.create",
-} as const satisfies Record<WorkspaceLayout["primaryEntity"], string>;
+} as const satisfies Record<WorkspaceSettings["primaryEntity"], string>;
 
 /**
  * The workbench's commands: creating work and showing its surfaces. The route that owns their state
@@ -59,7 +59,7 @@ export function workspaceCommands({
   hasModels: boolean;
   /** A newer release is installed, so restarting would update this server. */
   restartPending: boolean;
-  primaryEntity: WorkspaceLayout["primaryEntity"];
+  primaryEntity: WorkspaceSettings["primaryEntity"];
   createSession: (options?: SessionCreationOptions) => void;
 }): Command[] {
   const createArtifact = (path: string, content = "") =>

@@ -2,7 +2,12 @@ import { channelAgent, createStoredChannel } from "@channels/server/testFixtures
 import { describe, expect, onTestFinished, setSystemTime, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ChannelConversationMessage, EditChannelTasksInput } from "@channels/model";
+import {
+  CHANNEL_INBOX_LIMIT,
+  type ChannelConversationMessage,
+  type ChannelMessage,
+  type EditChannelTasksInput,
+} from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
 import { createTestDatabase } from "@/server/database";
@@ -118,15 +123,30 @@ describe("channel attention", () => {
     for (let index = 0; index < 105; index++) await post(`Update ${index}`);
     const snapshot = await channels.getSnapshot(channel.id, 100);
     expect(snapshot?.messages).toHaveLength(100);
-    expect(snapshot?.request).toMatchObject({ content: "What should we do next?" });
     expect((await channels.listChannels()).channels[0]).toMatchObject({
       completedSequence: 1,
       requestSequence: 2,
     });
     await ask("Which follow-up should we prioritize?");
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toMatchObject({
-      content: "Which follow-up should we prioritize?",
-    });
+    const entry = await catalogOf(channels, channel.id);
+    expect(entry?.inbox.filter(({ request }) => request)).toMatchObject([
+      { content: "What should we do next?" },
+      { content: "Which follow-up should we prioritize?" },
+    ]);
+  });
+
+  test("the badge counts a waiting channel once, even when read or pinned, but not archived", async () => {
+    const { channels, channel, post, ask, complete } = await setup();
+    await post("The build is green.");
+    await complete();
+    expect(await channels.countWaitingChannels()).toBe(0);
+    await ask("Which color?");
+    const question = await ask("Which size?");
+    await channels.markUserSeen(channel.id, question.sequence);
+    await channels.editChannel({ channelId: channel.id, group: "pinned" });
+    expect(await channels.countWaitingChannels()).toBe(1);
+    await channels.editChannel({ channelId: channel.id, group: "archived" });
+    expect(await channels.countWaitingChannels()).toBe(0);
   });
 
   test("reads and replies persist attention cursors with their receipts", async () => {
@@ -141,10 +161,9 @@ describe("channel attention", () => {
     const reply = await post("Build the next batch.", { type: "user" });
     expect(reply).toMatchObject({
       acknowledgedRequest: true,
-      channel: { requestSequence: null },
+      channel: { requestSequence: null, inbox: [] },
     });
     expect(reply.channel).toEqual(await catalogOf(channels, channel.id));
-    expect((await channels.getSnapshot(channel.id, 1))?.request).toBeNull();
     expect(
       (await channels.listMessagesAfter(channel.id)).filter(
         ({ sender }) => sender.type === "system",
@@ -159,7 +178,7 @@ describe("channel attention", () => {
     expect((await channels.getChannel(channel.id))?.seenThrough).toBe(reply.message.sequence);
   });
 
-  test("the catalog carries a pending request, without reactions, until the user replies", async () => {
+  test("the catalog's inbox carries an open request, without reactions, until the user replies", async () => {
     const { channels, channel, post, ask } = await setup();
     const question = await ask("Which color?");
     await channels.setMessageReaction({
@@ -168,11 +187,36 @@ describe("channel attention", () => {
       agentId: "reviewer-session",
       reaction: "agree",
     });
-    expect((await channels.listChannels()).channels[0]?.request).toEqual(question);
-    expect((await channels.markUserSeen(channel.id, question.sequence))?.channel.request).toEqual(
+    expect((await channels.listChannels()).channels[0]?.inbox).toEqual([question]);
+    expect((await channels.markUserSeen(channel.id, question.sequence))?.channel.inbox).toEqual([
       question,
-    );
-    expect((await post("Green.", { type: "user" })).channel?.request).toBeNull();
+    ]);
+    expect((await post("Green.", { type: "user" })).channel?.inbox).toEqual([]);
+  });
+
+  test("an inbox holds open requests and unread messages for the user, but not handoffs or other member chatter", async () => {
+    const { channels, channel, post, ask } = await setup();
+    await channels.createMember(channelAgent(channel.id, "member", "Member"));
+    await post("@member please check the build.");
+    const { message: credit } = await post("The build is green, thanks to @member.");
+    await post("@lead The lint pass is done.", { type: "agent", agentId: "member" });
+    const { message: answer } = await post("@user The flaky test was a timezone bug.", {
+      type: "agent",
+      agentId: "member",
+    });
+    const question = await ask("Ship it?");
+    const inbox = async () => (await channels.listChannels()).channels[0]!.inbox;
+    expect<ChannelMessage[]>(await inbox()).toEqual([credit, answer, question]);
+    const updates: number[] = [];
+    for (let index = 0; index <= CHANNEL_INBOX_LIMIT; index++)
+      updates.push((await post(`Update ${index}`)).message.sequence);
+    // The newest updates up to the limit, and the open request stays.
+    expect((await inbox()).map(({ sequence }) => sequence)).toEqual([
+      question.sequence,
+      ...updates.slice(1),
+    ]);
+    const read = await channels.markUserSeen(channel.id, updates.at(-1)!);
+    expect(read?.channel.inbox).toEqual([question]);
   });
 
   test("only the lead can request input", async () => {

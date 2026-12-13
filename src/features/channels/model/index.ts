@@ -75,29 +75,49 @@ export type Channel = {
   updatedAt: string;
 };
 
+/** What a Channel's inbox asks of you: a reply while it holds a request, and otherwise a read while
+ *  it holds anything. Agents talking among themselves never reach it. */
+export function inboxStatus(inbox: ChannelCatalogEntry["inbox"]) {
+  if (inbox.some(({ request }) => request)) return "waiting";
+  return inbox.length > 0 ? "unread" : undefined;
+}
+
+/** What a Channel holds for you. Its inbox decides, so an entry that changes before its inbox can't
+ *  flash another status, and a finished task list ranks between a request and news. */
 export function channelStatus(
-  channel: Omit<Channel, "tasks">,
+  channel: Pick<ChannelCatalogEntry, "completedSequence" | "seenThrough" | "inbox">,
 ): "waiting" | "finished" | "unread" | null {
-  if (channel.requestSequence !== null) return "waiting";
+  const status = inboxStatus(channel.inbox);
+  if (status === "waiting") return status;
   if ((channel.completedSequence ?? 0) > channel.seenThrough) return "finished";
-  if (channel.latestSequence > channel.seenThrough) return "unread";
-  return null;
+  return status ?? null;
+}
+
+/** A suggested reply answers its request directly only when it's the one open request, since a post
+ *  settles every open request, including any the person hasn't seen. */
+export function answersRequest(messages: readonly Pick<ChannelConversationMessage, "request">[]) {
+  return messages.filter(({ request }) => request).length === 1;
 }
 
 /** What a Channel asks of you: a request stays while it's open, and completion and unread
  *  messages clear once it is. */
-export function channelAttention(channel: Omit<Channel, "tasks">, isOpen: boolean) {
+export function channelAttention(channel: Parameters<typeof channelStatus>[0], isOpen: boolean) {
   const status = channelStatus(channel);
   return status === "waiting" || (status && !isOpen) ? status : undefined;
 }
 
 /** A Channel as the catalog publishes it; its revision orders that Channel's catalog changes, and
- *  its pending request comes along, without reactions, so lists can show what it asks. */
+ *  its inbox comes along, without reactions, so lists can show what's waiting for you. */
 export type ChannelCatalogEntry = Omit<Channel, "tasks"> & {
   revision: number;
-  request: ChannelConversationMessage | null;
+  /** The lead's open requests and unread messages for the user, oldest first. It changes far less
+   *  often than the entry, so after the catalog opens an update carries it only when it changed. */
+  inbox: ChannelConversationMessage[];
   group: EntityGroup;
 };
+
+/** How many unread messages an inbox holds besides its open requests; the Channel holds the rest. */
+export const CHANNEL_INBOX_LIMIT = 5;
 
 /** The catalog as JSON, which its event stream opens with. The browser reads only its channels and
  *  members, since it shares the lead's profile and reads Session activity itself. */
@@ -112,7 +132,10 @@ export type ChannelCatalog = {
 declare module "@workspace/model/events" {
   interface WorkspaceEvents {
     channels:
-      | { type: "channel.upserted"; channel: ChannelCatalogEntry }
+      | {
+          type: "channel.upserted";
+          channel: Omit<ChannelCatalogEntry, "inbox"> & Partial<Pick<ChannelCatalogEntry, "inbox">>;
+        }
       | { type: "channel.deleted"; channelId: string }
       | { type: "channel.member.upserted"; member: ChannelCatalog["members"][number] }
       | { type: "channel.member.deleted"; channelId: string; agentId: string };
@@ -454,8 +477,6 @@ export type ChannelState = {
   lead: ChannelLead;
   members: ChannelMember[];
   messages: ChannelMessage[];
-  /** The newest unanswered public request, including one outside the message window. */
-  request: ChannelConversationMessage | null;
   /** The sequences of messages the user bookmarked, in order; private to the user. */
   bookmarks: number[];
   /** Oldest first. */

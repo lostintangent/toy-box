@@ -30,12 +30,15 @@ export function useTranscriptViewport({
   unreadAfter,
   oldestSequence,
   loadPrevious,
+  messageToShow,
 }: {
   rows: readonly TranscriptRow[];
   /** Arrival read position; null means read, undefined awaits the connection's initial state. */
   unreadAfter: number | null | undefined;
   oldestSequence: number | undefined;
   loadPrevious: (throughSequence?: number) => Promise<void>;
+  /** A message the pane was asked to show, which it shows once, on landing or later. */
+  messageToShow?: { sequence: number };
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const getRowKey = useCallback((index: number) => rows[index]!.key, [rows]);
@@ -65,7 +68,8 @@ export function useTranscriptViewport({
       messageTarget(virtualizer.scrollElement, sequence),
     ),
   );
-  const jumpedToUnreadRef = useRef(false);
+  const landedRef = useRef(false);
+  const shownRef = useRef<object>(undefined);
   const [isReady, setIsReady] = useState(rows.length === 0);
   const rowCount = rows.length;
   const virtualItems = virtualizer.getVirtualItems();
@@ -93,12 +97,29 @@ export function useTranscriptViewport({
     scrollElement.scrollTop = scrollElement.scrollHeight;
   }, [isReady, rowCount, virtualItems, virtualizer]);
 
-  // With unread messages, landing finishes where they begin, once, before it paints.
+  // Landing finishes once, before it paints, where unread messages begin. A message asked for, then
+  // or later, is shown instead.
   useLayoutEffect(() => {
-    if (!isReady || unreadAfter === undefined || jumpedToUnreadRef.current) return;
-    jumpedToUnreadRef.current = true;
-    if (firstUnreadIndex >= 0) virtualizer.scrollToIndex(firstUnreadIndex, { align: "start" });
-  }, [firstUnreadIndex, isReady, unreadAfter, virtualizer]);
+    if (!isReady || unreadAfter === undefined) return;
+    const landing = !landedRef.current;
+    landedRef.current = true;
+    if (messageToShow && messageToShow !== shownRef.current) {
+      shownRef.current = messageToShow;
+      const behavior = landing ? "instant" : preferredScrollBehavior();
+      jump.show(messageToShow.sequence, rows, loadPrevious, behavior);
+    } else if (landing && firstUnreadIndex >= 0) {
+      virtualizer.scrollToIndex(firstUnreadIndex, { align: "start" });
+    }
+  }, [
+    firstUnreadIndex,
+    isReady,
+    unreadAfter,
+    virtualizer,
+    jump,
+    rows,
+    loadPrevious,
+    messageToShow,
+  ]);
 
   // The reader's own post always forms a new row.
   useLayoutEffect(() => {

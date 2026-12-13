@@ -9,8 +9,11 @@ export function reduceChannelCatalog(
 ): Pick<ChannelCatalog, "channels" | "members"> {
   switch (event.type) {
     case "channel.upserted": {
+      // An upsert carries the inbox only when it changed, so otherwise the entry keeps its own.
+      const inbox =
+        event.channel.inbox ?? list.channels.find(({ id }) => id === event.channel.id)?.inbox ?? [];
       const channels = list.channels.filter(({ id }) => id !== event.channel.id);
-      channels.push(event.channel);
+      channels.push({ ...event.channel, inbox });
       return {
         ...list,
         channels: channels.sort(

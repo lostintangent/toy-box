@@ -1,6 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from "bun:test";
 import { homedir } from "node:os";
-import type { ChannelMessage, ChannelSubscriptionEvent } from "@channels/model";
+import type { ChannelSubscriptionEvent } from "@channels/model";
 import { broadcast } from "@workspace/server/events";
 import { deleteSessionActivity, setSessionActivity } from "@sessions/server/state/activity";
 import * as database from "@/server/database";
@@ -87,11 +87,8 @@ test("snapshots expose public Channel facts without private worker metadata", as
     ({ content }) => typeof content === "object" && content.type === "artifact_shared",
   );
   expect(share).toMatchObject({ content: { artifact } });
-  expect<ChannelMessage | null | undefined>(snapshot?.request).toEqual(
-    snapshot?.messages.find(({ id }) => id === "images"),
-  );
   const folder = `/api/serve/machine${homedir()}/.toy-box/channels/${channel.id}/attachments/images`;
-  expect(snapshot?.request).toMatchObject({
+  expect(snapshot?.messages.find(({ id }) => id === "images")).toMatchObject({
     attachments: [
       { name: "a #1.png", url: `${folder}/a%20%231.png`, mimeType: "image/png" },
       { name: "flow.mov", url: `${folder}/flow.mov`, mimeType: "video/quicktime" },
@@ -119,7 +116,7 @@ test("a reply committed after the durable read cannot advance the snapshot beyon
   const before = (await channels.getChannel(channel.id))!;
   const transaction = database.inStateTransaction;
   // Commit the reply immediately after the first read transaction, before its caller resumes.
-  // Separately reading metadata or the request afterward would produce a torn public snapshot.
+  // Separately reading metadata afterward would produce a torn public snapshot.
   const reads = spyOn(database, "inStateTransaction").mockImplementationOnce(
     async (db, operation) => {
       const result = await transaction(db, operation);
@@ -138,7 +135,7 @@ test("a reply committed after the durable read cannot advance the snapshot beyon
   expect(snapshot.channel.latestSequence).toBe(before.latestSequence);
   expect(snapshot.messages.at(-1)?.sequence).toBe(snapshot.channel.latestSequence);
   expect(snapshot.channel.requestSequence).toBe(1);
-  expect(snapshot.request?.id).toBe(request.message.id);
+  expect(snapshot.messages.at(-1)?.id).toBe(request.message.id);
   expect(snapshot.messages.some(({ id }) => id === "interleaved-reply")).toBe(false);
   expect(await channels.getChannel(channel.id)).toMatchObject({
     latestSequence: before.latestSequence + 1,
@@ -168,9 +165,9 @@ test("cached reconnects replay then resume; an expired cursor replaces history",
   expect(reads).not.toHaveBeenCalled();
   current.stop();
   releaseChannelEvents(channel.id);
-  // The snapshot carries the revision and request at its top level, so its Channel is the bare
-  // metadata, without the catalog's group.
-  const { revision: _revision, request: _request, group: _group, ...metadata } = changed.channel!;
+  // The snapshot carries the revision at its top level, so its Channel is the bare metadata,
+  // without the catalog's inbox and group.
+  const { revision: _revision, inbox: _inbox, group: _group, ...metadata } = changed.channel!;
   const expired = subscribe(channel.id, 0);
   expect(await expired.next()).toMatchObject({
     type: "snapshot",

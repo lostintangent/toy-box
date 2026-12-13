@@ -15,16 +15,19 @@ const { machineFile, workspaceFileId } = await import(
 );
 const { readSession } = await import(join(tree, "src/features/sessions/server/state/sessions.ts"));
 
-// The server writes without a busy timeout, so a write beside the lead's start would fail it.
-// Recording the lead's provider is the start's last write.
-for (let attempt = 0; !(await readSession(channelId))?.provider; attempt++) {
-  if (attempt === 1_200) throw new Error("The lead didn't start within two minutes");
-  await Bun.sleep(100);
-}
-
 const db: Bun.SQL = await getStateDatabase();
 await db`PRAGMA busy_timeout = 5000`;
 const channels = new ChannelDatabase(db);
+
+// The server writes without a busy timeout, so a write beside the lead's or a member's start would
+// fail it. Recording a session's provider is its start's last write.
+const members: { id: string }[] = await channels.listMembers(channelId);
+for (const id of [channelId, ...members.map((member) => member.id)]) {
+  for (let attempt = 0; !(await readSession(id))?.provider; attempt++) {
+    if (attempt === 1_200) throw new Error(`Session ${id} didn't start within two minutes`);
+    await Bun.sleep(100);
+  }
+}
 const shared: Record<string, string> = {};
 for (const [key, { path, title }] of Object.entries(artifacts)) {
   const file = machineFile(join(work, path));
@@ -40,19 +43,19 @@ for (const [key, { path, title }] of Object.entries(artifacts)) {
 // transcript doesn't hold it. The tasks come after, so a lead whose first read holds them all read
 // with its cursor already here.
 let [seen, last] = [0, 0];
-for (const { from, content } of history) {
+for (const { from, ...message } of history) {
   const sender =
     from === "user" ? { type: "user" as const } : { type: "agent" as const, agentId: channelId };
   seen = last;
   ({ sequence: last } = (
-    await channels.appendMessage({ id: crypto.randomUUID(), channelId, sender, content })
+    await channels.appendMessage({ id: crypto.randomUUID(), channelId, sender, ...message })
   ).message);
 }
 if (seen) await channels.markAgentSeen(channelId, seen);
-const task = ({ artifact, children, ...seed }: SeedTask): object => ({
+const task = ({ artifact, children, owner, ...seed }: SeedTask): object => ({
   ...seed,
   ...(artifact && { artifactId: shared[artifact] }),
-  ...(seed.status !== "pending" && { owner: channelId }),
+  ...(owner ? { owner: "@user" } : seed.status !== "pending" && { owner: channelId }),
   ...(children && { children: children.map(task) }),
 });
 await channels.editTasks(channelId, {

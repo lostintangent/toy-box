@@ -85,7 +85,7 @@ function WorkerItem({
   }
 
   return (
-    <SessionPreview sessionId={worker.sessionId} disabled={!running}>
+    <SessionPreview sessionId={worker.sessionId} mode="passive" disabled={!running}>
       <div
         role="listitem"
         className="flex items-center gap-2 rounded-sm px-2 py-1 text-xs hover:bg-accent/50 hover:text-accent-foreground"

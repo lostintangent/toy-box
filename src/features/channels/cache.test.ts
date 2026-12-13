@@ -19,7 +19,7 @@ const channel: ChannelCatalogEntry = {
   requestSequence: null,
   updatedAt: "2026-09-05T12:00:00.000Z",
   revision: 101,
-  request: null,
+  inbox: [],
   group: null,
 };
 
@@ -34,7 +34,6 @@ const older = { ...message, id: "older", sequence: 100 };
 const snapshot: ChannelQueryData = {
   arrival: { id: 1, unreadAfter: 0 },
   channel: { ...channel, tasks: [], latestSequence: message.sequence },
-  request: null,
   bookmarks: [],
   revision: 101,
   lead: channelLead(channel.id),
@@ -65,6 +64,20 @@ test("catalog membership follows workspace events without touching detail state"
   expect(client.getQueryData(key)).toEqual({ channels: [channel], members: [] });
   expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   expect(client.getQueryData<ChannelQueryData>(detailKey)).toEqual(snapshot);
+});
+
+test("an upsert keeps a channel's inbox unless it carries a new one", () => {
+  const client = createQueryClient();
+  const key = channelQueries.list.queryKey;
+  const question = { ...message, sender: { type: "agent" as const, agentId: channel.id } };
+  client.setQueryData(key, { channels: [{ ...channel, inbox: [question] }], members: [] });
+  const { inbox: _inbox, ...entry } = channel;
+  cache.applyEvent(client, { type: "channel.upserted", channel: { ...entry, name: "Renamed" } });
+  expect(client.getQueryData(key)?.channels).toEqual([
+    { ...channel, name: "Renamed", inbox: [question] },
+  ]);
+  cache.applyEvent(client, { type: "channel.upserted", channel: { ...entry, inbox: [] } });
+  expect(client.getQueryData(key)?.channels[0]?.inbox).toEqual([]);
 });
 
 test("concurrent history reads preserve a reaction posted while the older page was loading", async () => {

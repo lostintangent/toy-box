@@ -1,3 +1,5 @@
+import { paintStar } from "./star";
+
 /** Toy bots and the ink around them, in CSS pixels from the center of the canvas. */
 export type Point = { x: number; y: number };
 export type Ink = { color: string; home: Point; drift: Point };
@@ -154,14 +156,7 @@ export function createToyBots({
       if (edge <= 0) continue;
       ctx.globalAlpha = alpha * Math.min(1, edge / 12);
       ctx.fillStyle = ink.color;
-      ctx.beginPath();
-      const r = radius * (0.65 + 0.5 * alpha);
-      ctx.moveTo(x, y - r);
-      ctx.quadraticCurveTo(x + r * 0.15, y - r * 0.15, x + r, y);
-      ctx.quadraticCurveTo(x + r * 0.15, y + r * 0.15, x, y + r);
-      ctx.quadraticCurveTo(x - r * 0.15, y + r * 0.15, x - r, y);
-      ctx.quadraticCurveTo(x - r * 0.15, y - r * 0.15, x, y - r);
-      ctx.fill();
+      paintStar(ctx, x, y, radius * (0.65 + 0.5 * alpha));
     }
     ctx.globalAlpha = 1;
     for (const bot of bots) paintBot(ctx, bot, palette, bulb?.light ?? 0);

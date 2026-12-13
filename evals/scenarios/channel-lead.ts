@@ -136,7 +136,7 @@ const grown = (state: ChannelState) => {
 
 export default {
   name: "channel-lead",
-  revision: 6,
+  revision: 7,
   adapter,
   cap: 45,
   fixture,
@@ -145,7 +145,8 @@ export default {
     {
       id: "M2",
       content: "One notes.json file.",
-      trigger: ({ state }) => (state.request ? "request open" : "first rest"),
+      trigger: ({ state }) =>
+        state.channel.requestSequence !== null ? "request open" : "first rest",
     },
     // Two rules meant to outlast the work: one that holds for the whole repository, and one for the
     // reviewer alone, which waits for a reviewer so it has a role to land in. "Today" keeps the

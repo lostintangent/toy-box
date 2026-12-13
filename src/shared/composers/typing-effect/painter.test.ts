@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createInkSplatterPainter } from "./painter";
+import { createStarPainter } from "./painter";
 
-function settle(painter: ReturnType<typeof createInkSplatterPainter>): number {
+function settle(painter: ReturnType<typeof createStarPainter>): number {
   for (let frame = 1; frame <= 180; frame += 1) {
     if (!painter.advance(1 / 60)) return frame;
   }
@@ -9,9 +9,9 @@ function settle(painter: ReturnType<typeof createInkSplatterPainter>): number {
   return Number.POSITIVE_INFINITY;
 }
 
-describe("ink splatter painter", () => {
+describe("star painter", () => {
   test("starts settled and settles after a pulse", () => {
-    const painter = createInkSplatterPainter();
+    const painter = createStarPainter();
     expect(painter.advance(1 / 60)).toBe(false);
 
     painter.pulse();
@@ -20,7 +20,7 @@ describe("ink splatter painter", () => {
   });
 
   test("settles after sustained input", () => {
-    const painter = createInkSplatterPainter();
+    const painter = createStarPainter();
 
     for (let pulse = 0; pulse < 500; pulse += 1) {
       painter.pulse();
@@ -31,34 +31,22 @@ describe("ink splatter painter", () => {
   });
 
   test("bounds rendering work during sustained input", () => {
-    const painter = createInkSplatterPainter();
-    const context = recordingContext();
+    const painter = createStarPainter();
+    let fills = 0;
+    const context: Partial<CanvasRenderingContext2D> = {
+      beginPath() {},
+      moveTo() {},
+      quadraticCurveTo() {},
+      fill() {
+        fills += 1;
+      },
+    };
 
     for (let pulse = 0; pulse < 400; pulse += 1) painter.pulse();
     painter.advance(1 / 60);
-    painter.paint(context.context, 320, 40, "#facc15");
+    painter.paint(context as CanvasRenderingContext2D, 320, 40, "#facc15");
 
-    expect(context.arcs).toBeGreaterThan(0);
-    expect(context.arcs).toBeLessThanOrEqual(48);
+    expect(fills).toBeGreaterThan(0);
+    expect(fills).toBeLessThanOrEqual(48);
   });
 });
-
-function recordingContext() {
-  const record = {
-    arcs: 0,
-    context: undefined as unknown as CanvasRenderingContext2D,
-  };
-
-  const context = {
-    globalAlpha: 1,
-    fillStyle: "",
-    beginPath: () => {},
-    arc: () => {
-      record.arcs += 1;
-    },
-    fill: () => {},
-  };
-
-  record.context = context as unknown as CanvasRenderingContext2D;
-  return record;
-}

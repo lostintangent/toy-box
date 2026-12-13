@@ -12,6 +12,8 @@ export const settingsSchema = z.object({
   autoFocusArtifacts: z.enum(["always", "sessions", "automations", "never"]),
   disabledProviders: z.array(z.string()),
   hyperSessionId: z.string().nullable(),
+  /** The entity whose list fills the sidebar and its header's filter, count, and create action. */
+  primaryEntity: z.enum(["sessions", "channels"]),
   /** This server's name for its clients and peers. Empty means the computer's name. */
   serverName: z.string().trim().max(64),
   /** This server's identity, made when it first starts and never written again. */
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoFocusArtifacts: "automations",
   disabledProviders: ["claude"],
   hyperSessionId: null,
+  primaryEntity: "channels",
   serverName: "",
   serverId: "",
 };

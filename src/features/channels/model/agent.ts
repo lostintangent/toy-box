@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { modelConfigurationSchema } from "@providers/model";
 import { hasChanges } from "./changes";
-import type { ChannelAgent } from ".";
+import type { ChannelAgent, ChannelConversationMessage } from ".";
 
 const durableIdSchema = z.string().trim().min(1).max(255);
 export const agentNameSchema = z.string().trim().min(1).max(80);
@@ -187,6 +187,18 @@ export function withoutLeadingMentions(
     body = body.slice(match[0].length);
   }
   return body || content;
+}
+
+/** An agent's message is for the user when it mentions `@user`, the user's reserved handle. A
+ *  lead's is also for the user unless it opens with a mention, which hands work to agents, and its
+ *  requests always are. */
+export function isForUser(message: ChannelConversationMessage, lead: Pick<ChannelAgent, "id">) {
+  if (message.sender.type !== "agent") return false;
+  if (extractAgentMentionHandles(message.content).handles.has("user")) return true;
+  return (
+    message.sender.agentId === lead.id &&
+    (message.request === true || !LEADING_MENTION.test(message.content))
+  );
 }
 
 export function splitAgentMentionText(content: string): AgentMentionTextSegment[] {

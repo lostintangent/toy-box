@@ -1,13 +1,17 @@
 import { useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import * as m from "motion/react-m";
 import { Hash, MoreHorizontal, PanelRight, PanelRightClose, PanelRightDashed } from "lucide-react";
 import { channelCommands } from "@channels/commands";
 import { ChannelAvatar } from "@channels/components/ChannelAvatar";
-import type { Channel, ChannelArtifact, ChannelRoutine } from "@channels/model";
+import type {
+  Channel,
+  ChannelArtifact,
+  ChannelCatalogEntry,
+  ChannelRoutine,
+} from "@channels/model";
 import { channelMutations } from "@channels/mutations";
-import { channelQueries } from "@channels/queries";
 import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import { CommandMenuItems } from "@/shared/commands/CommandMenuItem";
 import { PaneActions, type PaneVariant } from "@/shared/panes/PaneSlots";
@@ -25,12 +29,15 @@ type OverviewPresentation = "closed" | "sheet" | "docked";
 /** The Channel's current purpose, progress, shared work, and roster. */
 export function ChannelOverview({
   channel,
+  entry,
   artifacts,
   routines,
   variant,
   actions,
 }: {
   channel: Channel;
+  /** Commands act on the catalog entry, which alone knows the Channel's group. */
+  entry: ChannelCatalogEntry | undefined;
   artifacts: ChannelArtifact[];
   routines: ChannelRoutine[];
   variant: PaneVariant;
@@ -69,11 +76,6 @@ export function ChannelOverview({
     setIsSheetOpen(false);
   }
 
-  // Its commands act on the catalog entry, which alone knows its group.
-  const { data: entry } = useQuery({
-    ...channelQueries.list,
-    select: ({ channels }) => channels.find(({ id }) => id === channel.id),
-  });
   const { mutate: setGroup } = useMutation(channelMutations.setGroup());
   // The Channel's commands open dialogs, which a sheet left open would sit over.
   const commands = (

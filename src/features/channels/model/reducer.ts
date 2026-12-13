@@ -25,7 +25,6 @@ export function reduceChannelState(
     state.bookmarks = event.bookmarks;
   } else if (event.type === "reaction") {
     state.messages = state.messages.map((message) => reduceChannelReaction(message, event));
-    if (state.request) state.request = reduceChannelReaction(state.request, event);
   } else if (event.type === "message") {
     const { message } = event;
     state.messages = upsertMessage(state.messages, message);
@@ -47,12 +46,6 @@ export function reduceChannelState(
         break;
       }
     }
-  }
-  if (state.channel.requestSequence !== previous.channel.requestSequence) {
-    state.request =
-      event.type === "message" && !isChannelSystemMessage(event.message) && event.message.request
-        ? event.message
-        : null;
   }
   return state;
 }
@@ -159,11 +152,10 @@ function reduceChannelRoster<Roster extends Pick<ChannelState, "lead" | "members
   return roster;
 }
 
-/** Updates a loaded message or the separately retained pending request with the same reaction. */
-function reduceChannelReaction<Message extends ChannelMessage>(
-  message: Message,
+function reduceChannelReaction(
+  message: ChannelMessage,
   event: Extract<ChannelEvent, { type: "reaction" }>,
-): Message {
+): ChannelMessage {
   if (message.sequence !== event.sequence || isChannelSystemMessage(message)) return message;
   const reactions = [
     ...(message.reactions ?? []).filter(({ agentId }) => agentId !== event.agentId),

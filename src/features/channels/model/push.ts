@@ -1,10 +1,11 @@
 import {
   agentHandleFromName,
-  channelStatus,
+  answersRequest,
   isChannelSystemMessage,
   type Channel,
   type ChannelAgent,
   type ChannelCatalogEntry,
+  type ChannelConversationMessage,
   type ChannelMessage,
   type ChannelState,
 } from ".";
@@ -44,11 +45,14 @@ export function channelActivityState(
   };
 }
 
+/** A request's replies ride its alert only when it's the one open request, so a Lock Screen tap
+ *  can't settle an older request the person never saw. They can still type a reply. */
 export function channelNotification(
   kind: ChannelNotificationKind,
   channel: Channel,
   message: ChannelMessage,
   agents: readonly ChannelAgent[],
+  inbox: readonly Pick<ChannelConversationMessage, "request">[],
 ): NotificationEvent {
   let body: string;
   if (kind === "completion") body = notificationCompletionBody(channel.tasks);
@@ -72,18 +76,11 @@ export function channelNotification(
       channelID: channel.id,
       sequence: message.sequence,
       ...(kind === "request" && requester ? { handle: agentHandleFromName(requester.name) } : {}),
-      ...(kind === "request" && message.replies ? { replies: message.replies } : {}),
+      ...(kind === "request" && message.replies && answersRequest(inbox)
+        ? { replies: message.replies }
+        : {}),
     },
   };
-}
-
-/** Archiving a Channel takes it out of the user's way, so its requests neither count nor notify. */
-export function channelBadgeCount(
-  channels: readonly (Omit<Channel, "tasks"> & Pick<ChannelCatalogEntry, "group">)[],
-): number {
-  return channels.filter(
-    (channel) => channel.group !== "archived" && channelStatus(channel) === "waiting",
-  ).length;
 }
 
 export function channelActivityContent(
