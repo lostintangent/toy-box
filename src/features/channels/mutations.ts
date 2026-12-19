@@ -9,7 +9,11 @@ import type {
   PostChannelMessageInput,
   UpdateChannelMemberInput,
 } from "@channels/model";
-import { channelQueries, type ChannelQueryData } from "@channels/queries";
+import {
+  channelQueries,
+  type ChannelQueryData,
+  type ChannelThreadQueryData,
+} from "@channels/queries";
 import { applyWorkspaceEvent, optimisticMutation } from "@workspace/sync";
 import type { EntityGroup } from "@/shared/entityGroup";
 import {
@@ -20,6 +24,7 @@ import {
   deleteChannelRoutine,
   editChannel,
   markChannelRead,
+  markChannelThreadRead,
   postChannelMessage,
   removeChannelArtifact,
   removeChannelMember,
@@ -85,6 +90,30 @@ export const channelMutations = {
       mutationFn: (input: { channelId: string; sequence: number }) =>
         markChannelRead({ data: input }),
     }),
+  markThreadRead: () =>
+    mutationOptions({
+      mutationFn: ({
+        channelId,
+        rootSequence,
+        sequence,
+      }: {
+        channelId: string;
+        rootSequence: number;
+        sequence: number;
+      }) => markChannelThreadRead({ data: { channelId, rootSequence, sequence } }),
+      onSuccess: ({ seenThrough }, { channelId, rootSequence }, _result, { client }) =>
+        client.setQueryData<ChannelThreadQueryData>(
+          channelQueries.thread(channelId, rootSequence).queryKey,
+          (thread) =>
+            thread && {
+              ...thread,
+              thread: {
+                ...thread.thread,
+                seenThrough: Math.max(thread.thread.seenThrough, seenThrough),
+              },
+            },
+        ),
+    }),
   bookmark: () =>
     mutationOptions({
       mutationFn: (input: BookmarkChannelMessageInput) => bookmarkChannelMessage({ data: input }),
@@ -94,15 +123,21 @@ export const channelMutations = {
       mutationFn: (input: PostChannelMessageInput) => postChannelMessage({ data: input }),
       // A pending post follows the transcript until its echo replaces it by ID. A failure
       // removes only this copy, never the echo.
-      onMutate: ({ channelId, id, content, attachments }, { client }) => {
+      onMutate: (
+        { channelId, id, content, attachments, threadRootSequence, alsoPostToChannel },
+        { client },
+      ) => {
+        if (threadRootSequence !== undefined && !alsoPostToChannel) return;
         const { queryKey } = channelQueries.detail(channelId);
         const state = client.getQueryData<ChannelQueryData | null>(queryKey);
         if (!state) return;
         const pending: ChannelConversationMessage = {
           id,
-          sequence: (state.messages.at(-1)?.sequence ?? 0) + 1,
+          sequence:
+            Math.max(state.channel.latestSequence, state.messages.at(-1)?.sequence ?? 0) + 1,
           sender: { type: "user" },
           content,
+          ...(threadRootSequence !== undefined ? { threadRootSequence, alsoPostToChannel } : {}),
           ...(attachments
             ? {
                 attachments: attachments.map(({ mimeType, base64 }, index) => ({

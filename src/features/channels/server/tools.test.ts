@@ -41,6 +41,58 @@ test("suggested replies parse only with a lead request", () => {
   expect(parameters?.safeParse({ content: "Ship it?", replies }).success).toBe(false);
 });
 
+test("Channel message tools accept thread replies and require a root to cross-post", () => {
+  for (const tools of [channelLeadTools, channelMemberTools, channelTools]) {
+    const post = tools.find(({ name }) =>
+      ["send_channel_message", "post_channel_message"].includes(name),
+    );
+    const channelId = post?.name === "post_channel_message" ? { channelId: "channel" } : {};
+    expect(
+      post?.parameters?.safeParse({
+        ...channelId,
+        content: "Reply",
+        threadRootSequence: 4,
+      }).success,
+    ).toBe(true);
+    expect(
+      post?.parameters?.safeParse({
+        ...channelId,
+        content: "Reply",
+        threadRootSequence: 4,
+        alsoPostToChannel: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      post?.parameters?.safeParse({
+        ...channelId,
+        content: "Reply",
+        alsoPostToChannel: true,
+      }).success,
+    ).toBe(false);
+    expect(tools.some(({ name }) => name === "read_channel_thread")).toBe(true);
+  }
+});
+
+test("the lead cannot make a thread-only request", () => {
+  const sendLead = channelLeadTools.find(({ name }) => name === "send_channel_message");
+
+  expect(
+    sendLead?.parameters?.safeParse({
+      content: "Should we ship this?",
+      request: true,
+      threadRootSequence: 4,
+    }).success,
+  ).toBe(false);
+  expect(
+    sendLead?.parameters?.safeParse({
+      content: "Should we ship this?",
+      request: true,
+      threadRootSequence: 4,
+      alsoPostToChannel: true,
+    }).success,
+  ).toBe(true);
+});
+
 test.each(["lead", "member"] as const)(
   "%s agents can finish idle, waiting, or waiting with a bounded follow-up, ending the turn",
   (role) => {

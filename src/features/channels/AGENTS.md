@@ -52,6 +52,7 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
 │  ├─ Lead     intrinsic and fixed; its Worker and Session ID is the Channel ID
 │  └─ Members  created on demand; editable and removable
 ├─ Transcript  sequenced user, agent, and system messages, plus agent reactions
+├─ Threads     replies attached to top-level messages, with a separate user read position
 ├─ Artifacts   shared workspace files
 └─ Routines    scheduled prompts that privately wake the lead
 ```
@@ -64,6 +65,11 @@ Channel        name, avatar, purpose, directory, lead model, tasks, preview, use
 - **Authored history outlives its author.** A message keeps only its sender's stable agent ID, so
   removing a member keeps its messages and presents them under one deleted identity. Posting copies
   each attachment into a file the Channel owns, so it outlives its source.
+- **Threads keep their own read position.** A reply is stored once with its root sequence.
+  Thread-only replies stay out of the main transcript and inbox, and do not clear Channel unread
+  state or answer its requests. A cross-post appears in the transcript once and still links back
+  to its thread. The user's seen-through sequence is tracked per thread, separately from the
+  Channel cursor.
 - **Bookmarks are private to the user.** They live on the Channel row but stay off `Channel`, so the
   catalog, sidebar, push, and agent tools never see them.
 - **A group files the Channel in the user's lists.** Pinned or archived, its `group` lives on the row
@@ -173,6 +179,14 @@ syntax, and each match shows the next message as `next` when someone else wrote 
 that settles a question rarely repeats its words. A window returns one message and up to five on
 each side in `read_channel`'s shape. Search misses what only system notices or the task list hold.
 
+Full-context `read_channel` results include thread summaries with root sequences. Compact reads omit
+them; messages retain `threadRootSequence` so an agent can keep a reply in its originating thread.
+`read_channel_thread` reads one root and its replies without changing the user's thread cursor.
+`send_channel_message` accepts `threadRootSequence` for a reply and `alsoPostToChannel` when that
+reply should also appear in the main transcript. A request in a thread must be cross-posted.
+Agents default to threads for replies to specific messages, use the main transcript for
+standalone updates, and cross-post a reply when it needs Channel-wide attention.
+
 Presence (working, waiting, error, or idle) is derived, never streamed: `channelAgentPresence`
 combines an agent's stored status with whether its Session is running. Tools and push read server
 Session activity, the browser reads its own, and native clients read the catalog's `working`. A
@@ -208,6 +222,8 @@ Each `routes/v1/` file answers with the same operation as browser RPC.
 | `GET …/messages?before=<sequence>`                 | up to 100 older messages with the revision they were read at           |
 | `POST …/messages`                                  | posts a user message (201), idempotent by its client `id`              |
 | `POST …/read`                                      | advances the user's read position and returns `seenThrough`            |
+| `GET …/threads/:rootSequence`                      | one root and its ordered replies, without advancing read state         |
+| `POST …/threads/:rootSequence/read`                | advances that thread's user read position                              |
 | `PUT`, `DELETE …/bookmarks/:sequence`              | bookmarks or unbookmarks a message (204)                               |
 | `POST …/members`                                   | creates a member and starts its onboarding (201)                       |
 | `PATCH`, `DELETE …/members/:agentId`               | edits a member's name, role, or model, or removes it (204)             |
@@ -225,8 +241,10 @@ running, since native clients can't read Session activity. The catalog stream op
 `snapshot` equal to the JSON body, then forwards `channel.*` events in commit order and `working`
 only when it changes. It has no cursor, so a reconnect replaces the client's catalog.
 
-The detail stream sends a `snapshot` with the latest 100 messages. With `after` (including zero),
-it replays from that revision and sends `resumed`, or sends a replacement snapshot when the log no
+The detail stream sends a `snapshot` with the latest 100 transcript messages and every thread
+summary. Thread-only replies and reads use additive `thread_message` and `thread_read` events; a
+cross-post remains a `message` event with its thread summary. With `after` (including zero), it
+replays from that revision and sends `resumed`, or sends a replacement snapshot when the log no
 longer reaches it, and clients discard older loaded history. Deletion sends `deleted` and closes,
 including when the Channel is already gone. Reading the stream never acknowledges the Channel.
 

@@ -3,6 +3,8 @@ import type { ChannelConversationMessage, ChannelMessage } from "@channels/model
 import {
   messageRowIndex,
   transcriptDayLabel,
+  channelUserPostedThrough,
+  threadRows,
   transcriptRows,
   type AgentRunEntry,
   type TranscriptRow,
@@ -228,6 +230,67 @@ describe("agent run entries", () => {
       row.type === "agent" ? row.entries.map(({ request }) => request) : [],
     );
     expect(requests).toEqual(["acknowledged", "pending"]);
+  });
+});
+
+describe("thread rows", () => {
+  const reply = (sequence: number, agentId = "lead") => ({
+    ...agentPost(sequence, agentId),
+    threadRootSequence: 1,
+  });
+
+  test("the root stands apart, so a reply from its author starts a run of its own", () => {
+    const rows = threadRows(agentPost(1, "lead"), [reply(2), reply(3)], { lead, members });
+    expect(rowIds(rows)).toEqual([["1"], ["2", "3"]]);
+  });
+
+  test("the New rule precedes the first reply past the thread's read position", () => {
+    const root = agentPost(1, "lead");
+    const replies = [reply(2), reply(3, "engine")];
+    const unreadAt = (unreadAfter: number) =>
+      threadRows(root, replies, { lead, members, unreadAfter }).map(
+        (row) => row.divider?.unread ?? false,
+      );
+    // A thread's read position starts at its root, so every reply is new.
+    expect(unreadAt(1)).toEqual([false, true, false]);
+    expect(unreadAt(2)).toEqual([false, false, true]);
+    expect(unreadAt(3)).toEqual([false, false, false]);
+  });
+
+  test("a cross-posted request pends in both views until the user posts to the channel", () => {
+    const root = agentPost(1, "lead");
+    const asked = { ...reply(2), alsoPostToChannel: true as const, request: true as const };
+    const threadOnly = { ...userPost(3), threadRootSequence: 1 } as ChannelConversationMessage;
+    const requests = (rows: TranscriptRow[]) =>
+      rows.flatMap((row) =>
+        row.type === "agent" ? row.entries.map(({ request }) => request) : [],
+      );
+    const views = (transcript: ChannelMessage[]) => {
+      const userPostedThrough = channelUserPostedThrough(transcript);
+      return [
+        requests(transcriptRows(transcript, { lead, members })),
+        requests(threadRows(root, [asked, threadOnly], { lead, members, userPostedThrough })),
+      ];
+    };
+    // A thread-only reply doesn't answer it, here or in the thread.
+    expect(views([root, asked])).toEqual([
+      [undefined, "pending"],
+      [undefined, "pending"],
+    ]);
+    expect(views([root, asked, userPost(4)])).toEqual([
+      [undefined, "acknowledged"],
+      [undefined, "acknowledged"],
+    ]);
+  });
+
+  test("the first reply begins a day only when the root was sent on an earlier one", () => {
+    const root = agentPost(1, "lead", at(25, 22, 0));
+    const sameDay = { ...reply(2), timestamp: at(25, 23, 0) };
+    const nextDay = { ...reply(2), timestamp: at(26, 8, 0) };
+    expect(threadRows(root, [sameDay], { lead, members })[1]!.divider).toBeUndefined();
+    expect(threadRows(root, [nextDay], { lead, members })[1]!.divider?.day).toEqual(
+      new Date(at(26, 8, 0)),
+    );
   });
 });
 

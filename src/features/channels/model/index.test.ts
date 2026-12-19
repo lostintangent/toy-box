@@ -15,6 +15,7 @@ import {
   editChannelInputSchema,
   isForUser,
   markChannelReadInputSchema,
+  markChannelThreadReadInputSchema,
   postChannelMessageInputSchema,
   CHANNEL_ATTACHMENTS,
   resolveChannelAudience,
@@ -316,13 +317,29 @@ test("working directories must be absolute on create and update", () => {
   expect(createWith("/Users/me/project")).toBe(true);
 });
 
-test("user messages require content or attachments and exclude agent-controlled fields", () => {
+test("user messages require content or attachments and validate thread routing", () => {
   const message = { id: "message", channelId: "channel", content: "Hello" };
   const upload = (mimeType: string, bytes = 3) => ({
     mimeType,
     base64: Buffer.alloc(bytes).toString("base64"),
   });
   expect(postChannelMessageInputSchema.safeParse(message).success).toBe(true);
+  expect(
+    postChannelMessageInputSchema.safeParse({ ...message, threadRootSequence: 4 }).success,
+  ).toBe(true);
+  expect(
+    postChannelMessageInputSchema.safeParse({
+      ...message,
+      threadRootSequence: 4,
+      alsoPostToChannel: true,
+    }).success,
+  ).toBe(true);
+  expect(
+    postChannelMessageInputSchema.safeParse({ ...message, alsoPostToChannel: true }).success,
+  ).toBe(false);
+  expect(
+    postChannelMessageInputSchema.safeParse({ ...message, threadRootSequence: 1.5 }).success,
+  ).toBe(false);
   expect(
     postChannelMessageInputSchema.safeParse({
       ...message,
@@ -356,6 +373,29 @@ test("read positions are nonnegative integer sequences", () => {
     expect(markChannelReadInputSchema.safeParse({ channelId: "channel", sequence }).success).toBe(
       false,
     );
+  }
+});
+
+test("thread read positions require a positive root and nonnegative sequence", () => {
+  expect(
+    markChannelThreadReadInputSchema.safeParse({
+      channelId: "channel",
+      rootSequence: 1,
+      sequence: 0,
+    }).success,
+  ).toBe(true);
+  for (const [rootSequence, sequence] of [
+    [0, 1],
+    [1, -1],
+    [1, 1.5],
+  ]) {
+    expect(
+      markChannelThreadReadInputSchema.safeParse({
+        channelId: "channel",
+        rootSequence,
+        sequence,
+      }).success,
+    ).toBe(false);
   }
 });
 

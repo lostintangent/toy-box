@@ -136,6 +136,123 @@ async function invokeTool(
   return typeof result === "string" ? result : JSON.parse(toolResultText(result));
 }
 
+test("Channel agents can inspect and reply in threads without marking them read for the user", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, { name: "Threads", ...CHANNEL_DEFAULTS });
+  const { member } = await channels.createMember(channelAgent(channel.id, "reviewer", "Reviewer"));
+  const root = await channels.appendMessage({
+    id: "thread-root",
+    channelId: channel.id,
+    sender: { type: "user" },
+    content: "Review this decision.",
+  });
+  const events: ChannelEvent[] = [];
+  const unsubscribe = subscribeChannelEvents(channel.id, (event) => events.push(event));
+  onTestFinished(() => {
+    unsubscribe();
+    releaseChannelEvents(channel.id);
+  });
+
+  await invokeTool(
+    "send_channel_message",
+    { content: "I agree.", threadRootSequence: root.message.sequence },
+    member.id,
+    true,
+  );
+  const read = await invokeTool(
+    "read_channel_thread",
+    { rootSequence: root.message.sequence },
+    member.id,
+    true,
+  );
+  expect(read).toMatchObject({
+    root: { sequence: root.message.sequence, content: "Review this decision.", sender: "@user" },
+    replies: [{ sequence: root.message.sequence + 1, content: "I agree.", sender: "@reviewer" }],
+  });
+  const sessionRead = await invokeTool("read_channel_thread", {
+    channelId: channel.id,
+    rootSequence: root.message.sequence,
+  });
+  expect(sessionRead.replies).toMatchObject([
+    { sequence: root.message.sequence + 1, content: "I agree." },
+  ]);
+  expect((await channels.getThread(channel.id, root.message.sequence))?.thread.seenThrough).toBe(
+    root.message.sequence,
+  );
+  expect((await invokeTool("read_channel", {}, member.id, true)).threads).toEqual([
+    {
+      rootSequence: root.message.sequence,
+      replyCount: 1,
+      latestSequence: root.message.sequence + 1,
+    },
+  ]);
+
+  await invokeTool(
+    "send_channel_message",
+    {
+      content: "Also sharing this in the main transcript.",
+      threadRootSequence: root.message.sequence,
+      alsoPostToChannel: true,
+    },
+    member.id,
+    true,
+  );
+  expect(events.map(({ type }) => type)).toEqual(["thread_message", "message"]);
+  expect(
+    (await channels.getSnapshot(channel.id, 100))?.messages.map(({ sequence }) => sequence),
+  ).toEqual([1, root.message.sequence, root.message.sequence + 2]);
+});
+
+test("compact agent reads include thread replies without loading every thread summary", async () => {
+  const channels = await openChannels();
+  const channel = await createStoredChannel(channels, {
+    name: "Compact threads",
+    ...CHANNEL_DEFAULTS,
+  });
+  const { member } = await channels.createMember(channelAgent(channel.id, "reader", "Reader"));
+  const root = await channels.appendMessage({
+    id: "compact-thread-root",
+    channelId: channel.id,
+    sender: { type: "user" },
+    content: "Review this decision.",
+  });
+  await channels.appendMessage({
+    id: "compact-thread-reply",
+    channelId: channel.id,
+    sender: { type: "agent", agentId: channel.id },
+    content: "I agree.",
+    threadRootSequence: root.message.sequence,
+  });
+
+  const full = await invokeTool("read_channel", { detail: "full" }, member.id, true);
+  expect(full.threads).toEqual([
+    {
+      rootSequence: root.message.sequence,
+      replyCount: 1,
+      latestSequence: root.message.sequence + 1,
+    },
+  ]);
+
+  await channels.appendMessage({
+    id: "compact-thread-follow-up",
+    channelId: channel.id,
+    sender: { type: "agent", agentId: channel.id },
+    content: "One more thought.",
+    threadRootSequence: root.message.sequence,
+  });
+  const compact = await invokeTool("read_channel", { detail: "compact" }, member.id, true);
+  expect(compact).toMatchObject({
+    messages: [
+      {
+        content: "One more thought.",
+        threadRootSequence: root.message.sequence,
+      },
+    ],
+    hasMore: false,
+  });
+  expect(compact).not.toHaveProperty("threads");
+});
+
 test("attention uses normal messages and upserts, and a user reply also wakes the lead", async () => {
   const channels = await openChannels();
   const channel = await createStoredChannel(channels, { name: "Attention", ...CHANNEL_DEFAULTS });

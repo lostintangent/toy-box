@@ -42,13 +42,16 @@ export type ChannelComposerHandle = {
 };
 
 /** Writes to a Channel from anywhere: its pane, its sidebar row, or the Inbox. Every host shares
- *  the Channel's saved draft and reads its open requests from the catalog. */
+ *  the Channel's saved draft and reads its open requests from the catalog. A thread's composer
+ *  keeps a draft of its own. */
 export function ChannelComposer({
   channel,
   agents: { lead, members },
   handleRef,
   autoFocus,
   tray,
+  thread,
+  controls,
   onShowRequest,
   onIdle,
   onSubmit,
@@ -59,6 +62,10 @@ export function ChannelComposer({
   handleRef: RefObject<ChannelComposerHandle | null>;
   autoFocus?: boolean;
   tray?: ReactNode;
+  /** The thread a reply joins, when this composes in one. */
+  thread?: { rootSequence: number; alsoPostToChannel: boolean };
+  /** Controls after the audience, such as a thread's cross-post toggle. */
+  controls?: ReactNode;
   /** Shows the request in the pane's transcript, from an "Input needed" chip that only a pane has,
    *  since an inbox shows its requests above the composer. */
   onShowRequest?: (sequence: number) => void;
@@ -68,7 +75,9 @@ export function ChannelComposer({
 }) {
   const request = channel.inbox.findLast(({ request }) => request);
   const draft = useComposerDraft({
-    ...useSavedDraft(`channel:${channel.id}`),
+    ...useSavedDraft(
+      thread ? `channel:${channel.id}:thread:${thread.rootSequence}` : `channel:${channel.id}`,
+    ),
     onSend: onSubmit,
     autoFocus,
     attachments: CHANNEL_ATTACHMENTS,
@@ -88,7 +97,7 @@ export function ChannelComposer({
     sender: { type: "user" },
     lead,
     members,
-    acknowledgedRequest: Boolean(request),
+    acknowledgedRequest: Boolean(request && (!thread || thread.alsoPostToChannel)),
   });
 
   useImperativeHandle(handleRef, () => ({
@@ -128,14 +137,17 @@ export function ChannelComposer({
           {request && onShowRequest && (
             <InputNeeded request={request} onShow={() => onShowRequest(request.sequence)} />
           )}
+          {controls}
         </>
       }
-      actions={<ComposerSendButton draft={draft} label="Send message" />}
-      label="Channel message"
+      actions={<ComposerSendButton draft={draft} label={thread ? "Send reply" : "Send message"} />}
+      label={thread ? "Thread reply" : "Channel message"}
       placeholder={
-        request
-          ? `Reply to ${lead.name}, or @mention an agent`
-          : `Message #${channel.name}, or @mention an agent`
+        thread
+          ? "Reply in thread, or @mention an agent"
+          : request
+            ? `Reply to ${lead.name}, or @mention an agent`
+            : `Message #${channel.name}, or @mention an agent`
       }
     />
   );

@@ -446,6 +446,10 @@ type ChannelMessageBase = {
 export type ChannelConversationMessage = ChannelMessageBase & {
   sender: ChannelActor;
   content: string;
+  /** A reply to a top-level conversation message; thread replies cannot be nested. */
+  threadRootSequence?: number;
+  /** A thread reply also shown in the main transcript. */
+  alsoPostToChannel?: true;
   /** The lead asks for the user's response; a later user message acknowledges it. */
   request?: true;
   /** Suggested answers to a request, which the user can post with one click. */
@@ -469,6 +473,23 @@ export function isChannelSystemMessage(message: ChannelMessage): message is Chan
   return message.sender.type === "system";
 }
 
+/** Whether a message appears in the main transcript. */
+export function isChannelTranscriptMessage(message: ChannelMessage): boolean {
+  return (
+    isChannelSystemMessage(message) ||
+    message.threadRootSequence === undefined ||
+    message.alsoPostToChannel === true
+  );
+}
+
+/** One thread's replies and the user's read position in them. */
+export type ChannelThread = {
+  rootSequence: number;
+  replyCount: number;
+  latestSequence: number;
+  seenThrough: number;
+};
+
 /** Canonical reduced state of one Channel; a snapshot is this value at one revision. */
 export type ChannelState = {
   /** Advances with every durable detail change; messages have their own sequence. */
@@ -477,6 +498,8 @@ export type ChannelState = {
   lead: ChannelLead;
   members: ChannelMember[];
   messages: ChannelMessage[];
+  /** Every thread with replies, including roots outside the message window. */
+  threads: ChannelThread[];
   /** The sequences of messages the user bookmarked, in order; private to the user. */
   bookmarks: number[];
   /** Oldest first. */
@@ -489,6 +512,17 @@ export type ChannelEvent = (
   | {
       type: "message";
       message: ChannelMessage;
+      thread?: ChannelThread;
+    }
+  | {
+      type: "thread_message";
+      message: ChannelConversationMessage;
+      thread: ChannelThread;
+    }
+  | {
+      type: "thread_read";
+      rootSequence: number;
+      seenThrough: number;
     }
   | {
       type: "reaction";
@@ -575,6 +609,23 @@ export const updateChannelInputSchema = channelChangesSchema
  *  the cap until larger ones get an upload of their own. */
 export const CHANNEL_ATTACHMENTS = { accept: "image/*,video/*", maxBytes: 20_000_000 };
 
+/** How a message joins a thread, shared by the browser and agent tools. */
+export const channelThreadReplyShape = {
+  threadRootSequence: z.number().int().positive().optional(),
+  alsoPostToChannel: z.literal(true).optional(),
+};
+
+export const alsoPostRequiresThread = [
+  ({
+    threadRootSequence,
+    alsoPostToChannel,
+  }: {
+    threadRootSequence?: number;
+    alsoPostToChannel?: true;
+  }) => !alsoPostToChannel || threadRootSequence !== undefined,
+  { message: "Only a thread reply can also be sent to the channel." },
+] as const;
+
 export const postChannelMessageInputSchema = z
   .object({
     id: durableIdSchema,
@@ -588,11 +639,13 @@ export const postChannelMessageInputSchema = z
         }),
       )
       .optional(),
+    ...channelThreadReplyShape,
   })
   .strict()
   .refine(({ content, attachments }) => content.length > 0 || (attachments?.length ?? 0) > 0, {
     message: "A message or attachment is required",
-  });
+  })
+  .refine(...alsoPostRequiresThread);
 
 /** How much of the Channel an agent's read brings beside its messages. */
 export const channelReadDetailSchema = z.enum(["compact", "tasks", "full"]);
@@ -604,6 +657,14 @@ export const markChannelReadInputSchema = z
     sequence: z.number().int().nonnegative(),
   })
   .strict();
+
+export const markChannelThreadReadInputSchema = markChannelReadInputSchema.extend({
+  rootSequence: z.number().int().positive(),
+});
+
+export const channelThreadIdentitySchema = channelIdentitySchema.extend({
+  rootSequence: z.number().int().positive(),
+});
 
 export const bookmarkChannelMessageInputSchema = z
   .object({

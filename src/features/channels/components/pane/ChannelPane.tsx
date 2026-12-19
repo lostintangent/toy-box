@@ -8,6 +8,7 @@ import { channelQueries } from "@channels/queries";
 import { useChannel } from "@channels/useChannel";
 import { useMessageToShow } from "@channels/useShowChannelMessage";
 import { useRevealFile } from "@files/useRevealFile";
+import { useLayoutPref } from "@workspace/hooks/layout/layoutPrefs";
 import type { PaneVariant } from "@/shared/panes/PaneSlots";
 import { PaneViewMenu } from "@/shared/panes/PaneViewMenu";
 import { TranscriptSkeleton } from "@/shared/messages/TranscriptSkeleton";
@@ -15,6 +16,7 @@ import { ChannelComposer, type ChannelComposerHandle } from "../ChannelComposer"
 import { ChannelPaneTray } from "./ChannelPaneTray";
 import { ChannelPaneProvider } from "./ChannelPaneContext";
 import { ChannelOverview } from "./overview/ChannelOverview";
+import { ChannelThreadPanel, threadPaneLayout } from "./thread/ChannelThreadPanel";
 import { ChannelTranscript, type ChannelTranscriptHandle } from "./transcript/ChannelTranscript";
 import type { TranscriptView } from "./transcript/transcriptRows";
 
@@ -66,6 +68,8 @@ function ChannelContent({
   const messageToShow = useMessageToShow(channelId);
   const composerRef = useRef<ChannelComposerHandle>(null);
   const [view, setView] = useState<TranscriptView>("all");
+  const [threadRoot, setThreadRoot] = useState<number>();
+  const [overviewDocked] = useLayoutPref("channelOverviewDocked");
   const { mutate: bookmark } = useMutation(channelMutations.bookmark());
   const revealFile = useRevealFile();
   // The lead is intrinsic, so the composer can address it before the first snapshot arrives.
@@ -86,6 +90,9 @@ function ChannelContent({
         agent: (id) => channelAgentIdentity(agents, id),
         presence,
         bookmarks: state?.bookmarks ?? [],
+        threads: state?.threads ?? [],
+        message: (sequence) => state?.messages.find((message) => message.sequence === sequence),
+        openThread: setThreadRoot,
         bookmark: (sequence, bookmarked) => bookmark({ channelId, sequence, bookmarked }),
         reply: (agent) => composerRef.current?.reply(agent),
         answersRequest: answers,
@@ -105,7 +112,7 @@ function ChannelContent({
         },
       }}
     >
-      <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(0,1fr)_auto] bg-background">
+      <div className="@container/channel grid h-full min-h-0 grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[minmax(0,1fr)_auto] bg-background">
         {state && (
           <ChannelOverview
             channel={state.channel}
@@ -132,6 +139,18 @@ function ChannelContent({
             <TranscriptSkeleton />
           )}
         </div>
+        {state && entry && threadRoot !== undefined && (
+          <ChannelThreadPanel
+            key={threadRoot}
+            entry={entry}
+            state={state}
+            rootSequence={threadRoot}
+            layout={threadPaneLayout(variant, overviewDocked)}
+            isVisible={isVisible}
+            onClose={() => setThreadRoot(undefined)}
+            onPost={postMessage}
+          />
+        )}
         <div className="col-start-1 row-start-2 shrink-0 border-t bg-background px-4 pt-4 md:pb-4">
           {entry && (
             <ChannelComposer

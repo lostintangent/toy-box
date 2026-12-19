@@ -209,6 +209,36 @@ export async function markChannelRead(
   return change?.channel ?? database.getChannel(channelId);
 }
 
+export async function getChannelThread(channelId: string, rootSequence: number) {
+  return new ChannelDatabase(await getStateDatabase()).getThread(channelId, rootSequence);
+}
+
+export async function readChannelThread(agentId: string, rootSequence: number) {
+  const { channelId } = await requireChannelAgent(agentId);
+  const database = new ChannelDatabase(await getStateDatabase());
+  const thread = await database.getThread(channelId, rootSequence);
+  if (!thread) throw new NotFoundError("Thread");
+  const { lead, members } = await database.getRoster(channelId);
+  return {
+    channelId,
+    agents: [lead, ...members],
+    root: thread.root,
+    replies: thread.replies,
+  };
+}
+
+export async function markChannelThreadRead(
+  channelId: string,
+  rootSequence: number,
+  sequence: number,
+) {
+  const database = new ChannelDatabase(await getStateDatabase());
+  const result = await database.markThreadSeen(channelId, rootSequence, sequence);
+  if (!result) return null;
+  if (result.change) publishChannelChange(result.change);
+  return result.thread;
+}
+
 export async function bookmarkChannelMessage(input: BookmarkChannelMessageInput): Promise<void> {
   const change = await new ChannelDatabase(await getStateDatabase()).bookmarkMessage(input);
   if (change) publishChannelChange(change);
@@ -230,6 +260,12 @@ export async function postChannelMessage(
   const { channelId, content } = input;
   await Promise.all(sources?.filter((source) => typeof source === "string").map(assertMedia) ?? []);
   const database = new ChannelDatabase(await getStateDatabase());
+  if (
+    input.threadRootSequence !== undefined &&
+    !(await database.getThreadRoot(channelId, input.threadRootSequence))
+  ) {
+    throw new RefusalError("Reply to a top-level user or agent message in this channel.");
+  }
   const members = await database.listMembers(channelId);
   // Its ID and the message's become a folder path, so check them before writing files.
   if (sources?.length) {
@@ -336,7 +372,7 @@ export async function readChannelHistory(
   return { agents, channelId, messages: window };
 }
 
-/** Only full context shows artifacts and routines, so other reads skip them. */
+/** Only full context shows artifacts, routines, and thread summaries, so other reads skip them. */
 async function assembleChannelRead(
   database: ChannelDatabase,
   channel: Channel,
@@ -344,16 +380,18 @@ async function assembleChannelRead(
   hasMore: boolean,
   full = true,
 ) {
-  const [{ lead, members }, artifacts, routines] = await Promise.all([
+  const [{ lead, members }, artifacts, routines, threads] = await Promise.all([
     database.getRoster(channel.id),
     full ? database.listArtifacts(channel.id) : [],
     full ? database.listRoutines(channel.id) : [],
+    full ? database.getThreads(channel.id) : [],
   ]);
   return {
     channel,
     lead,
     members,
     messages,
+    threads,
     artifacts,
     routines,
     hasMore,
