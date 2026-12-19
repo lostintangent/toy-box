@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import {
+  channelUnreadAfter,
   isChannelSystemMessage,
   type ChannelCatalogEntry,
   type ChannelState,
@@ -74,8 +75,8 @@ export function ChannelThreadPanel({
   const { data, isError, isFetching, refetch } = useQuery(
     channelQueries.thread(channelId, rootSequence),
   );
-  // Replies that arrive while the thread is open are never marked new.
-  const [unreadAfter] = useState(() => summary?.seenThrough ?? null);
+  // Keep the divider for unread replies present on arrival, not for later live replies.
+  const [unreadAfter] = useState(() => (summary ? channelUnreadAfter(summary) : null));
   const composerRef = useRef<ChannelComposerHandle>(null);
   const scrollRef = useRef<HTMLElement>(null);
   const [alsoPostToChannel, setAlsoPostToChannel] = useState(false);
