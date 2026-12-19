@@ -17,8 +17,10 @@ import { dirname, join } from "node:path";
 import { byFeature } from "@/shared/features";
 import { getProcessValue } from "@/shared/server/processState";
 
+export type SchemaVersion = string | ((transaction: Bun.SQL) => Promise<void>);
+
 const featureSchemas = byFeature(
-  import.meta.glob<readonly string[]>("../features/*/server/schema.ts", {
+  import.meta.glob<readonly SchemaVersion[]>("../features/*/server/schema.ts", {
     eager: true,
     import: "default",
   }),
@@ -52,7 +54,7 @@ export function inStateTransaction<Result>(
  * versions. */
 export async function migrate(
   db: Bun.SQL,
-  featureSchemas: Record<string, readonly string[]>,
+  featureSchemas: Record<string, readonly SchemaVersion[]>,
 ): Promise<void> {
   await db`
     CREATE TABLE IF NOT EXISTS feature_schemas (
@@ -67,7 +69,8 @@ export async function migrate(
         SELECT version FROM feature_schemas WHERE name = ${name}
       `;
       for (const version of versions.slice(recorded?.version ?? 0)) {
-        await transaction.unsafe(version);
+        if (typeof version === "string") await transaction.unsafe(version);
+        else await version(transaction);
       }
       await transaction`
         INSERT INTO feature_schemas (name, version) VALUES (${name}, ${versions.length})

@@ -10,7 +10,7 @@ import {
 } from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
-import { createTestDatabase } from "@/server/database";
+import { createTestDatabase, migrate } from "@/server/database";
 import { RefusalError } from "@/shared/server/http";
 import { ChannelDatabase } from "./database";
 import schema from "./schema";
@@ -32,6 +32,53 @@ async function openChannels() {
 async function catalogOf(channels: ChannelDatabase, channelId: string) {
   return (await channels.listChannels()).channels.find(({ id }) => id === channelId);
 }
+
+test("upgrading from the earlier fork preserves replies, cross-posts, and read positions", async () => {
+  const database = new Bun.SQL({ adapter: "sqlite", filename: ":memory:", strict: true });
+  onTestFinished(() => database.close());
+  await database`PRAGMA foreign_keys = ON`;
+  await migrate(database, { channels: schema.slice(0, -1) });
+  await database.unsafe(`
+    ALTER TABLE channel_messages ADD COLUMN thread_root_sequence INTEGER;
+    ALTER TABLE channel_messages ADD COLUMN goal_root INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE channel_messages ADD COLUMN also_post_to_channel INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX idx_channel_messages_thread
+      ON channel_messages(channel_id, thread_root_sequence, sequence)
+      WHERE thread_root_sequence IS NOT NULL;
+    CREATE TABLE channel_thread_reads (
+      channel_id TEXT NOT NULL,
+      root_sequence INTEGER NOT NULL,
+      seen_through INTEGER NOT NULL,
+      PRIMARY KEY(channel_id, root_sequence),
+      FOREIGN KEY(channel_id, root_sequence)
+        REFERENCES channel_messages(channel_id, sequence) ON DELETE CASCADE
+    );
+    INSERT INTO channels (id, name, model, updated_at, latest_sequence)
+      VALUES ('channel', 'Legacy', '{}', '2026-01-01', 5);
+    INSERT INTO channel_messages
+      (id, channel_id, sequence, sender_type, content, timestamp, thread_root_sequence,
+        also_post_to_channel)
+      VALUES ('root', 'channel', 1, 'user', 'Root', '2026-01-01', NULL, 0),
+        ('hidden', 'channel', 2, 'user', 'Private reply', '2026-01-01', 1, 0),
+        ('shared', 'channel', 3, 'user', 'Cross-post', '2026-01-01', 1, 1),
+        ('root2', 'channel', 4, 'user', 'Other root', '2026-01-01', NULL, 0),
+        ('reply2', 'channel', 5, 'user', 'Other reply', '2026-01-01', 4, 0);
+    INSERT INTO channel_thread_reads VALUES ('channel', 1, 2), ('channel', 4, 1);
+  `);
+
+  await migrate(database, { channels: schema });
+  const channels = new ChannelDatabase(database);
+  expect(await channels.getThread("channel", 1)).toMatchObject({
+    replies: [{ id: "hidden" }, { id: "shared", alsoPostToChannel: true }],
+    thread: { seenThrough: 2, latestSequence: 3 },
+  });
+  expect((await channels.getHistory("channel", 6))?.messages.map(({ id }) => id)).toEqual([
+    "root",
+    "shared",
+    "root2",
+  ]);
+  expect((await channels.getThread("channel", 4))?.thread.seenThrough).toBe(4);
+});
 
 describe("channel attention", () => {
   async function setup() {
