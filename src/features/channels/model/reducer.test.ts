@@ -35,6 +35,7 @@ function snapshot(): ChannelState {
     lead: channelLead("channel"),
     members: [],
     messages: [message(1), message(101)],
+    threads: [],
     artifacts: [],
     routines: [],
     bookmarks: [],
@@ -222,6 +223,64 @@ test("a request's cursor survives completion, reactions, reading, and paging, an
 test("a resume confirms the replayed state without replacing it", () => {
   const previous = snapshot();
   expect(reduceChannelState(previous, { type: "resumed" })).toBe(previous);
+});
+
+test("thread-only replies update thread state without entering the main transcript", () => {
+  const previous = snapshot();
+  const reply = {
+    ...message(102),
+    sender: { type: "agent" as const, agentId: "reviewer" },
+    threadRootSequence: 1,
+  };
+  const thread = {
+    rootSequence: 1,
+    replyCount: 1,
+    latestSequence: 102,
+    seenThrough: 1,
+  };
+  const updated = reduceChannelState(previous, {
+    type: "thread_message",
+    revision: 102,
+    message: reply,
+    thread,
+  });
+  expect(updated.messages).toBe(previous.messages);
+  expect(updated.threads).toEqual([thread]);
+  expect(updated.channel.latestSequence).toBe(102);
+
+  const read = reduceChannelState(updated, {
+    type: "thread_read",
+    revision: 103,
+    rootSequence: 1,
+    seenThrough: 102,
+  });
+  expect(read.messages).toBe(previous.messages);
+  expect(read.threads[0]?.seenThrough).toBe(102);
+  expect(read.channel.seenThrough).toBe(previous.channel.seenThrough);
+});
+
+test("cross-posted replies enter the transcript and update their thread summary", () => {
+  const previous = snapshot();
+  const reply = {
+    ...message(102),
+    sender: { type: "agent" as const, agentId: "reviewer" },
+    threadRootSequence: 1,
+    alsoPostToChannel: true as const,
+  };
+  const thread = {
+    rootSequence: 1,
+    replyCount: 1,
+    latestSequence: 102,
+    seenThrough: 1,
+  };
+  const updated = reduceChannelState(previous, {
+    type: "message",
+    revision: 102,
+    message: reply,
+    thread,
+  });
+  expect(updated.messages.at(-1)).toEqual(reply);
+  expect(updated.threads).toEqual([thread]);
 });
 
 test("member departure recursively releases its task ownership and nobody else's", () => {

@@ -2,7 +2,11 @@ import { expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { channelLead, type ChannelCatalogEntry } from "@channels/model";
 import { channelMutations } from "@channels/mutations";
-import { channelQueries, type ChannelQueryData } from "@channels/queries";
+import {
+  channelQueries,
+  type ChannelQueryData,
+  type ChannelThreadQueryData,
+} from "@channels/queries";
 import { workspaceQueries } from "@workspace/queries";
 import { createEmptyWorkspaceState } from "@workspace/model/state/reducer";
 import cache, { loadChannelHistory } from "./cache";
@@ -39,6 +43,7 @@ const snapshot: ChannelQueryData = {
   lead: channelLead(channel.id),
   members: [],
   messages: [message],
+  threads: [],
   artifacts: [],
   routines: [],
 };
@@ -61,7 +66,10 @@ test("catalog membership follows workspace events without touching detail state"
     channelId: channel.id,
     agentId: member.id,
   });
-  expect(client.getQueryData(key)).toEqual({ channels: [channel], members: [] });
+  expect(client.getQueryData(key)).toEqual({
+    channels: [channel],
+    members: [],
+  });
   expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   expect(client.getQueryData<ChannelQueryData>(detailKey)).toEqual(snapshot);
 });
@@ -69,14 +77,26 @@ test("catalog membership follows workspace events without touching detail state"
 test("an upsert keeps a channel's inbox unless it carries a new one", () => {
   const client = createQueryClient();
   const key = channelQueries.list.queryKey;
-  const question = { ...message, sender: { type: "agent" as const, agentId: channel.id } };
-  client.setQueryData(key, { channels: [{ ...channel, inbox: [question] }], members: [] });
+  const question = {
+    ...message,
+    sender: { type: "agent" as const, agentId: channel.id },
+  };
+  client.setQueryData(key, {
+    channels: [{ ...channel, inbox: [question] }],
+    members: [],
+  });
   const { inbox: _inbox, ...entry } = channel;
-  cache.applyEvent(client, { type: "channel.upserted", channel: { ...entry, name: "Renamed" } });
+  cache.applyEvent(client, {
+    type: "channel.upserted",
+    channel: { ...entry, name: "Renamed" },
+  });
   expect(client.getQueryData(key)?.channels).toEqual([
     { ...channel, name: "Renamed", inbox: [question] },
   ]);
-  cache.applyEvent(client, { type: "channel.upserted", channel: { ...entry, inbox: [] } });
+  cache.applyEvent(client, {
+    type: "channel.upserted",
+    channel: { ...entry, inbox: [] },
+  });
   expect(client.getQueryData(key)?.channels[0]?.inbox).toEqual([]);
 });
 
@@ -84,7 +104,10 @@ test("concurrent history reads preserve a reaction posted while the older page w
   const client = createQueryClient();
   client.setQueryData(detailKey, snapshot);
   const held = Promise.withResolvers<Pick<ChannelState, "revision" | "messages">>();
-  const updated = { ...older, reactions: [{ agentId: "reviewer", reaction: "agree" as const }] };
+  const updated = {
+    ...older,
+    reactions: [{ agentId: "reviewer", reaction: "agree" as const }],
+  };
   mockHistory()
     .mockReturnValueOnce(held.promise)
     .mockResolvedValue({ revision: 102, messages: [updated] });
@@ -180,10 +203,53 @@ test("create and edit responses invalidate instead of overwriting newer catalog 
   expect(client.getQueryState(key)?.isInvalidated).toBe(true);
 });
 
+test("a delayed thread-read response cannot rewind a newer live read position", async () => {
+  const client = createQueryClient();
+  const rootSequence = 99;
+  const key = channelQueries.thread(channel.id, rootSequence).queryKey;
+  const thread: ChannelThreadQueryData = {
+    revision: 103,
+    root: { ...message, sequence: rootSequence },
+    replies: [
+      {
+        ...message,
+        id: "reply-100",
+        sequence: 100,
+        threadRootSequence: rootSequence,
+      },
+      {
+        ...message,
+        id: "reply-101",
+        sequence: 101,
+        threadRootSequence: rootSequence,
+      },
+    ],
+    thread: {
+      rootSequence,
+      replyCount: 2,
+      latestSequence: 101,
+      seenThrough: 101,
+    },
+  };
+  client.setQueryData(key, thread);
+
+  await channelMutations.markThreadRead().onSuccess!(
+    { seenThrough: 100 },
+    { channelId: channel.id, rootSequence, sequence: 100 },
+    undefined,
+    { client, meta: undefined },
+  );
+
+  expect(client.getQueryData<ChannelThreadQueryData>(key)?.thread.seenThrough).toBe(101);
+});
+
 test("deleting a channel removes it and its unsent draft right away", async () => {
   const client = createQueryClient();
   const draft = { text: "Half-written idea", origin: "client", updatedAt: 1 };
-  client.setQueryData(channelQueries.list.queryKey, { channels: [channel], members: [] });
+  client.setQueryData(channelQueries.list.queryKey, {
+    channels: [channel],
+    members: [],
+  });
   client.setQueryData(workspaceQueries.state.queryKey, {
     ...createEmptyWorkspaceState(),
     drafts: { [`channel:${channel.id}`]: draft },

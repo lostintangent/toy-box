@@ -179,4 +179,50 @@ export default [
     CREATE INDEX idx_channel_messages_user ON channel_messages(channel_id, sequence)
       WHERE sender_type = 'user';
   `,
-];
+  async (db: Bun.SQL) => {
+    // The earlier fork release stored threads before main reached schema version 10.
+    const [legacy] = await db`
+      SELECT 1 FROM pragma_table_info('channel_messages') WHERE name = 'goal_root'
+    `;
+    if (legacy) {
+      await db`ALTER TABLE channel_thread_reads RENAME TO channel_thread_reads_legacy`;
+      await db`DROP INDEX idx_channel_messages_thread`;
+    } else {
+      await db.unsafe(`
+        ALTER TABLE channel_messages
+          ADD COLUMN thread_root_sequence INTEGER
+          CHECK (thread_root_sequence IS NULL OR (sender_type <> 'system' AND thread_root_sequence <> sequence));
+
+        ALTER TABLE channel_messages
+          ADD COLUMN also_post_to_channel INTEGER NOT NULL DEFAULT 0
+          CHECK (
+            also_post_to_channel IN (0, 1) AND
+            (also_post_to_channel = 0 OR thread_root_sequence IS NOT NULL)
+          );
+      `);
+    }
+    await db.unsafe(`
+      CREATE INDEX idx_channel_thread_replies
+        ON channel_messages(channel_id, thread_root_sequence, sequence)
+        WHERE thread_root_sequence IS NOT NULL;
+
+      CREATE TABLE channel_thread_reads (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        root_sequence INTEGER NOT NULL,
+        seen_through INTEGER NOT NULL
+          CHECK (typeof(seen_through) = 'integer' AND seen_through >= root_sequence),
+        PRIMARY KEY(channel_id, root_sequence),
+        FOREIGN KEY(channel_id, root_sequence)
+          REFERENCES channel_messages(channel_id, sequence) ON DELETE CASCADE
+      );
+    `);
+    if (legacy) {
+      await db`
+        INSERT INTO channel_thread_reads (channel_id, root_sequence, seen_through)
+        SELECT channel_id, root_sequence, max(root_sequence, seen_through)
+        FROM channel_thread_reads_legacy
+      `;
+      await db`DROP TABLE channel_thread_reads_legacy`;
+    }
+  },
+] as const;

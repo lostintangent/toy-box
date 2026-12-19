@@ -59,6 +59,18 @@ type RowContext = {
   latestUserSequence: number;
 };
 
+type RowOptions = {
+  lead: ChannelAgent;
+  members: readonly ChannelAgent[];
+  bookmarks?: readonly number[];
+  /** Where unread messages began on arrival; null or undefined marks none. */
+  unreadAfter?: number | null;
+  view?: TranscriptView;
+  /** The user's latest main-transcript message, which acknowledges every earlier request; the
+   *  messages' own when absent, since a thread's replies never acknowledge one. */
+  userPostedThrough?: number;
+};
+
 /**
  * The transcript's rows. A user message stands alone, one agent's consecutive messages form a run,
  * and joins merge, as do one actor's member removals or artifact changes. Rows never span a day or
@@ -73,24 +85,14 @@ export function transcriptRows(
     bookmarks = [],
     unreadAfter,
     view = "all",
-  }: {
-    lead: ChannelAgent;
-    members: readonly ChannelAgent[];
-    bookmarks?: readonly number[];
-    /** Where unread messages began on arrival; null or undefined marks none. */
-    unreadAfter?: number | null;
-    view?: TranscriptView;
-  },
+    userPostedThrough = channelUserPostedThrough(messages),
+  }: RowOptions,
 ): TranscriptRow[] {
   const context: RowContext = {
     lead,
     members,
     bookmarks,
-    latestUserSequence: messages.reduce(
-      (latest, { sender, sequence }) =>
-        sender.type === "user" ? Math.max(latest, sequence) : latest,
-      0,
-    ),
+    latestUserSequence: userPostedThrough,
   };
   const rows: TranscriptRow[] = [];
   let previous: ChannelMessage | undefined;
@@ -104,6 +106,33 @@ export function transcriptRows(
     previous = message;
   }
   return rows;
+}
+
+/**
+ * A thread's rows: its root, then its replies, formed apart so a reply never joins the root's run.
+ * The first reply's divider measures from the root, so it can begin the day or the unread replies.
+ */
+export function threadRows(
+  root: ChannelConversationMessage,
+  replies: readonly ChannelConversationMessage[],
+  options: Omit<RowOptions, "view">,
+): TranscriptRow[] {
+  const rows = [
+    ...transcriptRows([root], { ...options, unreadAfter: undefined }),
+    ...transcriptRows(replies, options),
+  ];
+  const [first] = replies;
+  if (first) rows[1]!.divider = dividerBetween(root, first, options.unreadAfter);
+  return rows;
+}
+
+/** The sequence of the latest user message among these, or zero. */
+export function channelUserPostedThrough(messages: readonly ChannelMessage[]): number {
+  return messages.reduce(
+    (latest, { sender, sequence }) =>
+      sender.type === "user" ? Math.max(latest, sequence) : latest,
+    0,
+  );
 }
 
 /** The index of the row showing a user's or agent's message, or -1 when it isn't shown. */

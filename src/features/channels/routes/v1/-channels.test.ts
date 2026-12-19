@@ -9,6 +9,8 @@ import { Route as CatalogRoute } from "./channels.index";
 import { Route as BookmarkRoute } from "./channels/$channelId.bookmarks.$sequence";
 import { Route as MemberRoute } from "./channels/$channelId.members.$agentId";
 import { Route as MessagesRoute } from "./channels/$channelId.messages";
+import { Route as ThreadReadRoute } from "./channels/$channelId.threads.$rootSequence.read";
+import { Route as ThreadRoute } from "./channels/$channelId.threads.$rootSequence";
 
 type Params = Record<string, string>;
 
@@ -84,4 +86,38 @@ test("a member is reached only through its own Channel, so the lead never is", a
   ])
     for (const init of [edit, { method: "DELETE" }])
       expect((await call(MemberRoute, params, init)).status).toBe(404);
+});
+
+test("thread routes read a thread and advance only its read cursor", async () => {
+  const { channel, channels } = await openChannel();
+  const root = await channels.appendMessage({
+    id: "thread-root",
+    channelId: channel.id,
+    sender: { type: "user" },
+    content: "Review this decision.",
+  });
+  const reply = await channels.appendMessage({
+    id: "thread-reply",
+    channelId: channel.id,
+    sender: { type: "agent", agentId: channel.id },
+    content: "I agree.",
+    threadRootSequence: root.message.sequence,
+  });
+  const params = { channelId: channel.id, rootSequence: `${root.message.sequence}` };
+  const response = await call(ThreadRoute, params);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    root: { sequence: root.message.sequence, content: "Review this decision." },
+    replies: [{ sequence: reply.message.sequence, content: "I agree." }],
+    thread: { rootSequence: root.message.sequence, replyCount: 1 },
+  });
+
+  const read = await call(ThreadReadRoute, params, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sequence: reply.message.sequence }),
+  });
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual({ seenThrough: reply.message.sequence });
+  expect((await channels.getChannel(channel.id))?.seenThrough).toBe(root.message.sequence);
 });

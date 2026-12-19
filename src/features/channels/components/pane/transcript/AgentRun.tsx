@@ -15,6 +15,7 @@ import { cn } from "@/shared/utils";
 import { BookmarkToggle } from "../ChannelBookmarks";
 import { useChannelPane } from "../ChannelPaneContext";
 import { ChannelReactions } from "./ChannelReactions";
+import { ReplyInThreadButton, ThreadLink } from "./ThreadLinks";
 import type { AgentRunEntry, ChannelRequestState } from "./transcriptRows";
 
 /** One agent's consecutive messages under a single avatar. */
@@ -116,6 +117,7 @@ function AgentMessage({
                 <TooltipContent sideOffset={4}>Reply</TooltipContent>
               </Tooltip>
             )}
+            <ReplyInThreadButton message={message} className={onHover} />
             <CopyControl content={message.content} className={onHover} />
             <Separator orientation="vertical" className={cn("mx-0.5 h-4!", onHover)} />
             <BookmarkToggle sequence={message.sequence} />
@@ -123,6 +125,7 @@ function AgentMessage({
         </div>
       )}
       {!pending && <AgentFilmstrip attachments={message.attachments} />}
+      <ThreadLink message={message} className="mt-1" />
       <ChannelReactions message={message} className="mt-2" />
     </div>
   );

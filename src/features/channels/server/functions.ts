@@ -3,10 +3,12 @@ import type { ChannelCatalogEntry, ChannelMessage } from "@channels/model";
 import {
   bookmarkChannelMessageInputSchema,
   channelIdentitySchema,
+  channelThreadIdentitySchema,
   createChannelMemberInputSchema,
   createChannelInputSchema,
   editChannelInputSchema,
   markChannelReadInputSchema,
+  markChannelThreadReadInputSchema,
   postChannelMessageInputSchema,
   removeChannelMemberInputSchema,
   channelArtifactIdentitySchema,
@@ -14,6 +16,7 @@ import {
   updateChannelMemberInputSchema,
 } from "@channels/model";
 import * as channels from ".";
+import { NotFoundError } from "@/shared/server/http";
 export const listChannels = createServerFn({ method: "GET" }).handler(() =>
   channels.listChannels(),
 );
@@ -64,6 +67,26 @@ export const markChannelRead = createServerFn({ method: "POST" })
   .validator(markChannelReadInputSchema)
   .handler(async ({ data }): Promise<void> => {
     await channels.markChannelRead(data.channelId, data.sequence);
+  });
+
+export const markChannelThreadRead = createServerFn({ method: "POST" })
+  .validator(markChannelThreadReadInputSchema)
+  .handler(async ({ data }) => {
+    const thread = await channels.markChannelThreadRead(
+      data.channelId,
+      data.rootSequence,
+      data.sequence,
+    );
+    if (!thread) throw new NotFoundError("Thread");
+    return { seenThrough: thread.seenThrough };
+  });
+
+export const getChannelThread = createServerFn({ method: "GET" })
+  .validator(channelThreadIdentitySchema)
+  .handler(async ({ data }) => {
+    const thread = await channels.getChannelThread(data.channelId, data.rootSequence);
+    if (!thread) throw new NotFoundError("Thread");
+    return thread;
   });
 
 export const bookmarkChannelMessage = createServerFn({ method: "POST" })

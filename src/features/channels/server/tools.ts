@@ -23,6 +23,9 @@ import {
   setChannelRoutineInputSchema,
   updateChannelInputSchema,
   channelReadDetailSchema,
+  channelThreadIdentitySchema,
+  channelThreadReplyShape,
+  alsoPostRequiresThread,
   type ChannelReadDetail,
   type Channel,
   type ChannelMessage,
@@ -104,11 +107,14 @@ const createCurrentChannelMembersTool = defineTool("create_channel_members", {
 
 const postChannelMessageTool = defineTool("post_channel_message", {
   description:
-    "Posts a user-attributed Markdown message of at most 3,000 characters, with optional image or video paths, to a channel. Relative paths use your working directory. Name-derived @mentions wake the addressed agents. A message without mentions wakes the lead. Read the channel for exact mentions.",
-  parameters: channelIdentitySchema.extend({
-    content: conciseChannelMessageSchema,
-    attachments: z.array(channelPathSchema).optional(),
-  }),
+    "Posts a user-attributed Markdown message of at most 3,000 characters, with optional image or video paths, to a channel. Include threadRootSequence to reply in a thread; replies stay thread-only unless alsoPostToChannel is true. Relative paths use your working directory. Name-derived @mentions wake the addressed agents. A message without mentions wakes the lead. Read the channel for exact mentions.",
+  parameters: channelIdentitySchema
+    .extend({
+      content: conciseChannelMessageSchema,
+      attachments: z.array(channelPathSchema).optional(),
+      ...channelThreadReplyShape,
+    })
+    .refine(...alsoPostRequiresThread),
   handler: async ({ attachments, ...input }, { directory }) => {
     const { postChannelMessage } = await import("@channels/server");
     const message = await postChannelMessage(
@@ -132,6 +138,22 @@ const readChannelForSessionTool = defineTool("read_channel", {
   handler: async ({ channelId, beforeSequence }) => {
     const { readChannel } = await import("@channels/server");
     return channelReadForTool(await readChannel(channelId, beforeSequence));
+  },
+});
+
+const readChannelThreadForSessionTool = defineTool("read_channel_thread", {
+  description:
+    "Reads a thread's root and chronological replies without changing the user's thread read position.",
+  parameters: channelThreadIdentitySchema,
+  handler: async ({ channelId, rootSequence }) => {
+    const { getChannelThread } = await import("@channels/server");
+    const thread = await getChannelThread(channelId, rootSequence);
+    if (!thread) throw new Error("Thread not found.");
+    const handle = actorHandles([]);
+    return {
+      root: messagesForTool([thread.root], channelId, handle)[0],
+      replies: messagesForTool(thread.replies, channelId, handle),
+    };
   },
 });
 
@@ -165,12 +187,27 @@ type ChannelRead = Awaited<ReturnType<typeof import(".").readChannel>>;
 
 const readChannelForAgentTool = defineTool("read_channel", {
   description:
-    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. The first read returns the latest 100 messages with full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. Repeat while hasMore is true. Attachments are absolute paths.",
+    "Reads this agent's next 100 unread messages, unfinished assigned tasks (all unfinished tasks for the lead), and working or waiting agents. Advances its read position. The first read returns the latest 100 messages with full context. Set detail:'full' for the channel purpose, directory, preview, complete tasks, roster with roles and models, thread summaries, artifacts, and routines. Set detail:'tasks' for the complete task tree instead of unfinished tasks and agents. Repeat while hasMore is true. Attachments are absolute paths.",
   parameters: z.object({ detail: channelReadDetailSchema.optional() }),
   handler: async ({ detail = "compact" }, { sessionId }) => {
     const { readChannelUnread } = await import("@channels/server");
     const result = await readChannelUnread(sessionId, detail);
     return channelReadForTool(result, result.detail, sessionId);
+  },
+});
+
+const readChannelThreadForAgentTool = defineTool("read_channel_thread", {
+  description:
+    "Reads a thread's root and chronological replies without changing the user's thread read position. Use a rootSequence from full read_channel summaries or a message's threadRootSequence.",
+  parameters: z.object({ rootSequence: z.number().int().positive() }).strict(),
+  handler: async ({ rootSequence }, { sessionId }) => {
+    const { readChannelThread } = await import("@channels/server");
+    const thread = await readChannelThread(sessionId, rootSequence);
+    const handle = actorHandles(thread.agents);
+    return {
+      root: messagesForTool([thread.root], thread.channelId, handle, sessionId)[0],
+      replies: messagesForTool(thread.replies, thread.channelId, handle, sessionId),
+    };
   },
 });
 
@@ -210,6 +247,7 @@ const readChannelHistoryTool = defineTool("read_channel_history", {
 const sendChannelMessageParameters = z.object({
   content: conciseChannelMessageSchema,
   attachments: z.array(channelPathSchema).optional(),
+  ...channelThreadReplyShape,
 });
 
 const sendLeadMessageParameters = sendChannelMessageParameters
@@ -228,12 +266,18 @@ const sendLeadMessageParameters = sendChannelMessageParameters
   })
   .refine(({ request, replies }) => !replies || request, {
     message: "Suggested replies belong to a request.",
-  });
+  })
+  .refine(
+    ({ request, threadRootSequence, alsoPostToChannel }) =>
+      !request || threadRootSequence === undefined || alsoPostToChannel,
+    { message: "A request in a thread must also be posted to the Channel." },
+  )
+  .refine(...alsoPostRequiresThread);
 
 const sendChannelMessageTool = defineTool("send_channel_message", {
   description:
-    "Publishes a Markdown channel message of at most 3,000 characters without ending the turn. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody.",
-  parameters: sendChannelMessageParameters,
+    "Publishes a Markdown channel message of at most 3,000 characters without ending the turn. Include threadRootSequence to reply in a thread; replies stay thread-only unless alsoPostToChannel is true. Pass screenshot, image, and video paths in attachments, including a generated image's saved file path. Name-derived @mentions wake the addressed agents. @everyone wakes the lead and all members. Without mentions, member messages wake the lead and lead messages wake nobody.",
+  parameters: sendChannelMessageParameters.refine(...alsoPostRequiresThread),
   handler: async (
     { attachments, ...input }: z.output<typeof sendLeadMessageParameters>,
     { sessionId, directory },
@@ -476,6 +520,13 @@ function channelReadForTool(
   return {
     ...channelReadContextForTool(result, detail, handle, agentId),
     messages: messagesForTool(result.messages, result.channel.id, handle, agentId),
+    ...(detail === "full" && {
+      threads: result.threads.map(({ rootSequence, replyCount, latestSequence }) => ({
+        rootSequence,
+        replyCount,
+        latestSequence,
+      })),
+    }),
     hasMore: result.hasMore,
   };
 }
@@ -656,6 +707,7 @@ function channelForTool({
 
 const commonChannelAgentTools = [
   readChannelForAgentTool,
+  readChannelThreadForAgentTool,
   readChannelHistoryTool,
   setChannelStatusTool,
   reactToChannelMessageTool,
@@ -693,6 +745,7 @@ export const channelTools = [
   listChannelsTool,
   createChannelTool,
   readChannelForSessionTool,
+  readChannelThreadForSessionTool,
   postChannelMessageTool,
   waitForChannelAgentsTool,
   shareChannelArtifactFromSessionTool,

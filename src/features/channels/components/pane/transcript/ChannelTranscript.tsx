@@ -104,7 +104,7 @@ export function ChannelTranscript({
 }
 
 /** A user's message, one agent's run, or merged system messages. */
-function TranscriptRowContent({ row }: { row: TranscriptRow }) {
+export function TranscriptRowContent({ row }: { row: TranscriptRow }) {
   switch (row.type) {
     case "user":
       return <ChannelUserMessage message={row.message} />;
@@ -119,7 +119,7 @@ function TranscriptRowContent({ row }: { row: TranscriptRow }) {
  * Marks where a day, the messages that were unread when the reader arrived, or both begin. When
  * both begin at once, one divider labels the day and marks it new rather than stacking two rules.
  */
-function TranscriptDivider({ day, unread }: NonNullable<TranscriptRow["divider"]>) {
+export function TranscriptDivider({ day, unread }: NonNullable<TranscriptRow["divider"]>) {
   const [now] = useState(() => new Date());
 
   return (

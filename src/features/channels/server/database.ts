@@ -12,6 +12,7 @@ import {
   CHANNEL_LEAD_PROFILE,
   resolveChannelAgentId,
   isForUser,
+  isChannelSystemMessage,
   CHANNEL_INBOX_LIMIT,
   type Channel,
   type ChannelCatalogEntry,
@@ -26,7 +27,9 @@ import {
   type ChannelMember,
   type ChannelMessage,
   type ChannelConversationMessage,
+  type ChannelSystemMessage,
   type ChannelReaction,
+  type ChannelThread,
   type ChannelMessageSender,
   type ChannelSystemMessageContent,
   type ChannelTask,
@@ -199,13 +202,20 @@ export class ChannelDatabase {
       const [row] = await readChannelRows(db, channelId);
       if (!row) return null;
       const channel = channelFromRow(row);
-      const messages = await listMessagesBefore(db, channelId, undefined, messageLimit);
+      const messages = await listMessagesBefore(
+        db,
+        channelId,
+        undefined,
+        messageLimit,
+        "transcript",
+      );
       return {
         channel,
         bookmarks: channelBookmarksSchema.parse(JSON.parse(row.bookmarks)),
         revision: row.revision,
         ...channelRoster(await new WorkerDatabase(db).list({ type: "channel", channelId })),
         messages,
+        threads: await listThreads(db, channelId),
         artifacts: await listArtifacts(db, channelId),
         routines: await listRoutines(db, channelId),
       };
@@ -459,7 +469,70 @@ export class ChannelDatabase {
       const revision = await readRevision(db, channelId);
       return revision === undefined
         ? null
-        : { revision, messages: await listMessagesBefore(db, channelId, beforeSequence) };
+        : {
+            revision,
+            messages: await listMessagesBefore(db, channelId, beforeSequence, 100, "transcript"),
+          };
+    });
+  }
+
+  /** A thread's root and replies with their shared revision and independent read position. */
+  async getThread(channelId: string, rootSequence: number) {
+    return inStateTransaction(this.db, async (db) => {
+      const revision = await readRevision(db, channelId);
+      if (revision === undefined) return null;
+      const root = await readThreadRoot(db, channelId, rootSequence);
+      if (!root) return null;
+      const rows = await db<ChannelMessageRow[]>`
+        SELECT * FROM channel_messages
+        WHERE channel_id = ${channelId} AND thread_root_sequence = ${rootSequence}
+        ORDER BY sequence
+      `;
+      const replies = (await hydrateMessages(db, channelId, rows)).filter(
+        (message): message is ChannelConversationMessage => !isChannelSystemMessage(message),
+      );
+      const [thread = emptyThread(rootSequence)] = await listThreads(db, channelId, rootSequence);
+      return { revision, root, replies, thread };
+    });
+  }
+
+  async getThreads(channelId: string) {
+    return listThreads(this.db, channelId);
+  }
+
+  async getThreadRoot(channelId: string, rootSequence: number) {
+    return readThreadRoot(this.db, channelId, rootSequence);
+  }
+
+  /** Advances the user's read position in one thread, never beyond a reply actually shown. */
+  async markThreadSeen(channelId: string, rootSequence: number, sequence: number) {
+    return inStateTransaction(this.db, async (db) => {
+      if (!(await readThreadRoot(db, channelId, rootSequence))) return null;
+      const [thread = emptyThread(rootSequence)] = await listThreads(db, channelId, rootSequence);
+      if (sequence <= thread.seenThrough || thread.replyCount === 0) return { thread };
+      const [row] = await db<{ seen_through: number | null }[]>`
+        SELECT MAX(sequence) AS seen_through FROM channel_messages
+        WHERE channel_id = ${channelId} AND thread_root_sequence = ${rootSequence}
+          AND sequence <= ${Math.min(sequence, thread.latestSequence)}
+      `;
+      if (row?.seen_through === null || row?.seen_through === undefined) return { thread };
+      if (row.seen_through <= thread.seenThrough) return { thread };
+      await writeThreadRead(db, channelId, rootSequence, row.seen_through);
+      const next = { ...thread, seenThrough: row.seen_through };
+      return {
+        thread: next,
+        change: {
+          channelId,
+          events: [
+            {
+              type: "thread_read" as const,
+              rootSequence,
+              seenThrough: next.seenThrough,
+              revision: await advanceRevision(db, channelId),
+            },
+          ],
+        },
+      };
     });
   }
 
@@ -470,6 +543,8 @@ export class ChannelDatabase {
     attachments,
     request,
     replies,
+    threadRootSequence,
+    alsoPostToChannel,
     ...message
   }: Omit<
     ChannelConversationMessage,
@@ -478,10 +553,18 @@ export class ChannelDatabase {
     channelId: string;
     request?: boolean;
     attachments?: StoredAttachment[];
-  }): Promise<ChannelChange & { message: ChannelMessage; acknowledgedRequest: boolean }> {
+  }): Promise<
+    ChannelChange & {
+      message: ChannelConversationMessage;
+      acknowledgedRequest: boolean;
+    }
+  > {
     // A lead's Agent ID is its Channel's ID.
     if (request && !(message.sender.type === "agent" && message.sender.agentId === channelId)) {
       throw new Error("Only the channel lead can request input.");
+    }
+    if (request && threadRootSequence !== undefined && !alsoPostToChannel) {
+      throw new RefusalError("A request in a thread must also be posted to the Channel.");
     }
     return inStateTransaction(this.db, async (db) => {
       const channel = await requireChannel(db, channelId);
@@ -492,26 +575,40 @@ export class ChannelDatabase {
       // A retried post returns the stored message and commits nothing.
       if (row) {
         if (row.channel_id !== channelId) throw new RefusalError("Message ID already exists.");
+        const stored = messageFromRow(row, []);
+        if (isChannelSystemMessage(stored)) throw new RefusalError("Message ID already exists.");
         return {
           channelId,
           events: [],
-          message: messageFromRow(row, []),
+          message: stored,
           acknowledgedRequest: false,
         };
       }
-      const acknowledgedRequest =
-        message.sender.type === "user" && channel.requestSequence !== null;
+      if (alsoPostToChannel && threadRootSequence === undefined) {
+        throw new RefusalError("Only a thread reply can also be sent to the channel.");
+      }
+      if (threadRootSequence !== undefined) {
+        await requireThreadRoot(db, channelId, threadRootSequence);
+      }
       const change = await appendMessage(db, channelId, (position) => ({
         ...message,
         ...position,
+        ...(threadRootSequence !== undefined ? { threadRootSequence } : {}),
+        ...(alsoPostToChannel ? { alsoPostToChannel: true as const } : {}),
         ...(request ? { request: true as const } : {}),
         ...(replies ? { replies } : {}),
         ...(attachments?.length ? { attachments } : {}),
       }));
+      if (isChannelSystemMessage(change.message)) {
+        throw new Error("A conversation post cannot append a system message.");
+      }
       return {
         ...(await recordChannelChange(db, channel, [change])),
         message: change.message,
-        acknowledgedRequest,
+        acknowledgedRequest:
+          change.type === "message" &&
+          message.sender.type === "user" &&
+          channel.requestSequence !== null,
       };
     });
   }
@@ -924,9 +1021,7 @@ function appendSystemMessage(db: Bun.SQL, channelId: string, content: ChannelSys
 async function appendMessage(
   db: Bun.SQL,
   channelId: string,
-  build: (
-    position: Pick<ChannelMessage, "sequence" | "timestamp">,
-  ) => Omit<ChannelMessage, "attachments"> & { attachments?: StoredAttachment[] },
+  build: (position: Pick<ChannelMessage, "sequence" | "timestamp">) => AppendableChannelMessage,
 ) {
   const now = new Date().toISOString();
   const [channel] = await db<Pick<ChannelRow, "latest_sequence" | "revision">[]>`
@@ -955,14 +1050,49 @@ async function appendMessage(
     attachments: message.attachments?.length ? JSON.stringify(message.attachments) : null,
     request: message.request ? 1 : 0,
     replies: message.replies ? JSON.stringify(message.replies) : null,
+    thread_root_sequence:
+      message.sender.type !== "system" ? (message.threadRootSequence ?? null) : null,
+    also_post_to_channel: message.sender.type !== "system" && message.alsoPostToChannel ? 1 : 0,
   };
   await db`INSERT INTO channel_messages ${db(row)}`;
+  const stored = messageFromRow(row, []);
+  if (!isChannelSystemMessage(stored) && stored.threadRootSequence !== undefined) {
+    if (stored.sender.type === "user") {
+      await writeThreadRead(db, channelId, stored.threadRootSequence, stored.sequence);
+    }
+    const [thread] = await listThreads(db, channelId, stored.threadRootSequence);
+    if (!thread) throw new Error("Stored thread reply has no thread summary.");
+    if (!stored.alsoPostToChannel) {
+      return {
+        type: "thread_message" as const,
+        message: stored,
+        thread,
+        revision: channel.revision,
+      };
+    }
+    return {
+      type: "message" as const,
+      message: stored,
+      thread,
+      revision: channel.revision,
+    };
+  }
   return {
     type: "message" as const,
-    message: messageFromRow(row, []),
+    message: stored,
     revision: channel.revision,
   };
 }
+
+type AppendableChannelMessage =
+  | (Omit<ChannelConversationMessage, "attachments"> & { attachments?: StoredAttachment[] })
+  | (Omit<ChannelSystemMessage, "attachments"> & {
+      attachments?: never;
+      request?: never;
+      replies?: never;
+      threadRootSequence?: never;
+      alsoPostToChannel?: never;
+    });
 
 async function changeAgentStatus(
   db: Bun.SQL,
@@ -1037,6 +1167,7 @@ async function readInbox(
           WHERE channel_id = ${id} AND sender_type = 'agent' AND request = 0
             AND sequence > ${seenThrough}
             AND (sender_agent_id = ${id} OR content LIKE '%@user%')
+            AND ${transcriptMessage(db)}
           ORDER BY sequence DESC
           LIMIT ${INBOX_SCAN_LIMIT}
         `,
@@ -1068,11 +1199,13 @@ async function listMessagesBefore(
   channelId: string,
   beforeSequence?: number,
   limit = 100,
+  scope: "all" | "transcript" = "all",
 ): Promise<ChannelMessage[]> {
   const before = beforeSequence ?? Number.MAX_SAFE_INTEGER;
+  const transcript = scope === "transcript" ? db`AND ${transcriptMessage(db)}` : db``;
   const rows = await db<ChannelMessageRow[]>`
     SELECT * FROM channel_messages
-    WHERE channel_id = ${channelId} AND sequence < ${before}
+    WHERE channel_id = ${channelId} AND sequence < ${before} ${transcript}
     ORDER BY sequence DESC
     LIMIT ${limit}
   `;
@@ -1115,6 +1248,85 @@ async function listRoutines(db: Bun.SQL, channelId: string): Promise<ChannelRout
   `;
 }
 
+/** Threads with replies, including roots outside the main transcript's loaded window. */
+async function listThreads(
+  db: Bun.SQL,
+  channelId: string,
+  rootSequence?: number,
+): Promise<ChannelThread[]> {
+  const root =
+    rootSequence === undefined ? db`` : db`AND replies.thread_root_sequence = ${rootSequence}`;
+  const rows = await db<
+    { root: number; reply_count: number; latest: number; seen_through: number | null }[]
+  >`
+    SELECT replies.thread_root_sequence AS root, COUNT(*) AS reply_count,
+      MAX(replies.sequence) AS latest, reads.seen_through
+    FROM channel_messages AS replies
+    LEFT JOIN channel_thread_reads AS reads
+      ON reads.channel_id = replies.channel_id
+      AND reads.root_sequence = replies.thread_root_sequence
+    WHERE replies.channel_id = ${channelId}
+      AND replies.thread_root_sequence IS NOT NULL ${root}
+    GROUP BY replies.thread_root_sequence
+    ORDER BY replies.thread_root_sequence
+  `;
+  return rows.map((row) => ({
+    rootSequence: row.root,
+    replyCount: row.reply_count,
+    latestSequence: row.latest,
+    seenThrough: row.seen_through ?? row.root,
+  }));
+}
+
+/** A thread's root is a top-level user or agent message in this Channel. */
+async function readThreadRoot(
+  db: Bun.SQL,
+  channelId: string,
+  sequence: number,
+): Promise<ChannelConversationMessage | null> {
+  const rows = await db<ChannelMessageRow[]>`
+    SELECT * FROM channel_messages
+    WHERE channel_id = ${channelId} AND sequence = ${sequence}
+      AND sender_type <> 'system' AND thread_root_sequence IS NULL
+  `;
+  const [root] = await hydrateMessages(db, channelId, rows);
+  return root && !isChannelSystemMessage(root) ? root : null;
+}
+
+async function requireThreadRoot(db: Bun.SQL, channelId: string, sequence: number) {
+  const root = await readThreadRoot(db, channelId, sequence);
+  if (!root) {
+    throw new RefusalError("Reply to a top-level user or agent message in this channel.");
+  }
+  return root;
+}
+
+function emptyThread(rootSequence: number): ChannelThread {
+  return {
+    rootSequence,
+    replyCount: 0,
+    latestSequence: rootSequence,
+    seenThrough: rootSequence,
+  };
+}
+
+async function writeThreadRead(
+  db: Bun.SQL,
+  channelId: string,
+  rootSequence: number,
+  seenThrough: number,
+): Promise<void> {
+  await db`
+    INSERT INTO channel_thread_reads ${db({
+      channel_id: channelId,
+      root_sequence: rootSequence,
+      seen_through: seenThrough,
+    })}
+    ON CONFLICT(channel_id, root_sequence) DO UPDATE
+      SET seen_through = MAX(seen_through, excluded.seen_through)
+  `;
+}
+
 type ChannelRow = {
   id: string;
   name: string;
@@ -1144,6 +1356,8 @@ type ChannelMessageRow = {
   request: number;
   attachments: string | null;
   replies: string | null;
+  thread_root_sequence: number | null;
+  also_post_to_channel: number;
   timestamp: string;
 };
 
@@ -1175,13 +1389,17 @@ function openRequestSequence(db: Bun.SQL) {
   )`;
 }
 
-/** The user's latest post in the Channel that `channels` holds, which answers every request
- *  before it. */
+/** The user's latest transcript post in the Channel, which answers every request before it. */
 function userPostedThrough(db: Bun.SQL) {
   return db`COALESCE((
     SELECT MAX(sequence) FROM channel_messages
     WHERE channel_id = channels.id AND sender_type = 'user'
+      AND ${transcriptMessage(db)}
   ), 0)`;
+}
+
+function transcriptMessage(db: Bun.SQL) {
+  return db`(thread_root_sequence IS NULL OR also_post_to_channel = 1)`;
 }
 
 function channelFromRow(row: ChannelRow): Channel {
@@ -1304,6 +1522,8 @@ function messageFromRow(row: ChannelMessageRow, reactions: ChannelReaction[]): C
     ...common,
     sender: authoredSender(row.sender_agent_id),
     content: row.content,
+    ...(row.thread_root_sequence !== null ? { threadRootSequence: row.thread_root_sequence } : {}),
+    ...(row.also_post_to_channel ? { alsoPostToChannel: true as const } : {}),
     ...(row.request ? { request: true as const } : {}),
     ...(replies ? { replies } : {}),
     ...(attachments?.length ? { attachments } : {}),

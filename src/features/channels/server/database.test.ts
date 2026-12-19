@@ -10,7 +10,7 @@ import {
 } from "@channels/model";
 import { machineFile, sessionFile, workspaceFileId } from "@files/model";
 import { createFileServeUrl } from "@files/model/paths";
-import { createTestDatabase } from "@/server/database";
+import { createTestDatabase, migrate } from "@/server/database";
 import { RefusalError } from "@/shared/server/http";
 import { ChannelDatabase } from "./database";
 import schema from "./schema";
@@ -32,6 +32,53 @@ async function openChannels() {
 async function catalogOf(channels: ChannelDatabase, channelId: string) {
   return (await channels.listChannels()).channels.find(({ id }) => id === channelId);
 }
+
+test("upgrading from the earlier fork preserves replies, cross-posts, and read positions", async () => {
+  const database = new Bun.SQL({ adapter: "sqlite", filename: ":memory:", strict: true });
+  onTestFinished(() => database.close());
+  await database`PRAGMA foreign_keys = ON`;
+  await migrate(database, { channels: schema.slice(0, -1) });
+  await database.unsafe(`
+    ALTER TABLE channel_messages ADD COLUMN thread_root_sequence INTEGER;
+    ALTER TABLE channel_messages ADD COLUMN goal_root INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE channel_messages ADD COLUMN also_post_to_channel INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX idx_channel_messages_thread
+      ON channel_messages(channel_id, thread_root_sequence, sequence)
+      WHERE thread_root_sequence IS NOT NULL;
+    CREATE TABLE channel_thread_reads (
+      channel_id TEXT NOT NULL,
+      root_sequence INTEGER NOT NULL,
+      seen_through INTEGER NOT NULL,
+      PRIMARY KEY(channel_id, root_sequence),
+      FOREIGN KEY(channel_id, root_sequence)
+        REFERENCES channel_messages(channel_id, sequence) ON DELETE CASCADE
+    );
+    INSERT INTO channels (id, name, model, updated_at, latest_sequence)
+      VALUES ('channel', 'Legacy', '{}', '2026-01-01', 5);
+    INSERT INTO channel_messages
+      (id, channel_id, sequence, sender_type, content, timestamp, thread_root_sequence,
+        also_post_to_channel)
+      VALUES ('root', 'channel', 1, 'user', 'Root', '2026-01-01', NULL, 0),
+        ('hidden', 'channel', 2, 'user', 'Private reply', '2026-01-01', 1, 0),
+        ('shared', 'channel', 3, 'user', 'Cross-post', '2026-01-01', 1, 1),
+        ('root2', 'channel', 4, 'user', 'Other root', '2026-01-01', NULL, 0),
+        ('reply2', 'channel', 5, 'user', 'Other reply', '2026-01-01', 4, 0);
+    INSERT INTO channel_thread_reads VALUES ('channel', 1, 2), ('channel', 4, 1);
+  `);
+
+  await migrate(database, { channels: schema });
+  const channels = new ChannelDatabase(database);
+  expect(await channels.getThread("channel", 1)).toMatchObject({
+    replies: [{ id: "hidden" }, { id: "shared", alsoPostToChannel: true }],
+    thread: { seenThrough: 2, latestSequence: 3 },
+  });
+  expect((await channels.getHistory("channel", 6))?.messages.map(({ id }) => id)).toEqual([
+    "root",
+    "shared",
+    "root2",
+  ]);
+  expect((await channels.getThread("channel", 4))?.thread.seenThrough).toBe(4);
+});
 
 describe("channel attention", () => {
   async function setup() {
@@ -1264,5 +1311,308 @@ describe("channel routines", () => {
     expect((await channels.claimDueWakes(localTime(14, 10))).routines).toEqual(due);
     expect((await channels.claimDueWakes(localTime(14, 10))).routines).toEqual([]);
     expect((await channels.claimDueWakes(localTime(15))).routines).toEqual(due);
+  });
+});
+
+describe("channel threads", () => {
+  async function setup() {
+    const channels = await openChannels();
+    const channel = await createStoredChannel(channels, {
+      name: "Threads",
+      ...CHANNEL_DEFAULTS,
+    });
+    return { channels, channel };
+  }
+
+  test("only transcript posts affect Channel attention, including requests", async () => {
+    const { channels, channel } = await setup();
+    const root = await channels.appendMessage({
+      id: "request-root",
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Review this decision.",
+    });
+
+    await expect(
+      channels.appendMessage({
+        id: "hidden-request",
+        channelId: channel.id,
+        sender: agent(channel.id),
+        content: "Should we ship this?",
+        request: true,
+        threadRootSequence: root.message.sequence,
+      }),
+    ).rejects.toThrow("A request in a thread must also be posted to the Channel.");
+
+    const request = await channels.appendMessage({
+      id: "visible-request",
+      channelId: channel.id,
+      sender: agent(channel.id),
+      content: "Should we ship this?",
+      request: true,
+      threadRootSequence: root.message.sequence,
+      alsoPostToChannel: true,
+    });
+
+    expect(request.events).toMatchObject([
+      { type: "message", message: { sequence: request.message.sequence } },
+    ]);
+    expect((await channels.getChannel(channel.id))?.requestSequence).toBe(request.message.sequence);
+
+    const note = await channels.appendMessage({
+      id: "channel-update",
+      channelId: channel.id,
+      sender: agent(channel.id),
+      content: "An update for the Channel.",
+    });
+    const hidden = await channels.appendMessage({
+      id: "thread-update",
+      channelId: channel.id,
+      sender: agent(channel.id),
+      content: "@user An update for the thread only.",
+      threadRootSequence: root.message.sequence,
+    });
+    expect(hidden.channel?.inbox).toEqual([request.message, note.message]);
+
+    const answer = {
+      channelId: channel.id,
+      sender: { type: "user" as const },
+      content: "Ready.",
+      threadRootSequence: root.message.sequence,
+    };
+    const threadOnly = await channels.appendMessage({ ...answer, id: "thread-answer" });
+    expect(threadOnly.acknowledgedRequest).toBe(false);
+    expect(threadOnly.channel?.inbox).toEqual([request.message, note.message]);
+    expect(await channels.getChannel(channel.id)).toMatchObject({
+      requestSequence: request.message.sequence,
+      seenThrough: root.message.sequence,
+    });
+    expect((await channels.getThread(channel.id, root.message.sequence))?.thread.seenThrough).toBe(
+      threadOnly.message.sequence,
+    );
+
+    const crossPost = await channels.appendMessage({
+      ...answer,
+      id: "channel-answer",
+      alsoPostToChannel: true,
+    });
+    expect(crossPost.acknowledgedRequest).toBe(true);
+    expect(crossPost.channel).toMatchObject({
+      requestSequence: null,
+      seenThrough: crossPost.message.sequence,
+      inbox: [],
+    });
+  });
+
+  test("thread-only replies stay out of transcript pages and carry independent unread state", async () => {
+    const { channels, channel } = await setup();
+    const root = await channels.appendMessage({
+      id: "root",
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Review this decision.",
+    });
+    const reply = await channels.appendMessage({
+      id: "reply",
+      channelId: channel.id,
+      sender: agent("reviewer"),
+      content: "I agree.",
+      threadRootSequence: root.message.sequence,
+    });
+    const thread = {
+      rootSequence: root.message.sequence,
+      replyCount: 1,
+      latestSequence: reply.message.sequence,
+      seenThrough: root.message.sequence,
+    };
+
+    expect(reply.events).toEqual([
+      {
+        type: "thread_message",
+        message: reply.message,
+        thread,
+        revision: 2,
+      },
+    ]);
+    expect((await channels.getSnapshot(channel.id, 100))?.messages).toEqual([root.message]);
+    expect((await channels.getSnapshot(channel.id, 100))?.threads).toEqual([thread]);
+    expect((await channels.getHistory(channel.id, 100))?.messages).toEqual([root.message]);
+    expect(await channels.getThread(channel.id, root.message.sequence)).toEqual({
+      revision: 2,
+      root: root.message,
+      replies: [reply.message],
+      thread,
+    });
+    expect((await channels.getChannel(channel.id))?.seenThrough).toBe(root.message.sequence);
+
+    const read = await channels.markThreadSeen(
+      channel.id,
+      root.message.sequence,
+      reply.message.sequence,
+    );
+    expect(read?.thread.seenThrough).toBe(reply.message.sequence);
+    expect(read?.change?.events).toEqual([
+      {
+        type: "thread_read",
+        rootSequence: root.message.sequence,
+        seenThrough: reply.message.sequence,
+        revision: 3,
+      },
+    ]);
+    expect((await channels.getChannel(channel.id))?.seenThrough).toBe(root.message.sequence);
+  });
+
+  test("cross-posted replies appear once in the main transcript and link back to the thread", async () => {
+    const { channels, channel } = await setup();
+    const root = await channels.appendMessage({
+      id: "root",
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Review this decision.",
+    });
+    const reply = await channels.appendMessage({
+      id: "reply",
+      channelId: channel.id,
+      sender: agent("reviewer"),
+      content: "This needs wider attention.",
+      threadRootSequence: root.message.sequence,
+      alsoPostToChannel: true,
+    });
+
+    expect(reply.message).toMatchObject({
+      threadRootSequence: root.message.sequence,
+      alsoPostToChannel: true,
+    });
+    expect(reply.events[0]).toMatchObject({
+      type: "message",
+      message: {
+        threadRootSequence: root.message.sequence,
+        alsoPostToChannel: true,
+      },
+      thread: {
+        rootSequence: root.message.sequence,
+        replyCount: 1,
+        latestSequence: reply.message.sequence,
+        seenThrough: root.message.sequence,
+      },
+    });
+    expect((await channels.getSnapshot(channel.id, 100))?.messages).toEqual([
+      root.message,
+      reply.message,
+    ]);
+  });
+
+  test("thread summaries retain roots outside the loaded transcript window", async () => {
+    const { channels, channel } = await setup();
+    const root = await channels.appendMessage({
+      id: "root",
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "An older root.",
+    });
+    const reply = await channels.appendMessage({
+      id: "reply",
+      channelId: channel.id,
+      sender: agent("reviewer"),
+      content: "A thread reply.",
+      threadRootSequence: root.message.sequence,
+    });
+    for (let sequence = 0; sequence < 101; sequence++) {
+      await channels.appendMessage({
+        id: `main-${sequence}`,
+        channelId: channel.id,
+        sender: { type: "user" },
+        content: `Main transcript ${sequence}.`,
+      });
+    }
+
+    const snapshot = await channels.getSnapshot(channel.id, 100);
+    expect(snapshot?.messages).toHaveLength(100);
+    expect(snapshot?.messages.some(({ sequence }) => sequence === root.message.sequence)).toBe(
+      false,
+    );
+    expect(snapshot?.threads).toEqual([
+      {
+        rootSequence: root.message.sequence,
+        replyCount: 1,
+        latestSequence: reply.message.sequence,
+        seenThrough: root.message.sequence,
+      },
+    ]);
+  });
+
+  test("only top-level conversation messages in the same Channel can root replies", async () => {
+    const { channels, channel } = await setup();
+    const other = await createStoredChannel(channels, { name: "Other", ...CHANNEL_DEFAULTS });
+    const system = await channels.editTasks(channel.id, {
+      operations: [{ type: "add", task: { id: "done", title: "Done", status: "done" } }],
+    });
+    const systemMessage = system.events.find((event) => event.type === "message");
+    if (!systemMessage || systemMessage.message.sender.type !== "system") {
+      throw new Error("Expected task completion to append a system message.");
+    }
+    const root = await channels.appendMessage({
+      id: "root",
+      channelId: channel.id,
+      sender: { type: "user" },
+      content: "Root.",
+    });
+    const reply = await channels.appendMessage({
+      id: "reply",
+      channelId: channel.id,
+      sender: agent("reviewer"),
+      content: "Reply.",
+      threadRootSequence: root.message.sequence,
+    });
+    await channels.appendMessage({
+      id: "other-first",
+      channelId: other.id,
+      sender: { type: "user" },
+      content: "Other message.",
+    });
+    await channels.appendMessage({
+      id: "other-second",
+      channelId: other.id,
+      sender: { type: "user" },
+      content: "Another message.",
+    });
+    await channels.appendMessage({
+      id: "other-third",
+      channelId: other.id,
+      sender: { type: "user" },
+      content: "One more message.",
+    });
+    const otherRoot = await channels.appendMessage({
+      id: "other-root",
+      channelId: other.id,
+      sender: { type: "user" },
+      content: "Other root.",
+    });
+
+    for (const rootSequence of [
+      systemMessage.message.sequence,
+      otherRoot.message.sequence,
+      reply.message.sequence,
+      999,
+    ]) {
+      await expect(
+        channels.appendMessage({
+          id: `invalid-${rootSequence}`,
+          channelId: channel.id,
+          sender: agent("reviewer"),
+          content: "Invalid reply.",
+          threadRootSequence: rootSequence,
+        }),
+      ).rejects.toThrow(RefusalError);
+    }
+    await expect(
+      channels.appendMessage({
+        id: "invalid-cross-post",
+        channelId: channel.id,
+        sender: agent("reviewer"),
+        content: "Invalid cross-post.",
+        alsoPostToChannel: true,
+      }),
+    ).rejects.toThrow("Only a thread reply can also be sent to the channel.");
   });
 });
