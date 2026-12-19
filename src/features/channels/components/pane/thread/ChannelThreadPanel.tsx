@@ -71,7 +71,9 @@ export function ChannelThreadPanel({
   const pane = useChannelPane();
   const channelId = state.channel.id;
   const summary = state.threads.find((thread) => thread.rootSequence === rootSequence);
-  const { data, isError } = useQuery(channelQueries.thread(channelId, rootSequence));
+  const { data, isError, isFetching, refetch } = useQuery(
+    channelQueries.thread(channelId, rootSequence),
+  );
   // Replies that arrive while the thread is open are never marked new.
   const [unreadAfter] = useState(() => summary?.seenThrough ?? null);
   const composerRef = useRef<ChannelComposerHandle>(null);
@@ -177,18 +179,36 @@ export function ChannelThreadPanel({
           }}
         >
           <div className="@container space-y-5 px-4 py-4">
-            {rows.length > 0 ? (
-              rows.map((row) => (
-                <div key={row.key}>
-                  {row.divider && <TranscriptDivider {...row.divider} />}
-                  <TranscriptRowContent row={row} />
-                </div>
-              ))
-            ) : isError ? (
-              <p className="text-sm text-muted-foreground">This thread couldn't be loaded.</p>
-            ) : (
-              <TranscriptSkeleton />
-            )}
+            {rows.map((row) => (
+              <div key={row.key}>
+                {row.divider && <TranscriptDivider {...row.divider} />}
+                <TranscriptRowContent row={row} />
+              </div>
+            ))}
+            {isError ? (
+              <div role="alert" className="flex items-center justify-between gap-2 text-sm">
+                <p className="text-muted-foreground">
+                  {data ? "Couldn't refresh replies." : "Couldn't load replies."}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isFetching}
+                  onClick={() => void refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : !data ? (
+              root ? (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Loading replies…
+                </p>
+              ) : (
+                <TranscriptSkeleton />
+              )
+            ) : null}
           </div>
         </ScrollableFade>
         <div className="shrink-0 border-t bg-background px-3 pt-3 md:pb-3">
